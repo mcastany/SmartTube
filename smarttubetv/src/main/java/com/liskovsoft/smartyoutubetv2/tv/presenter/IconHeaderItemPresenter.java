@@ -48,6 +48,7 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
         if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(view.getContext())) {
             mUnselectedAlpha = .86f;
             TextView label = view.findViewById(R.id.header_label);
+            ((android.widget.LinearLayout) view).setGravity(android.view.Gravity.CENTER_VERTICAL);
             label.setTextSize(17);
             label.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
             view.setFocusableInTouchMode(false);

@@ -26,6 +26,24 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
     private final AppDialogPresenter mSettingsPresenter;
     private final String[] mUpdateManifestUrls;
     private boolean mIsForceCheck;
+    private boolean checking;
+    public static final String UPDATE_READY = "ready_for_build";
+
+    public static android.content.SharedPreferences updatePrefs(Context context) {
+        return context.getSharedPreferences("touch_updates", 0);
+    }
+
+    public static String availableVersion(Context context) {
+        android.content.SharedPreferences prefs = updatePrefs(context);
+        String version = prefs.getString("available_version", "");
+        if (prefs.getInt(UPDATE_READY, -1) != com.liskovsoft.sharedutils.helpers.AppInfoHelpers.getAppVersionCode(context)
+                || version.equals(prefs.getString("dismissed_version", ""))) return "";
+        return version;
+    }
+
+    public static void dismiss(Context context, String version) {
+        updatePrefs(context).edit().putString("dismissed_version", version).apply();
+    }
 
     public AppUpdatePresenter(Context context) {
         super(context);
@@ -65,7 +83,7 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
                         MessageHelpers.showMessage(context, R.string.touch_update_hint);
                         return false;
                     }
-                    context.getSharedPreferences("touch_updates", 0).edit().putString("github", repo).apply();
+                    updatePrefs(context).edit().remove(UPDATE_READY).remove("dismissed_version").putString("github", repo).apply();
                     instance(context).start(true);
                     return true;
                 });
@@ -74,11 +92,20 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
     public void start(boolean forceCheck) {
         String[] urls = mUpdateManifestUrls;
         if (touch(getContext())) {
+            if (checking) {
+                if (forceCheck) {
+                    mIsForceCheck = true;
+                    MessageHelpers.showMessage(getContext(), R.string.touch_checking);
+                }
+                return;
+            }
             String repo = repository(getContext());
             if (repo.isEmpty()) {
                 if (forceCheck) configure(getContext());
                 return;
             }
+            checking = true;
+            if (forceCheck) MessageHelpers.showMessage(getContext(), R.string.touch_checking);
             urls = new String[]{"https://github.com/" + repo + "/releases/latest/download/smarttube-touch.json"};
         }
         mIsForceCheck = forceCheck;
@@ -93,9 +120,16 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
 
     @Override
     public void onUpdateFound(String versionName, List<String> changelog, String apkPath) {
+        checking = false;
         if (touch(getContext()) && !matchesInstalledApp(apkPath)) {
             onUpdateError(new IllegalArgumentException(getContext().getString(R.string.touch_bad_update)));
             return;
+        }
+        if (touch(getContext())) {
+            updatePrefs(getContext()).edit().putString("available_version", versionName)
+                    .putInt(UPDATE_READY, com.liskovsoft.sharedutils.helpers.AppInfoHelpers.getAppVersionCode(getContext()))
+                    .apply();
+            if (!mIsForceCheck && !GeneralData.instance(getContext()).isOldUpdateNotificationsEnabled()) return;
         }
         if (mIsForceCheck) {
             LoadingManager.showLoading(getContext(), false);
@@ -109,6 +143,10 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
 
     @Override
     public void onUpdateError(Exception error) {
+        checking = false;
+        if (touch(getContext()) && AppUpdateCheckerListener.LATEST_VERSION.equals(error.getMessage())) {
+            updatePrefs(getContext()).edit().remove(UPDATE_READY).apply();
+        }
         if (mIsForceCheck) {
             LoadingManager.showLoading(getContext(), false);
 

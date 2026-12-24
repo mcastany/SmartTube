@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/smarttube_field_dark"/>
+    <item android:gravity="center" android:width="108dp" android:height="108dp" android:drawable="@mipmap/smarttube_badge"/>
+</layer-list>

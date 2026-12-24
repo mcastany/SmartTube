@@ -1,0 +1,7 @@
+<resources>
+    <item type="mipmap" name="app_logo">@mipmap/smarttube_badge</item>
+    <item type="mipmap" name="app_logo_semi_red">@mipmap/smarttube_badge</item>
+    <item type="mipmap" name="app_logo_semi_grey">@mipmap/smarttube_badge_dark</item>
+    <item type="mipmap" name="app_icon">@mipmap/smarttube_badge</item>
+    <item type="mipmap" name="app_icon_alt">@mipmap/smarttube_badge_dark</item>
+</resources>

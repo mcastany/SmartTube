@@ -46,4 +46,7 @@
     <string name="touch_update_hint">GitHub owner/repository</string>
     <string name="touch_bad_update">The APK must be newer and signed by the same publisher.</string>
     <string name="tablet_manage_short">Manage</string>
+    <string name="touch_checking">Checking for updates…</string>
+    <string name="touch_ready">SmartTube %1$s available</string>
+    <string name="touch_dismiss">Dismiss this update</string>
 </resources>

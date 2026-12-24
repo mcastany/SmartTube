@@ -1,6 +1,5 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.common;
 
-import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
@@ -17,8 +16,6 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
 
     @Override
     protected boolean installBrowseNavigation(LinearLayout bar) {
-        Button back = addTouchKey(bar, "", getString(R.string.tablet_back), android.view.KeyEvent.KEYCODE_BACK);
-        icon(back, R.drawable.tablet_back);
         Button menu = destination(bar, getString(R.string.tablet_menu), R.drawable.tablet_menu);
         Button home = destination(bar, getString(R.string.header_home), R.drawable.tablet_home);
         Button search = destination(bar, getString(R.string.title_search), android.R.drawable.ic_menu_search);
@@ -29,12 +26,8 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         menu.setOnClickListener(v -> navigate(MENU));
         home.setOnClickListener(v -> navigate(MediaGroup.TYPE_HOME));
         downloads.setOnClickListener(v -> navigate(OfflineVideos.SECTION));
-        View spacer = new View(this);
-        bar.addView(spacer, dp(48), dp(48));
         bar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             boolean rail = bar.getOrientation() == LinearLayout.VERTICAL;
-            int visibility = !rail && r - l < dp(336) ? View.GONE : View.VISIBLE;
-            if (spacer.getVisibility() != visibility) spacer.setVisibility(visibility);
             boolean compact = rail || r - l < dp(720);
             boolean narrow = !rail && r - l < dp(376);
             for (Button button : new Button[]{menu, home, search, subscriptions, downloads}) {
@@ -60,7 +53,6 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         });
         bar.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
             int active = activeDestination();
-            back.setVisibility(showPageBack() ? View.VISIBLE : View.INVISIBLE);
             highlight(menu, active == MENU);
             highlight(home, active == MediaGroup.TYPE_HOME);
             highlight(search, active == SEARCH);

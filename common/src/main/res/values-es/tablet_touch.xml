@@ -45,4 +45,7 @@
     <string name="touch_update_hint">Usuario/repositorio de GitHub</string>
     <string name="touch_bad_update">El APK debe ser más reciente y tener la misma firma.</string>
     <string name="tablet_manage_short">Gestionar</string>
+    <string name="touch_checking">Buscando actualizaciones…</string>
+    <string name="touch_ready">SmartTube %1$s disponible</string>
+    <string name="touch_dismiss">Descartar esta actualización</string>
 </resources>

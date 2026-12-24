@@ -257,7 +257,7 @@ public final class OfflineVideos {
             jobs.put(dest.getName(), job);
             changes.incrementAndGet();
         }
-        message(context, "Downloading… Keep SmartTube Touch open");
+        message(context, "Downloading… Keep SmartTube open");
         queue.execute(() -> {
             File part = new File(dest + ".part");
             File sound = new File(dest + ".audio");

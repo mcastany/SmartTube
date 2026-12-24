@@ -1,6 +1,12 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.os.Bundle;
+import android.content.SharedPreferences;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.view.Gravity;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.AppUpdatePresenter;
 import android.view.View;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos;
@@ -33,10 +39,75 @@ public class BrowseActivity extends TabletNavigationActivity {
         }
     }
 
+    private LinearLayout banner;
+    private TextView bannerText;
+    private String available = "";
+    private int originalTop;
+    private final SharedPreferences.OnSharedPreferenceChangeListener updates = (prefs, key) -> readUpdate();
+
+    @Override protected void onPostCreate(Bundle state) {
+        super.onPostCreate(state);
+        if (!com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this)) return;
+        originalTop = findViewById(android.R.id.content).getPaddingTop();
+        banner = new LinearLayout(this);
+        banner.setGravity(Gravity.CENTER_VERTICAL);
+        banner.setVisibility(View.GONE);
+        banner.setElevation(dp(8));
+        banner.setPaddingRelative(dp(16), 0, 0, 0);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xff28282e);
+        bg.setCornerRadius(dp(24));
+        banner.setBackground(bg);
+        bannerText = new TextView(this);
+        bannerText.setTextSize(15);
+        bannerText.setTextColor(0xfff6f6f8);
+        bannerText.setSingleLine();
+        bannerText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        banner.addView(bannerText, new LinearLayout.LayoutParams(-2, -2, 1));
+        android.widget.Button install = textAction(banner, getString(R.string.update_found), 92);
+        install.setTextColor(0xffff9588);
+        install.setOnClickListener(v -> AppUpdatePresenter.instance(this).start(true));
+        android.widget.Button dismiss = textAction(banner, "×", 48);
+        dismiss.setTextSize(22);
+        dismiss.setContentDescription(getString(R.string.touch_dismiss));
+        dismiss.setOnClickListener(v -> AppUpdatePresenter.dismiss(this, available));
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, dp(48), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        params.topMargin = dp(6);
+        params.leftMargin = params.rightMargin = dp(12);
+        ((FrameLayout) getWindow().getDecorView()).addView(banner, params);
+    }
+
+    private void readUpdate() {
+        available = AppUpdatePresenter.availableVersion(this);
+        bannerText.setText(getString(R.string.touch_ready, available));
+        updateBanner();
+    }
+
+    private void updateBanner() {
+        if (banner == null) return;
+        boolean show = !available.isEmpty() && activeDestination() == MediaGroup.TYPE_HOME
+                && !(android.os.Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode());
+        if (show == (banner.getVisibility() == View.VISIBLE)) return;
+        banner.setVisibility(show ? View.VISIBLE : View.GONE);
+        View content = findViewById(android.R.id.content);
+        content.setPaddingRelative(content.getPaddingStart(), originalTop + (show ? dp(60) : 0),
+                content.getPaddingEnd(), content.getPaddingBottom());
+    }
+
+    @Override protected void onPause() {
+        if (banner != null) AppUpdatePresenter.updatePrefs(this).unregisterOnSharedPreferenceChangeListener(updates);
+        super.onPause();
+    }
+
     @Override
     protected void onResume() {
+
         super.onResume();
-        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this)) OfflineVideos.restore(this);
+        if (banner != null) {
+            OfflineVideos.restore(this);
+            AppUpdatePresenter.updatePrefs(this).registerOnSharedPreferenceChangeListener(updates);
+            readUpdate();
+        }
     }
 
     private boolean navigationGesture;
@@ -99,6 +170,7 @@ public class BrowseActivity extends TabletNavigationActivity {
     }
 
     @Override protected void updateHeader() {
+        updateBanner();
         BrowseFragment f = browse();
         if (f == null) return;
         if (f.isShowingHeaders()) f.highlightCurrentSection();
@@ -181,9 +253,4 @@ public class BrowseActivity extends TabletNavigationActivity {
                 f::toggleSidebar, super::dispatchTouchEvent);
     }
 
-    @Override
-    protected boolean showPageBack() {
-        BrowseFragment f = (BrowseFragment) getSupportFragmentManager().findFragmentById(R.id.main_frame);
-        return f != null && f.isSecondarySection() && !f.isSection(OfflineVideos.SECTION) && !f.isShowingHeaders();
-    }
 }
