@@ -104,6 +104,59 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private static final int SUGGESTIONS_START_INDEX = 1;
     private VideoPlayerGlue mPlayerGlue;
     private SimpleExoPlayer mPlayer;
+    private android.view.SurfaceHolder.Callback videoOutput;
+    private android.view.SurfaceHolder floatingOutput;
+
+    private final android.view.SurfaceHolder.Callback routedOutput = new android.view.SurfaceHolder.Callback() {
+        @Override public void surfaceCreated(android.view.SurfaceHolder holder) {
+            if (videoOutput == null) return;
+            videoOutput.surfaceCreated(holder);
+            // A paused decoder otherwise keeps its last frame on the previous surface.
+            if (mPlayer != null && !mPlayer.getPlayWhenReady() && mPlayer.getDuration() > 0) {
+                // ExoPlayer skips seeks to the exact current millisecond.
+                long position = mPlayer.getCurrentPosition();
+                mPlayer.seekTo(position == 0 ? 1 : position - 1);
+            }
+        }
+
+        @Override public void surfaceChanged(android.view.SurfaceHolder holder, int format, int width, int height) {
+            if (videoOutput != null) videoOutput.surfaceChanged(holder, format, width, height);
+        }
+
+        @Override public void surfaceDestroyed(android.view.SurfaceHolder holder) {
+            if (videoOutput != null) videoOutput.surfaceDestroyed(holder);
+        }
+    };
+
+    @Override public void setSurfaceHolderCallback(android.view.SurfaceHolder.Callback callback) {
+        videoOutput = callback;
+        if (floatingOutput == null) {
+            super.setSurfaceHolderCallback(callback == null || !com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())
+                    ? callback : routedOutput);
+        } else {
+            floatingOutput.removeCallback(routedOutput);
+            if (callback != null) {
+                floatingOutput.addCallback(routedOutput);
+                if (floatingOutput.getSurface().isValid()) routedOutput.surfaceCreated(floatingOutput);
+            }
+        }
+    }
+
+    float floatingAspect() {
+        com.google.android.exoplayer2.Format format = mPlayer == null ? null : mPlayer.getVideoFormat();
+        if (format == null || format.width <= 0 || format.height <= 0) return 16f / 9;
+        float ratio = format.width * (format.pixelWidthHeightRatio > 0 ? format.pixelWidthHeightRatio : 1f) / format.height;
+        return format.rotationDegrees == 90 || format.rotationDegrees == 270 ? 1f / ratio : ratio;
+    }
+
+    void routeVideo(android.view.SurfaceHolder output) {
+        if (floatingOutput == output) return;
+        if (floatingOutput != null) floatingOutput.removeCallback(routedOutput);
+        super.setSurfaceHolderCallback(null);
+        floatingOutput = output;
+        setSurfaceHolderCallback(videoOutput);
+    }
+
     private PlaybackPresenter mPlaybackPresenter;
     private ArrayObjectAdapter mRowsAdapter;
     private ListRowPresenter mRowPresenter;
@@ -257,15 +310,76 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         // NOP
     }
 
+    private boolean videoGesture;
+    private float tapX, tapY;
+
+    private TabletGestures tabletGestures;
+
+    void resetTabletGestures() {
+        if (tabletGestures != null) tabletGestures.reset();
+        tabletGestures = null;
+    }
+
     public void onDispatchTouchEvent(MotionEvent event) {
-        if (mDoubleTapPlayerAdapter != null && !isOverlayShown()) {
-            boolean handled = mDoubleTapPlayerAdapter.onTouchEvent(event);
-
-            if (handled)
-                return;
+        View root = getView();
+        if (root == null) return;
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            tapX = event.getX();
+            tapY = event.getY();
+            // Leave buttons, seek bar, suggestions and the remote to their own handlers.
+            videoGesture = !isOverlayShown() || (!isSuggestionsShown()
+                    && !hitsControl(root, (int) tapX, (int) tapY));
         }
+        if (!videoGesture) {
+            mPlaybackPresenter.onKeyDown(-1);
+            return;
+        }
+        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(root.getContext()) && mExoPlayerController != null) {
+            if (tabletGestures == null) tabletGestures = new TabletGestures(this, root);
+            if (tabletGestures.handle(event)) {
+                if (mDoubleTapPlayerAdapter != null) {
+                    MotionEvent cancel = MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    mDoubleTapPlayerAdapter.onTouchEvent(cancel);
+                    cancel.recycle();
+                }
+                return;
+            }
+        }
+        if (mDoubleTapPlayerAdapter != null) {
+            mDoubleTapPlayerAdapter.onTouchEvent(event);
+            return;
+        }
+        if (event.getPointerCount() > 1 || Math.hypot(event.getX() - tapX, event.getY() - tapY)
+                > android.view.ViewConfiguration.get(root.getContext()).getScaledTouchSlop()) {
+            videoGesture = false;
+        }
+        if (videoGesture && action == MotionEvent.ACTION_UP) toggleVideoControls();
+    }
 
-        applyTickle(event);
+    private boolean hitsControl(View view, int x, int y) {
+        if (!view.isShown() || view.getAlpha() == 0) return false;
+        android.graphics.Rect rect = new android.graphics.Rect();
+        if (!view.getGlobalVisibleRect(rect) || !rect.contains(x, y)) return false;
+        if ((view.isClickable() || view.getId() == R.id.playback_progress || view instanceof android.widget.SeekBar)
+                && rect.height() < getView().getHeight() * .8f) return true;
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++)
+                if (hitsControl(group.getChildAt(i), x, y)) return true;
+        }
+        return false;
+    }
+
+    private void toggleVideoControls() {
+        if (getView() == null || !isResumed()) return;
+        if (isOverlayShown()) hideControlsOverlay(true);
+        else {
+            getView().requestFocus();
+            tickle();
+            mPlaybackPresenter.onKeyDown(-1);
+        }
     }
 
     public void onDispatchGenericMotionEvent(MotionEvent event) {
@@ -569,12 +683,13 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         }
 
         mDoubleTapPlayerAdapter = new DoubleTapPlayerAdapter(getView());
-        mDoubleTapPlayerAdapter.onSingleTap(this::applyTickle);
+        mDoubleTapPlayerAdapter.onSingleTap(event -> toggleVideoControls());
         mDoubleTapPlayerAdapter.controller(mYouTubeOverlay);
         mYouTubeOverlay
                 .player(mPlayer)
                 .playerView(mDoubleTapPlayerAdapter)
-                .seekSeconds(getPlayerData().getSeekIncrementMs() / 1_000)
+                .seekSeconds(com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(getContext())
+                        ? 10 : getPlayerData().getSeekIncrementMs() / 1_000)
                 .performListener(new PerformListener() {
             @Override
             public void onAnimationStart() {
@@ -1226,6 +1341,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     @Override
     public void showControlsOverlay(boolean runAnimation) {
         super.showControlsOverlay(mIsUIAnimationsEnabled);
+        if (getActivity() != null) getActivity().getWindow().getDecorView().requestLayout();
 
         // Do throttle. Called so many times. Rely on boxing because initial state is unknown.
         if (mIsControlsShownPreviously != null && mIsControlsShownPreviously) {
@@ -1248,6 +1364,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     @Override
     public void hideControlsOverlay(boolean runAnimation) {
         super.hideControlsOverlay(mIsUIAnimationsEnabled);
+        if (getActivity() != null) getActivity().getWindow().getDecorView().requestLayout();
 
         // Do throttle. Called so many times. Rely on boxing because initial state is unknown.
         if (mIsControlsShownPreviously != null && !mIsControlsShownPreviously) {

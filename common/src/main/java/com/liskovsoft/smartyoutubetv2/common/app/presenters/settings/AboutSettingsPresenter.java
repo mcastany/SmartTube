@@ -45,6 +45,10 @@ public class AboutSettingsPresenter extends BasePresenter<Void> {
         String country = LocaleUtility.getCurrentLocale(getContext()).getCountry();
 
         appendUpdateCheckButton(settingsPresenter);
+        if (AppUpdatePresenter.touch(getContext())) {
+            settingsPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.touch_update_source),
+                    option -> AppUpdatePresenter.configure(settingsPresenter.getContext())));
+        }
 
         appendAutoUpdateSwitch(settingsPresenter);
 

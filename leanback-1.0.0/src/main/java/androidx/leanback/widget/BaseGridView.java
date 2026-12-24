@@ -1022,7 +1022,8 @@ public abstract class BaseGridView extends RecyclerView {
         return mOnUnhandledKeyListener != null && mOnUnhandledKeyListener.onUnhandledKey(event);
     }
 
-    private int mPrevAction; // Enable clicks on cards
+    private float touchX, touchY;
+    private boolean tapCandidate;
     private boolean mSkipFirstTouch = true; // Fix ui position before real touches
 
     /**
@@ -1038,9 +1039,18 @@ public abstract class BaseGridView extends RecyclerView {
         // MOD: Improve touchscreen and mouse support
         // Force enable touch mode (FOCUS_SCROLL_PAGE)
         // Also, exclude clicks to avoid miss focus.
-        boolean isClick = event.getAction() == MotionEvent.ACTION_UP && mPrevAction == MotionEvent.ACTION_DOWN;
-        mLayoutManager.setFocusScrollStrategy(isClick || mSkipFirstTouch ? FOCUS_SCROLL_ALIGNED : FOCUS_SCROLL_PAGE);
-        mPrevAction = event.getAction();
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            touchX = event.getX();
+            touchY = event.getY();
+            tapCandidate = true;
+        } else {
+            int slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+            tapCandidate &= event.getPointerCount() == 1 && action != MotionEvent.ACTION_CANCEL
+                    && Math.hypot(event.getX() - touchX, event.getY() - touchY) <= slop;
+        }
+        mLayoutManager.setFocusScrollStrategy(tapCandidate || mSkipFirstTouch
+                ? FOCUS_SCROLL_ALIGNED : FOCUS_SCROLL_PAGE);
         mSkipFirstTouch = false;
 
         if (mOnTouchInterceptListener != null) {

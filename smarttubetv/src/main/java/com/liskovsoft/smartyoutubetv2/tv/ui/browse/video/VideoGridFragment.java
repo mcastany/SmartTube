@@ -33,6 +33,23 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class VideoGridFragment extends GridFragment implements VideoSection {
+    private TouchPosition touchPosition;
+
+    @Override public void onPause() {
+        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) {
+            touchPosition = TouchPosition.capture(getBrowseGrid());
+        }
+        super.onPause();
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        if (touchPosition != null) {
+            touchPosition.restore(getBrowseGrid());
+            touchPosition = null;
+        }
+    }
+
     private static final String TAG = VideoGridFragment.class.getSimpleName();
     private static final int RESTORE_MAX_SIZE = 10_000;
     private VideoGroupObjectAdapter mGridAdapter;
@@ -86,6 +103,17 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
         for (VideoGroup group : copyArray) {
             update(group);
         }
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        if (getContext() == null || getBrowseGrid() == null ||
+                !com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(getContext())) return;
+        int columns = GridFragmentHelper.getMaxColsNum(getContext(),
+                isShorts() ? R.dimen.shorts_card_width : R.dimen.card_width, mVideoGridScale);
+        getGridPresenter().setNumberOfColumns(columns);
+        getBrowseGrid().setNumColumns(columns);
+        if (getBrowseGrid().getAdapter() != null) getBrowseGrid().getAdapter().notifyDataSetChanged();
     }
 
     private void setupAdapter() {

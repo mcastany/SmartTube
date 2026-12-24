@@ -36,6 +36,10 @@ public class AboutSimpleSettingsPresenter extends BasePresenter<Void> {
         appendAutoUpdateSwitch(settingsPresenter);
 
         appendUpdateCheckButton(settingsPresenter);
+        if (AppUpdatePresenter.touch(getContext())) {
+            settingsPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.touch_update_source),
+                    option -> AppUpdatePresenter.configure(settingsPresenter.getContext())));
+        }
 
         appendInstallBridge(settingsPresenter);
 

@@ -182,6 +182,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
         }
 
         appendReturnToBackgroundVideoButton();
+        appendDownloadButton();
 
         for (Long menuItem : MainUIData.instance(getContext()).getMenuItemsOrdered()) {
             MenuAction menuAction = mMenuMapping.get(menuItem);
@@ -203,6 +204,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
         }
 
         appendReturnToBackgroundVideoButton();
+        appendDownloadButton();
 
         for (Long menuItem : MainUIData.instance(getContext()).getMenuItemsOrdered()) {
             MenuAction menuAction = mMenuMapping.get(menuItem);
@@ -215,6 +217,16 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
             String title = mVideo != null ? mVideo.getTitle() : null;
             mDialogPresenter.showDialog(title);
         }
+    }
+
+    private void appendDownloadButton() {
+        Video selected = mVideo;
+        if (selected == null || !selected.hasVideo() || selected.isPlaylistAsChannel()
+                || selected.isLive || selected.isUpcoming || selected.isChapter) return;
+        mDialogPresenter.appendSingleButton(UiOptionItem.from("Download", option -> {
+            com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.save(getContext(), selected);
+            mDialogPresenter.closeDialog();
+        }));
     }
 
     private void appendAddToWatchLaterButton() {

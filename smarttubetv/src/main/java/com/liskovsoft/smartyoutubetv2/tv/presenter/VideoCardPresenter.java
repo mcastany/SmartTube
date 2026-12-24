@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.presenter;
 
+import com.liskovsoft.smartyoutubetv2.tv.util.TabletUi;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -80,7 +81,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         cardView.enableTextAutoScroll(isCardTextAutoScrollEnabled);
         cardView.setTextScrollSpeed(cardTextScrollSpeed);
         cardView.setFocusable(true);
-        cardView.setFocusableInTouchMode(true);
+        cardView.setFocusableInTouchMode(!TabletUi.enabled(parent.getContext()));
         cardView.enableBadge(isBadgeEnabled());
         cardView.enableTitle(isTitleEnabled());
         cardView.enableContent(isContentEnabled());
@@ -88,11 +89,50 @@ public class VideoCardPresenter extends LongClickPresenter {
         //if (VERSION.SDK_INT >= 23 && MainUIData.instance(context).isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS)) {
         //    cardView.setForeground(ContextCompat.getDrawable(context, R.drawable.lb_card_outline));
         //}
+        styleTabletCard(cardView);
         updateCardBackgroundColor(cardView, false);
+        if (TabletUi.enabled(context)) addOptions(cardView);
         return new ViewHolder(cardView);
     }
 
+    private void addOptions(ComplexImageCardView card) {
+        Context context = card.getContext();
+        android.widget.RelativeLayout image = card.findViewById(R.id.main_image_wrapper);
+        int size = Math.round(48 * context.getResources().getDisplayMetrics().density);
+        android.widget.TextView more = new android.widget.TextView(context);
+        more.setText("⋮");
+        more.setTextSize(22);
+        more.setTextColor(0xffffffff);
+        more.setGravity(android.view.Gravity.CENTER);
+        more.setContentDescription(context.getString(R.string.context_menu));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        bg.setColor(0xb3000000);
+        more.setBackground(new android.graphics.drawable.InsetDrawable(bg, size / 6));
+        more.setOnClickListener(v -> card.performLongClick());
+        android.widget.RelativeLayout.LayoutParams params =
+                new android.widget.RelativeLayout.LayoutParams(size, size);
+        params.addRule(android.widget.RelativeLayout.ALIGN_PARENT_END);
+        image.addView(more, params);
+    }
+
+    protected void styleTabletCard(ComplexImageCardView cardView) {
+        if (TabletUi.enabled(cardView.getContext())) {
+            TextView title = cardView.findViewById(R.id.title_text);
+            TextView subtitle = cardView.findViewById(R.id.content_text);
+            if (title != null) {
+                title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+                title.setTextSize(15);
+                title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            }
+            if (subtitle != null) subtitle.setTextSize(12);
+            cardView.enableTextAutoScroll(false);
+        }
+    }
+
     private void updateCardBackgroundColor(ComplexImageCardView view, boolean selected) {
+        boolean tablet = TabletUi.enabled(view.getContext());
+        if (tablet && view.isInTouchMode()) selected = false;
         int backgroundColor = selected ? mSelectedBackgroundColor : mDefaultBackgroundColor;
         int textColor = selected ? mSelectedTextColor : mDefaultTextColor;
 
@@ -112,7 +152,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         }
         TextView contentText = view.findViewById(R.id.content_text);
         if (contentText != null) {
-            contentText.setTextColor(textColor);
+            contentText.setTextColor(tablet && !selected ? 0xffb7b7bf : textColor);
         }
     }
 
@@ -120,13 +160,24 @@ public class VideoCardPresenter extends LongClickPresenter {
     public void onBindViewHolder(Presenter.ViewHolder viewHolder, Object item) {
         super.onBindViewHolder(viewHolder, item);
 
+        if (TabletUi.enabled(viewHolder.view.getContext())) updateDimensions(viewHolder.view.getContext());
         Video video = (Video) item;
 
         ComplexImageCardView cardView = (ComplexImageCardView) viewHolder.view;
         Context context = cardView.getContext();
 
+        styleTabletCard(cardView);
         cardView.setTitleText(video.getTitle());
         cardView.setContentText(video.getSecondTitle());
+        if (TabletUi.enabled(context)) {
+            android.view.View metadata = cardView.findViewById(R.id.content_text);
+            if (metadata != null) {
+                boolean link = video.channelId != null && !video.channelId.isEmpty();
+                metadata.setOnClickListener(link ? v ->
+                        com.liskovsoft.smartyoutubetv2.common.app.presenters.ChannelPresenter.instance(context).openChannel(video) : null);
+                metadata.setClickable(link);
+            }
+        }
         // Count progress that very close to zero. E.g. when user closed video immediately.
         cardView.setProgress(video.percentWatched > 0 && video.percentWatched < 1 ? 1 : Math.round(video.percentWatched));
         cardView.setBadgeText(

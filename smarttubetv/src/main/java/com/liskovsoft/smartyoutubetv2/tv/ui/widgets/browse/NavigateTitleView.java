@@ -160,7 +160,7 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
             mLanguageView.setVisibility(mSearchVisibility);
         }
 
-        if (mExitPip != null && (PlaybackPresenter.instance(getContext()).isRunningInBackground() || mSearchVisibility != View.VISIBLE)) {
+        if (mExitPip != null && (showBackgroundLink() || mSearchVisibility != View.VISIBLE)) {
             mExitPip.setVisibility(mSearchVisibility);
             mPipTitle.setVisibility(mSearchVisibility);
         }
@@ -265,15 +265,24 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
         updateAccountIcon();
     }
 
+    private boolean showBackgroundLink() {
+        return !com.liskovsoft.smartyoutubetv2.tv.ui.playback.FloatingVideo.isMinimized()
+                && PlaybackPresenter.instance(getContext()).isRunningInBackground();
+    }
+
     private void applyPipParameters() {
         if (mExitPip != null) {
-            int newVisibility = PlaybackPresenter.instance(getContext()).isRunningInBackground() ? mSearchVisibility : View.INVISIBLE;
+            int newVisibility = showBackgroundLink() ? mSearchVisibility : View.INVISIBLE;
             mExitPip.setVisibility(newVisibility);
             mPipTitle.setVisibility(newVisibility);
 
             if (newVisibility == View.VISIBLE) {
                 Video video = PlaybackPresenter.instance(getContext()).getVideo();
-                mPipTitle.setText(video != null ? String.format("%s - %s", video.getTitle(), video.getAuthor()) : "");
+                String title = video == null ? null : video.getTitleFull();
+                String author = video == null ? null : video.getAuthor();
+                if (android.text.TextUtils.isEmpty(title)) title = author;
+                else if (!android.text.TextUtils.isEmpty(author)) title += " · " + author;
+                mPipTitle.setText(title);
             }
         }
     }

@@ -48,19 +48,55 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
         sInstance = null;
     }
 
+    public static boolean touch(Context context) {
+        return "app.smarttube.fdroid".equals(context.getPackageName());
+    }
+
+    private static String repository(Context context) {
+        return context.getSharedPreferences("touch_updates", 0).getString("github", context.getString(R.string.touch_repository));
+    }
+
+    public static void configure(Context context) {
+        com.liskovsoft.smartyoutubetv2.common.utils.SimpleEditDialog.show(context,
+                context.getString(R.string.touch_update_source), context.getString(R.string.touch_update_hint),
+                repository(context), input -> {
+                    String repo = input.trim().replaceFirst("^https://github[.]com/", "").replaceFirst("/$", "");
+                    if (!repo.matches("[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}")) {
+                        MessageHelpers.showMessage(context, R.string.touch_update_hint);
+                        return false;
+                    }
+                    context.getSharedPreferences("touch_updates", 0).edit().putString("github", repo).apply();
+                    instance(context).start(true);
+                    return true;
+                });
+    }
+
     public void start(boolean forceCheck) {
+        String[] urls = mUpdateManifestUrls;
+        if (touch(getContext())) {
+            String repo = repository(getContext());
+            if (repo.isEmpty()) {
+                if (forceCheck) configure(getContext());
+                return;
+            }
+            urls = new String[]{"https://github.com/" + repo + "/releases/latest/download/smarttube-touch.json"};
+        }
         mIsForceCheck = forceCheck;
 
         if (forceCheck) {
             LoadingManager.showLoading(getContext(), true);
-            mUpdateChecker.forceCheckForUpdates(mUpdateManifestUrls);
+            mUpdateChecker.forceCheckForUpdates(urls);
         } else {
-            mUpdateChecker.checkForUpdates(mUpdateManifestUrls);
+            mUpdateChecker.checkForUpdates(urls);
         }
     }
 
     @Override
     public void onUpdateFound(String versionName, List<String> changelog, String apkPath) {
+        if (touch(getContext()) && !matchesInstalledApp(apkPath)) {
+            onUpdateError(new IllegalArgumentException(getContext().getString(R.string.touch_bad_update)));
+            return;
+        }
         if (mIsForceCheck) {
             LoadingManager.showLoading(getContext(), false);
             showUpdateDialog(versionName, changelog, apkPath);
@@ -85,6 +121,21 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
         }
 
         onFinish();
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean matchesInstalledApp(String path) {
+        android.content.pm.PackageManager pm = getContext().getPackageManager();
+        try {
+            android.content.pm.PackageInfo installed = pm.getPackageInfo(getContext().getPackageName(),
+                    android.content.pm.PackageManager.GET_SIGNATURES);
+            android.content.pm.PackageInfo next = pm.getPackageArchiveInfo(path, android.content.pm.PackageManager.GET_SIGNATURES);
+            return next != null && installed.packageName.equals(next.packageName)
+                    && next.versionCode > installed.versionCode && installed.signatures != null
+                    && installed.signatures.length > 0 && java.util.Arrays.equals(installed.signatures, next.signatures);
+        } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException error) {
+            return false;
+        }
     }
 
     private void showUpdateDialog(String versionName, List<String> changelog, String apkPath) {

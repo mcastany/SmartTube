@@ -15,6 +15,7 @@
  */
 package com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.playerglue.tweaks;
 
+import com.liskovsoft.smartyoutubetv2.tv.util.TabletUi;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -94,6 +95,7 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
         final TextView mQualityInfo;
         final TextView mDateTime;
         final ViewGroup mAdditionalInfo;
+        private boolean mCompactTablet;
         final ViewGroup mTimeInfo;
         final ViewGroup mTopEdge;
         final SeekBar mProgressBar;
@@ -442,6 +444,12 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
             mRemainingTimeFormat = rootView.getContext().getString(com.liskovsoft.smartyoutubetv2.tv.R.string.player_remaining_time);
             mAdditionalInfo = (ViewGroup) rootView.findViewById(com.liskovsoft.smartyoutubetv2.tv.R.id.additional_info);
             mTimeInfo = (ViewGroup) rootView.findViewById(com.liskovsoft.smartyoutubetv2.tv.R.id.time_info);
+            if (TabletUi.enabled(rootView.getContext())) {
+                rootView.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+                    if (r - l != oldR - oldL) updateTabletWidth(v);
+                });
+                updateTabletWidth(rootView);
+            }
             mTopEdge = (ViewGroup) rootView.findViewById(com.liskovsoft.smartyoutubetv2.tv.R.id.top_edge);
             mTopEdge.setOnFocusChangeListener((v, hasFocus) -> {
                 if (hasFocus) {
@@ -453,6 +461,9 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                 }
             });
             mProgressBar = (SeekBar) rootView.findViewById(R.id.playback_progress);
+            if (TabletUi.enabled(rootView.getContext())) {
+                mProgressBar.getLayoutParams().height = Math.round(48 * rootView.getResources().getDisplayMetrics().density);
+            }
             mProgressBar.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View view) {
@@ -623,6 +634,25 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
             resetSeekIncrement();
         }
 
+        private void updateTabletWidth(View root) {
+            // SmartTube handles rotations without recreating the transport row.
+            View window = root.getRootView();
+            boolean compact = window.getWidth() > 0
+                    ? window.getWidth() < window.getHeight()
+                        || window.getWidth() < 900 * root.getResources().getDisplayMetrics().density
+                    : root.getResources().getConfiguration().screenWidthDp < 1000;
+            if (compact == mCompactTablet) return;
+            mCompactTablet = compact;
+            android.widget.RelativeLayout.LayoutParams params =
+                    (android.widget.RelativeLayout.LayoutParams) mTimeInfo.getLayoutParams();
+            params.addRule(android.widget.RelativeLayout.BELOW, compact
+                    ? com.liskovsoft.smartyoutubetv2.tv.R.id.secondary_controls_dock : 0);
+            params.addRule(android.widget.RelativeLayout.CENTER_VERTICAL,
+                    compact ? 0 : android.widget.RelativeLayout.TRUE);
+            mTimeInfo.setLayoutParams(params);
+            mAdditionalInfo.setVisibility(compact || mInSeek ? View.GONE : View.VISIBLE);
+        }
+
         // MOD: seek ui tweaks
         void setControlsMode(int mode) {
             switch (mode) {
@@ -630,7 +660,7 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
                     mControlsVh.view.setVisibility(View.VISIBLE);
                     mSecondaryControlsVh.view.setVisibility(View.VISIBLE);
                     mDescriptionViewHolder.view.setVisibility(View.VISIBLE);
-                    mAdditionalInfo.setVisibility(View.VISIBLE);
+                    mAdditionalInfo.setVisibility(mCompactTablet ? View.GONE : View.VISIBLE);
                     //mTimeInfo.setVisibility(View.VISIBLE);
                     // Don't set to GONE or carousel will crash (can't properly calculate length)
                     mThumbsBarWrapper.setVisibility(View.INVISIBLE);

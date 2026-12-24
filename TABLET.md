@@ -1,0 +1,69 @@
+# SmartTube Touch
+
+This local branch builds the stfdroid flavor as app.smarttube.fdroid. It can coexist with SmartTube Stable. Build with JDK 17 and the Android SDK configured in local.properties.
+
+```sh
+sh gradlew :smarttubetv:assembleStfdroidDebug
+```
+
+## Watching and saving
+
+- Use Menu, Home, Search, Subscriptions and Downloads in the bottom bar. Wide landscape windows move these shortcuts to a side rail. You can also swipe inward from the left edge to open navigation. Swipe toward the edge or tap outside to dismiss it.
+- Tap a video to toggle playback controls. Home and Download sit at the top of the player. Use the remote icon for directional controls.
+- Hold a video in Browse and choose Download to queue it without starting playback.
+- When the tablet has no active network, the app opens Downloads. Tap a completed card to resume local playback. Tap the three dots or hold a card for Details, Delete or Cancel download. Choose Keep to dismiss the confirmation.
+- Use the overflow button to pause, resume or retry. Reopening Browse restores the download queue. A partial transfer can continue when the server supplies a matching strong ETag and accepts a byte range. Otherwise the transfer restarts. Files are private to the app and shared across its profiles. Removing app data or uninstalling removes the files.
+- The downloader supports direct MP4 or compatible separate AVC and MP4 audio streams. Live, upcoming and streaming-only videos may be unavailable. Percentages use known stream lengths. Unknown lengths show transferred megabytes.
+- A saved card uses the original thumbnail when available, with a video frame as fallback. Available public metadata is saved separately from the MP4 at download time. Earlier downloads may have fewer fields.
+
+## Tablet UI verification
+
+Tested the ARM64 debug build on an Android 15 tablet emulator. The [original audit](docs/tablet/README.md) records the baseline before these changes.
+
+- [Portrait Home](docs/tablet/home4.jpg) keeps the existing rows, search and account controls.
+- [Portrait player](docs/tablet/play5.jpg) and [landscape player](docs/tablet/wide5.jpg) show the same stream across rotation. Check that the time labels stay clear of both action rows.
+- [Downloads after offline startup](docs/tablet/offline5.jpg) still shows the local thumbnail and metadata. [Playback after relaunch](docs/tablet/offlineplay5.jpg) resumed at 5:45.
+- Rotate Downloads from portrait to landscape and back. Check that a tap plays the card and the overflow button opens the action menu without starting playback.
+
+## Current touch styling
+
+The bottom bar uses icons in compact windows and adds labels when space permits. A tinted background marks the current destination, and the open drawer highlights the selected section. The header leaves space for the section name on narrow screens. Video cards use two levels of contrast for titles and metadata.
+
+Emulator captures after the visual review include [landscape rows](docs/tablet/uifwide.jpg), [portrait rows](docs/tablet/uifport.jpg), [sidebar](docs/tablet/uimenu.jpg), [Downloads](docs/tablet/uifdl.jpg), [search](docs/tablet/uifsearch.jpg) and [player](docs/tablet/uifplayer.jpg).
+
+## Tablet touch controls
+
+- Scroll the drawer vertically and tap a section to navigate. When every entry fits, the list stays still. Search keeps the same rail or bottom bar. Home reuses its recommendations during the browsing session. Tap the refresh arrow beside Home or pull down at the top of the feed to refresh it. Tap the overflow icon for video options or the channel metadata to open the channel when linked.
+- Open Downloads from the rail or bottom bar and tap Manage beside the heading to open the storage summary and list. Sort by date, size or duration. Select completed items to remove several after confirmation.
+- Double tap either side to seek ten seconds. Hold for temporary 2× playback. Slide vertically on the left to change window brightness or on the right to adjust player volume.
+- Tap the center button to play or pause. Use the top bar to expand additional controls, lock rotation, or minimize the video. The down arrow in portrait opens chapters and suggestions below the video.
+
+### Regression checks
+
+1. Open the drawer and rotate between landscape and portrait. Check that Home is visible, Downloads appears only in the compact navigation, and a long swipe leaves the selection unchanged.
+2. Scroll down a feed and across a row. Open a video and return. Check both row offsets and the title bar.
+3. Pause playback, double tap the right side, and check the elapsed time. Open suggestions, rotate, and enter picture-in-picture. Check that playback remains accessible while browsing.
+4. Pause a transfer and restart. Verify the paused card and resume it. Check the transfer validator tests in MediaTransferTest for full responses, partial responses and invalid ranges.
+
+## Floating playback
+
+Press Back, tap ▣ or swipe down through the middle third of a playing or paused video. The same online player stays active while you browse, open a channel or search. Drag the video to a corner, tap the center to expand, or use the pause and close controls. The left and right thirds retain the brightness and volume gestures.
+
+Leaving for the Android home screen requests system PiP on supported devices with PiP permission. The offline file player is a separate activity.
+
+[Landscape](docs/tablet/touch/miniReleasesmall.png) · [Portrait](docs/tablet/touch/rotateFinalsmall.png) · [Search](docs/tablet/touch/searchAgainsmall.png) · [Android PiP](docs/tablet/touch/nativeFinalsmall.png)
+
+## SmartTube Touch releases
+
+In Settings → About → GitHub Releases repository enter the public repository as owner/repository. The initial build can also set this with `-PtouchRepository=owner/repository`. An empty source skips automatic checks. Use About to check manually or change update notifications. On launch the existing updater checks the latest public release, downloads the matching APK and offers installation. Android may request permission to install from this source.
+
+For the next build use a strictly increasing version code and keep the original signing key. The 32.99.1 local build uses code 2490 and the same local Android debug key as 32.99. Use `-PtouchLocalSigning=true` only for local builds that need compatibility with this key. For independent public distribution configure a dedicated release signing key before distributing the first build.
+
+Example for the next local update, with apksigner from the Android SDK on PATH:
+
+```sh
+sh gradlew :smarttubetv:assembleStfdroidRelease -PtouchVersionCode=2491 -PtouchVersionName=32.99.2 -PtouchRepository=OWNER/REPO -PtouchLocalSigning=true
+python3 tools/touch_release.py OWNER/REPO --change "Describe the update"
+```
+
+The script verifies signatures and prepares files locally. Attach the APKs and smarttube-touch.json from smarttubetv/build/touch-releases/touch-2491 to the same GitHub release with tag touch-2491. Mark that release as latest. Each manifest points to the exact tag so a later publication cannot change the APK for a previous manifest.

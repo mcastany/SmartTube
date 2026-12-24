@@ -113,6 +113,13 @@ public class RowHeaderPresenter extends Presenter {
         void initColors() {
             if (mTitleView != null) {
                 mOriginalTextColor = mTitleView.getCurrentTextColor();
+                if ("app.smarttube.fdroid".equals(view.getContext().getPackageName()) &&
+                        view.getContext().getPackageManager().hasSystemFeature("android.hardware.touchscreen")) {
+                    mTitleView.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+                    mTitleView.setTextSize(19);
+                    mUnselectAlpha = .94f;
+                    return;
+                }
             }
 
             mUnselectAlpha = view.getResources().getFraction(

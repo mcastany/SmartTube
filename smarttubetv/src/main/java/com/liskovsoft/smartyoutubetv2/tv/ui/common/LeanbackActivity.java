@@ -1,8 +1,15 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.common;
 
+import com.liskovsoft.smartyoutubetv2.tv.util.TabletUi;
 import android.annotation.SuppressLint;
 import android.os.Bundle;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.FloatingVideo;
 import android.view.KeyEvent;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter;
@@ -76,16 +83,33 @@ public abstract class LeanbackActivity extends MotherActivity {
         mModeSyncManager.restore(this);
 
         getViewManager().addTop(this);
+        FloatingVideo.resume(this);
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (!isFinishing() && !isBackPressed() && !getViewManager().isNewViewPending()) {
+            FloatingVideo.leave(this);
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean pip) {
+        super.onPictureInPictureModeChanged(pip);
+        FloatingVideo.pictureMode(this, pip);
     }
 
     @Override
     protected void onStop() {
+        FloatingVideo.stopped(this);
         super.onStop();
         mBackgroundManager.onStop();
     }
 
     @Override
     protected void onDestroy() {
+        FloatingVideo.destroy(this);
         super.onDestroy();
         mBackgroundManager.onDestroy();
     }
@@ -136,5 +160,151 @@ public abstract class LeanbackActivity extends MotherActivity {
         getViewManager().addOnFinish(sOnFinish);
 
         Utils.properlyFinishTheApp(this);
+    }
+
+    private LinearLayout touchBar;
+
+    protected final boolean hitsTouchBar(android.view.MotionEvent event) {
+        if (touchBar == null || !touchBar.isShown()) return false;
+        android.graphics.Rect bounds = new android.graphics.Rect();
+        return touchBar.getGlobalVisibleRect(bounds)
+                && bounds.contains((int) event.getX(), (int) event.getY());
+    }
+
+    @Override
+    protected void onPostCreate(Bundle state) {
+        super.onPostCreate(state);
+        if (!TabletUi.enabled(this)) return;
+
+        // Attach to decor so fragment replacements leave the controls intact.
+        FrameLayout decor = (FrameLayout) getWindow().getDecorView();
+        LinearLayout bar = new LinearLayout(this);
+        touchBar = bar;
+        bar.setElevation(32 * getResources().getDisplayMetrics().density);
+        bar.setGravity(Gravity.CENTER);
+        if (installBrowseNavigation(bar)) {
+            View content = findViewById(android.R.id.content);
+            int start = content.getPaddingStart(), bottom = content.getPaddingBottom();
+            bar.setBackgroundColor(0xff151517);
+            decor.addView(bar, new FrameLayout.LayoutParams(-1, dp(64), Gravity.BOTTOM));
+            View.OnLayoutChangeListener resize = (v, l, t, r, b, ol, ot, or, ob) -> {
+                boolean rail = r - l >= dp(740) && r - l > b - t && b - t >= dp(360);
+                int width = rail ? dp(84) : 0;
+                int height = rail ? 0 : dp(64);
+                bar.setOrientation(rail ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+                FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) bar.getLayoutParams();
+                if (params.width != (rail ? width : -1)) {
+                    bar.setLayoutParams(new FrameLayout.LayoutParams(rail ? width : -1,
+                            rail ? -1 : height, rail ? Gravity.START : Gravity.BOTTOM));
+                }
+                content.setPaddingRelative(start + width, content.getPaddingTop(), content.getPaddingEnd(), bottom + height);
+            };
+            decor.addOnLayoutChangeListener(resize);
+            resize.onLayoutChange(decor, 0, 0, decor.getWidth(), decor.getHeight(), 0, 0, 0, 0);
+            return;
+        }
+        android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
+        surface.setCornerRadius(dp(24));
+        surface.setColor(0xe6222222);
+        bar.setBackground(surface);
+        LinearLayout keys = new LinearLayout(this);
+        keys.setVisibility(View.GONE);
+        Button back = addTouchKey(bar, "", "Back", KeyEvent.KEYCODE_BACK);
+        icon(back, com.liskovsoft.smartyoutubetv2.tv.R.drawable.tablet_back);
+        configurePageBack(back);
+        addPlayerActions(bar);
+        bar.addView(keys);
+        if (!isPlayerToolbar()) {
+            bar.getViewTreeObserver().addOnGlobalLayoutListener(() ->
+                    back.setVisibility(showPageBack() ? View.VISIBLE : View.GONE));
+        }
+        addTouchKey(keys, "←", "Left", KeyEvent.KEYCODE_DPAD_LEFT);
+        addTouchKey(keys, "↑", "Up", KeyEvent.KEYCODE_DPAD_UP);
+        addTouchKey(keys, "OK", "Select", KeyEvent.KEYCODE_DPAD_CENTER);
+        addTouchKey(keys, "↓", "Down", KeyEvent.KEYCODE_DPAD_DOWN);
+        addTouchKey(keys, "→", "Right", KeyEvent.KEYCODE_DPAD_RIGHT);
+
+        Button toggle = addTouchKey(bar, "", "Show remote", 0);
+        icon(toggle, com.liskovsoft.smartyoutubetv2.tv.R.drawable.tablet_remote);
+        toggle.setOnClickListener(v -> {
+            boolean open = keys.getVisibility() != View.VISIBLE;
+            keys.setVisibility(open ? View.VISIBLE : View.GONE);
+            if (isPlayerToolbar()) {
+                for (int i = 0; i < bar.indexOfChild(keys); i++)
+                    bar.getChildAt(i).setVisibility(open ? View.GONE : View.VISIBLE);
+            }
+            icon(toggle, open ? com.liskovsoft.smartyoutubetv2.tv.R.drawable.tablet_close
+                    : com.liskovsoft.smartyoutubetv2.tv.R.drawable.tablet_remote);
+            toggle.setContentDescription(open ? "Hide remote" : "Show remote");
+        });
+        boolean player = isPlayerToolbar();
+        if (player) {
+            bar.setVisibility(showPageBack() ? View.VISIBLE : View.GONE);
+            bar.getViewTreeObserver().addOnGlobalLayoutListener(() ->
+                    bar.setVisibility(showPageBack() ? View.VISIBLE : View.GONE));
+        }
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, -2,
+                (player ? Gravity.TOP : Gravity.BOTTOM) | Gravity.END);
+        params.topMargin = dp(18);
+        params.setMarginEnd(dp(18));
+        params.bottomMargin = Math.round(16 * getResources().getDisplayMetrics().density);
+        decor.addView(bar, params);
+    }
+
+    protected final int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    protected boolean installBrowseNavigation(LinearLayout bar) { return false; }
+    protected boolean isPlayerToolbar() { return false; }
+
+    protected void icon(Button button, int resource) {
+        android.graphics.drawable.Drawable glyph = androidx.core.content.ContextCompat.getDrawable(this, resource).mutate();
+        glyph.setBounds(0, 0, dp(20), dp(20));
+        button.setCompoundDrawablesRelative(glyph, null, null, null);
+        button.setCompoundDrawablePadding(dp(8));
+        button.setPaddingRelative(dp(14), 0, dp(14), 0);
+        button.setGravity(Gravity.CENTER);
+        button.setStateListAnimator(null);
+    }
+
+    protected Button textAction(LinearLayout parent, String label, int width) {
+        Button button = addTouchKey(parent, label, label, 0);
+        button.setAllCaps(false);
+        button.setTextSize(15);
+        button.setSingleLine(true);
+        button.getLayoutParams().width = dp(width);
+        return button;
+    }
+
+    protected void configurePageBack(Button back) {
+        // Secondary pages use the default Back key.
+    }
+
+    protected boolean showPageBack() {
+        return true;
+    }
+
+    protected void addPlayerActions(LinearLayout bar) {}
+
+    protected Button addTouchKey(LinearLayout parent, String label, String description, int code) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setMinWidth(0);
+        button.setMinHeight(0);
+        button.setContentDescription(description);
+        button.setFocusable(false);
+        button.setPadding(0, 0, 0, 0);
+        button.setBackgroundResource(android.R.drawable.list_selector_background);
+        button.setTextColor(android.graphics.Color.WHITE);
+        button.setTextSize(18);
+        if (code != 0) button.setOnClickListener(v -> {
+            KeyEvent down = new KeyEvent(KeyEvent.ACTION_DOWN, code);
+            dispatchKeyEvent(down);
+            dispatchKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP));
+        });
+        int size = Math.round(48 * getResources().getDisplayMetrics().density);
+        parent.addView(button, size, size);
+        return button;
     }
 }

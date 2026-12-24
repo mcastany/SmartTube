@@ -1158,7 +1158,7 @@ public class BrowseSupportFragment extends BaseSupportFragment {
             int childId = child.getId();
             if (childId == R.id.browse_container_dock && mShowingHeaders) {
                 startHeadersTransitionInternal(false);
-            } else if (childId == R.id.browse_headers_dock && !mShowingHeaders) {
+            } else if (childId == R.id.browse_headers_dock && !mShowingHeaders && !child.isInTouchMode()) {
                 startHeadersTransitionInternal(true);
             }
         }

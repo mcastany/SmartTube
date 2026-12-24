@@ -41,6 +41,35 @@ import java.util.List;
 import java.util.Map;
 
 public abstract class MultipleRowsFragment extends RowsSupportFragment implements VideoSection {
+    private TouchPosition touchPosition;
+
+    @Override public void onPause() {
+        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) {
+            touchPosition = TouchPosition.capture(getVerticalGridView());
+        }
+        super.onPause();
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        if (touchPosition != null) {
+            touchPosition.restore(getVerticalGridView());
+            touchPosition = null;
+        }
+    }
+
+    @Override
+    public void setAlignment(int offset) {
+        super.setAlignment(offset);
+        androidx.leanback.widget.VerticalGridView grid = getVerticalGridView();
+        if (grid != null && offset >= 0 && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(grid.getContext())) {
+            grid.setWindowAlignment(androidx.leanback.widget.VerticalGridView.WINDOW_ALIGN_BOTH_EDGE);
+            grid.setFocusScrollStrategy(androidx.leanback.widget.VerticalGridView.FOCUS_SCROLL_ITEM);
+            grid.setClipToPadding(true);
+            grid.setPaddingRelative(grid.getPaddingStart(), offset, grid.getPaddingEnd(), grid.getPaddingBottom());
+        }
+    }
+
     private static final String TAG = MultipleRowsFragment.class.getSimpleName();
     private UriBackgroundManager mBackgroundManager;
     private ArrayObjectAdapter mRowsAdapter;
@@ -67,6 +96,18 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
         applyPendingUpdates();
     }
 
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        if (getView() == null || !com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) return;
+        // Rebind after MotherActivity has restored its display scale.
+        getView().post(() -> {
+            if (getView() == null || mVideoGroupAdapters == null) return;
+            for (VideoGroupObjectAdapter adapter : mVideoGroupAdapters.values()) {
+                if (adapter.size() > 0) adapter.notifyItemRangeChanged(0, adapter.size());
+            }
+        });
+    }
+
     protected void addHeader(ChannelHeaderCallback callback) {
         mChannelHeaderCallback = callback;
     }
@@ -90,7 +131,7 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
         }
 
         if (mRowsAdapter == null) {
-            mRowPresenter = new CustomListRowPresenter();
+            mRowPresenter = new CustomListRowPresenter(com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext()));
             mRowPresenter.enableChildRoundedCorners(getMainUIData().isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
 
             ClassPresenterSelector presenterSelector = new ClassPresenterSelector();

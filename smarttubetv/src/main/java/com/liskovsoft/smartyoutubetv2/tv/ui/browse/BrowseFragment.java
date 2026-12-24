@@ -118,6 +118,13 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
     }
 
     @Override
+    public void showTitle(boolean show) {
+        boolean touch = getContext() != null && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(getContext());
+        boolean rows = getMainFragment() instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.MultipleRowsFragment;
+        super.showTitle(touch ? !isShowingHeaders() && (show || rows) : show);
+    }
+
+    @Override
     public HeadersSupportFragment onCreateHeadersSupportFragment() {
         return new ExtendedHeadersSupportFragment();
     }
@@ -128,9 +135,11 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
                     long headerId = row.getHeaderItem().getId();
                     int newPosition = indexOf(headerId);
 
-                    if (getHeadersSupportFragment().getSelectedPosition() != newPosition) {
+                    if (getSelectedPosition() == newPosition && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) {
+                        focusOnContent();
+                    } else if (getSelectedPosition() != newPosition) {
                         // touch screen support
-                        getHeadersSupportFragment().setSelectedPosition(newPosition);
+                        selectSection(newPosition, true);
                     } else {
                         // update section when clicked or pressed
                         mBrowsePresenter.onSectionFocused((int) headerId);
@@ -381,9 +390,46 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
         }
     }
 
-    /**
-     * Fix: IllegalStateException: "Can not perform this action after onSaveInstanceState"
-     */
+    void highlightCurrentSection() {
+        if (getHeadersSupportFragment() == null) return;
+        androidx.leanback.widget.VerticalGridView grid = getHeadersSupportFragment().getVerticalGridView();
+        if (grid == null) return;
+        for (int i = 0; i < grid.getChildCount(); i++) {
+            android.view.View row = grid.getChildAt(i);
+            android.widget.TextView label = row.findViewById(R.id.header_label);
+            if (label == null) continue;
+            boolean selected = grid.getChildAdapterPosition(row) == getSelectedPosition();
+            int color = selected ? 0xffff8279 : 0xffeeeeef;
+            if (label.getCurrentTextColor() != color) label.setTextColor(color);
+            android.widget.ImageView icon = row.findViewById(R.id.header_icon);
+            if (icon != null && icon.isSelected() != selected) {
+                icon.setSelected(selected);
+                if (selected) icon.setColorFilter(color);
+                else icon.clearColorFilter();
+            }
+        }
+    }
+
+    String sectionName() {
+        int position = getSelectedPosition();
+        if (mSectionRowAdapter == null || position < 0 || position >= mSectionRowAdapter.size()) return "";
+        return ((PageRow) mSectionRowAdapter.get(position)).getHeaderItem().getName();
+    }
+
+    boolean isSection(int id) {
+        return mSectionRowAdapter != null && getSelectedPosition() >= 0 && getSelectedHeaderId() == id;
+    }
+
+    boolean isSecondarySection() {
+        return mBrowsePresenter != null && getSelectedPosition() >= 0 && !mBrowsePresenter.isHomeSection();
+    }
+
+    void toggleSidebar() {
+        if (isInHeadersTransition()) return;
+        if (isShowingHeaders()) focusOnContent();
+        else startHeadersTransitionSafe(true);
+    }
+
     private void startHeadersTransitionSafe(boolean withHeaders) {
         // Fix: IllegalStateException: "Can not perform this action after onSaveInstanceState"
         if (!Utils.checkActivity(getActivity())) {

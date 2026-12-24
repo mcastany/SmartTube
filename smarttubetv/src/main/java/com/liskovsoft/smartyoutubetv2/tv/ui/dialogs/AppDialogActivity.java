@@ -131,4 +131,18 @@ public class AppDialogActivity extends MotherActivity {
 
         finish();
     }
+
+    private final com.liskovsoft.smartyoutubetv2.tv.ui.common.SidebarTouch sidebar =
+            new com.liskovsoft.smartyoutubetv2.tv.ui.common.SidebarTouch();
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        android.view.View panel = findViewById(R.id.settings_preference_fragment_container);
+        if (panel == null || !panel.isShown()) return super.dispatchTouchEvent(event);
+        android.graphics.Rect rect = new android.graphics.Rect();
+        panel.getGlobalVisibleRect(rect);
+        android.view.View decor = getWindow().getDecorView();
+        return sidebar.handle(event, decor, panel, true, rect.centerX() < decor.getWidth() / 2,
+                this::finish, super::dispatchTouchEvent);
+    }
 }

@@ -1317,7 +1317,10 @@ final class GridLayoutManager extends RecyclerView.LayoutManager {
         }
 
         if (TRACE) TraceCompat.beginSection("processRowSizeSecondary");
-        CircularIntArray[] rows = mGrid == null ? null : mGrid.getItemPositionsInRows();
+        // A rotation can change the requested column count before layoutInit rebuilds
+        // the grid. Measure from scrap instead of indexing the previous row mapping.
+        CircularIntArray[] rows = mGrid == null || mGrid.getNumRows() != mNumRows
+                ? null : mGrid.getItemPositionsInRows();
         boolean changed = false;
         int scrapeChildSize = -1;
 

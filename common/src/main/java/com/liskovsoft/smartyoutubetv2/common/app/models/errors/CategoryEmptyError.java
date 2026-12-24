@@ -7,7 +7,8 @@ import androidx.annotation.Nullable;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.smartyoutubetv2.common.R;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.YTSignInPresenter;
-import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
 
 public class CategoryEmptyError implements ErrorFragmentData {
     private final Context mContext;
@@ -20,22 +21,22 @@ public class CategoryEmptyError implements ErrorFragmentData {
 
     @Override
     public void onAction() {
-        YTSignInPresenter.instance(mContext).start();
+        if (OfflineVideos.disconnected(mContext)) {
+            BrowsePresenter.instance(mContext).selectSection(OfflineVideos.SECTION);
+        } else {
+            YTSignInPresenter.instance(mContext).start();
+        }
     }
 
     @Override
     public String getMessage() {
-        String result = mContext.getString(R.string.msg_cant_load_content);
-        if (mError != null && !Helpers.containsAny(mError.getMessage(), "fromNullable result is null")) {
-            String className = mError.getClass().getSimpleName();
-            result = String.format("%s: %s", className, Utils.getStackTraceAsString(mError));
-            //result = mError.getMessage();
-        }
-        return result;
+        return OfflineVideos.disconnected(mContext) ? "You’re offline" :
+                mContext.getString(R.string.msg_cant_load_content);
     }
 
     @Override
     public String getActionText() {
+        if (OfflineVideos.disconnected(mContext)) return "Open Downloads";
         return mError != null && Helpers.startsWith(mError.getMessage(), "AuthError") ? mContext.getString(R.string.action_signin) : null;
     }
 }

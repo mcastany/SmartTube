@@ -74,6 +74,16 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     private final Runnable mRefreshSection = this::refresh;
     private BrowseSection mCurrentSection;
     private Video mCurrentVideo;
+    // Keep the loaded Home rows for the lifetime of this browsing session.
+    private final List<VideoGroup> touchHome = new ArrayList<>();
+
+    private boolean touchBrowse() {
+        return "app.smarttube.fdroid".equals(getContext().getPackageName()) &&
+                getContext().getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN) &&
+                (getContext().getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)
+                        != android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
+    }
+
     private long mLastUpdateTimeMs = -1;
     private int mBootSectionIndex;
     private int mBootstrapSectionId = -1;
@@ -124,6 +134,9 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
         // Move default focus
         int selectedSectionIndex = findSectionIndex(mCurrentSection != null ? mCurrentSection.getId() : mBootstrapSectionId);
+        if (mBootstrapSectionId == -1 && OfflineVideos.disconnected(getContext())) {
+            selectedSectionIndex = findSectionIndex(OfflineVideos.SECTION);
+        }
         mBootstrapSectionId = -1;
         getView().selectSection(selectedSectionIndex != -1 ? selectedSectionIndex : mBootSectionIndex, true);
     }
@@ -139,7 +152,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     public void onViewResumed() {
         super.onViewResumed();
 
-        refreshIfNeeded();
+        if (!touchBrowse()) refreshIfNeeded();
     }
 
     private void refreshIfNeeded() {
@@ -233,6 +246,10 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     private void initPinnedSections() {
         mSections.clear();
+        BrowseSection downloads = new BrowseSection(OfflineVideos.SECTION, getContext().getString(R.string.tablet_downloads),
+                BrowseSection.TYPE_SETTINGS_GRID, android.R.drawable.stat_sys_download_done, false);
+        mSectionsMapping.put(OfflineVideos.SECTION, downloads);
+        mSections.add(downloads);
 
         Collection<Video> pinnedItems = getSidebarService().getPinnedItems();
 
@@ -263,6 +280,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     private void initSettingsGridMapping() {
+        mSettingsGridMapping.put(OfflineVideos.SECTION, () -> OfflineVideos.library(getContext()));
         mSettingsGridMapping.put(MediaGroup.TYPE_SETTINGS, () -> mDataSourcePresenter.getSettingItems(getContext()));
     }
 
@@ -310,6 +328,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             bootSectionId = MediaGroup.TYPE_MUSIC;
         }
 
+        if (OfflineVideos.disconnected(getContext())) bootSectionId = OfflineVideos.SECTION;
         int index = 0;
 
         for (BrowseSection section : mErrorSections) {
@@ -407,6 +426,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     @Override
     public void onViewDestroyed() {
+        touchHome.clear();
         super.onViewDestroyed();
         disposeActions();
         saveSelectedItems();
@@ -623,6 +643,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     public void refresh(boolean focusOnContent) {
+        if (isHomeSection()) touchHome.clear();
         updateCurrentSection();
         if (focusOnContent && getView() != null) {
             getView().focusOnContent();
@@ -717,6 +738,17 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             return;
         }
         
+        if (section.getId() == MediaGroup.TYPE_HOME && !touchHome.isEmpty()) {
+            getView().showProgressBar(false);
+            VideoGroup reset = VideoGroup.from(section);
+            reset.setAction(VideoGroup.ACTION_REPLACE);
+            getView().updateSection(reset);
+            for (VideoGroup row : touchHome) {
+                row.setAction(VideoGroup.ACTION_APPEND);
+                getView().updateSection(row);
+            }
+            return;
+        }
         getView().showProgressBar(true);
 
         VideoGroup firstGroup = VideoGroup.from(section);
@@ -729,6 +761,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             return;
         }
 
+        boolean keepHome = section.getId() == MediaGroup.TYPE_HOME && touchBrowse();
         AtomicInteger groupIndex = new AtomicInteger(-1);
 
         Disposable updateAction = groups
@@ -750,6 +783,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                                     videoGroup.setTitle(getContext().getString(R.string.suggestions));
                                 }
 
+                                if (keepHome) touchHome.add(videoGroup);
                                 getView().updateSection(videoGroup);
                                 mBrowseProcessor.process(videoGroup);
 
@@ -1138,6 +1172,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     @Override
     public void onAccountChanged(Account account) {
+        touchHome.clear();
         Log.d(TAG, "On account changed");
 
         if (getView() == null) {

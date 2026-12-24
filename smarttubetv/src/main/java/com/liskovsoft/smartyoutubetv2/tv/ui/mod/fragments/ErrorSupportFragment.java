@@ -173,6 +173,23 @@ public class ErrorSupportFragment extends BrandedSupportFragment {
         mButton = (Button) root.findViewById(R.id.button);
         updateButton();
 
+        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(root.getContext())) {
+            int unit = Math.round(root.getResources().getDisplayMetrics().density * 8);
+            mTextView.setTextSize(18);
+            mTextView.setTextColor(0xffdedee3);
+            mTextView.setGravity(android.view.Gravity.CENTER);
+            mButton.setAllCaps(false);
+            mButton.setTextSize(16);
+            mButton.setTextColor(0xffffffff);
+            mButton.setMinHeight(unit * 6);
+            mButton.setPadding(unit * 4, 0, unit * 4, 0);
+            mButton.setFocusableInTouchMode(false);
+            android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
+            surface.setCornerRadius(unit * 3);
+            surface.setColor(0xffc82923);
+            mButton.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x33ffffff), surface, null));
+        }
         FontMetricsInt metrics = getFontMetricsInt(mTextView);
         int underImageBaselineMargin = container.getResources().getDimensionPixelSize(
                 R.dimen.lb_error_under_image_baseline_margin);

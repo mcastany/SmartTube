@@ -1,5 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings;
 
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos;
+import androidx.leanback.widget.ClassPresenterSelector;
+import com.liskovsoft.smartyoutubetv2.tv.presenter.DownloadCardPresenter;
 import android.os.Bundle;
 import android.widget.Toast;
 import androidx.annotation.Nullable;
@@ -31,6 +34,48 @@ import java.util.List;
 public class SettingsGridFragment extends GridFragment implements SettingsSection {
     private static final String TAG = SettingsGridFragment.class.getSimpleName();
     private ArrayObjectAdapter mSettingsAdapter;
+    private boolean downloads;
+    private long revision = -1;
+    private final android.os.Handler refresh = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable updateDownloads = new Runnable() {
+        @Override public void run() {
+            if (!downloads || !isResumed() || getContext() == null) return;
+            long next = OfflineVideos.revision();
+            if (next != revision) {
+                revision = next;
+                List<SettingsItem> items = OfflineVideos.library(getContext());
+                if (items.size() != mSettingsAdapter.size()) {
+                    mSettingsAdapter.clear();
+                    mSettingsAdapter.addAll(0, items);
+                } else {
+                    for (int i = 0; i < items.size(); i++) {
+                        SettingsItem old = (SettingsItem) mSettingsAdapter.get(i);
+                        SettingsItem item = items.get(i);
+                        if (old instanceof OfflineVideos.Card && item instanceof OfflineVideos.Card
+                                && ((OfflineVideos.Card) old).sameVideo((OfflineVideos.Card) item)
+                                && ((OfflineVideos.Card) old).watched == ((OfflineVideos.Card) item).watched
+                                && ((OfflineVideos.Card) old).active == ((OfflineVideos.Card) item).active
+                                && ((OfflineVideos.Card) old).status.equals(((OfflineVideos.Card) item).status)) continue;
+                        mSettingsAdapter.replace(i, item);
+                    }
+                }
+            }
+            refresh.postDelayed(this, 500);
+        }
+    };
+
+    @Override public void onResume() {
+        super.onResume();
+        revision = -1;
+        refresh.removeCallbacks(updateDownloads);
+        refresh.post(updateDownloads);
+    }
+
+    @Override public void onPause() {
+        refresh.removeCallbacks(updateDownloads);
+        super.onPause();
+    }
+
     private BrowsePresenter mMainPresenter;
     private UriBackgroundManager mBackgroundManager;
     private final List<SettingsGroup> mPendingUpdates = new ArrayList<>();
@@ -68,6 +113,18 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
         setOnItemViewClickedListener(new ItemViewClickedListener());
     }
 
+    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        if (getContext() == null || getBrowseGrid() == null ||
+                !com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(getContext())) return;
+        int columns = downloads
+                ? GridFragmentHelper.getMaxColsNum(getContext(), R.dimen.card_width, getMainUIData().getVideoGridScale())
+                : GridFragmentHelper.getMaxColsNum(getContext(), R.dimen.settings_card_width);
+        getGridPresenter().setNumberOfColumns(columns);
+        getBrowseGrid().setNumColumns(columns);
+        if (getBrowseGrid().getAdapter() != null) getBrowseGrid().getAdapter().notifyDataSetChanged();
+    }
+
     private void setupAdapter() {
         VerticalGridPresenter presenter = new VerticalGridPresenter(ViewUtil.FOCUS_ZOOM_FACTOR, ViewUtil.FOCUS_DIMMER_ENABLED);
         presenter.enableChildRoundedCorners(getMainUIData().isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
@@ -75,7 +132,28 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
         setGridPresenter(presenter);
 
         if (mSettingsAdapter == null) {
-            SettingsCardPresenter gridPresenter = new SettingsCardPresenter();
+            ClassPresenterSelector gridPresenter = new ClassPresenterSelector();
+            gridPresenter.addClassPresenter(OfflineVideos.EmptyLibrary.class, new Presenter() {
+                @Override public ViewHolder onCreateViewHolder(android.view.ViewGroup parent) {
+                    android.widget.TextView hint = new android.widget.TextView(parent.getContext());
+                    int padding = Math.round(16 * parent.getResources().getDisplayMetrics().density);
+                    hint.setPadding(padding, padding, padding, padding);
+                    hint.setWidth(Math.round(240 * parent.getResources().getDisplayMetrics().density));
+                    hint.setTextSize(15);
+                    hint.setTextColor(0xffeeeeee);
+                    hint.setBackgroundColor(0xff222222);
+                    hint.setFocusable(true);
+                    return new ViewHolder(hint);
+                }
+
+                @Override public void onBindViewHolder(ViewHolder holder, Object item) {
+                    ((android.widget.TextView) holder.view).setText(R.string.tablet_empty);
+                }
+
+                @Override public void onUnbindViewHolder(ViewHolder holder) {}
+            });
+            gridPresenter.addClassPresenter(OfflineVideos.Card.class, new DownloadCardPresenter());
+            gridPresenter.addClassPresenter(SettingsItem.class, new SettingsCardPresenter());
             mSettingsAdapter = new ArrayObjectAdapter(gridPresenter);
             setAdapter(mSettingsAdapter);
         }
@@ -104,6 +182,16 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
             return;
         }
 
+        downloads = group != null && group.getCategory() != null
+                && group.getCategory().getId() == OfflineVideos.SECTION;
+        int columns = downloads
+                ? GridFragmentHelper.getMaxColsNum(getContext(), R.dimen.card_width, getMainUIData().getVideoGridScale())
+                : GridFragmentHelper.getMaxColsNum(getContext(), R.dimen.settings_card_width);
+        getGridPresenter().setNumberOfColumns(Math.max(1, columns));
+        if (getBrowseGrid() != null) getBrowseGrid().setNumColumns(Math.max(1, columns));
+        revision = -1;
+        refresh.removeCallbacks(updateDownloads);
+        if (downloads) refresh.post(updateDownloads);
         // Always clear (continuation not supported)
         clear();
 

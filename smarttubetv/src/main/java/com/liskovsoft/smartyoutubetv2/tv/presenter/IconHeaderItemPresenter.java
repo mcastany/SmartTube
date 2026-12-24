@@ -45,6 +45,13 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
         mDefaultIcon = new ColorDrawable(ContextCompat.getColor(viewGroup.getContext(), R.color.lb_grey));
 
         View view = inflater.inflate(R.layout.icon_header_item, null);
+        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(view.getContext())) {
+            mUnselectedAlpha = .86f;
+            TextView label = view.findViewById(R.id.header_label);
+            label.setTextSize(17);
+            label.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+            view.setFocusableInTouchMode(false);
+        }
         view.setAlpha(mUnselectedAlpha); // Initialize icons to be at half-opacity.
 
         return new ViewHolder(view);
