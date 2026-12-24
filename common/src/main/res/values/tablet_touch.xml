@@ -51,8 +51,6 @@
     <string name="touch_dismiss">Dismiss this update</string>
     <string name="tablet_continue">Continue watching</string>
     <string name="tablet_guest">Guest</string>
-    <string name="tablet_pull">Pull to refresh</string>
-    <string name="tablet_release">Release to refresh</string>
     <string name="tablet_empty_title">No downloads yet</string>
     <string name="tablet_empty_offline">Connect to the internet to find videos and save them for offline viewing.</string>
     <string name="tablet_find">Find videos</string>

@@ -53,8 +53,6 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
             fragment.focusOnSearchField();
             return;
         }
-        indicatePull(0);
-        pullGrid = null;
         FragmentTransaction transaction = manager.beginTransaction().hide(browse());
         if (fragment == null) {
             fragment = new SearchTagsFragment();
@@ -210,7 +208,6 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
             getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(networkCallback);
             networkCallback = null;
         }
-        indicatePull(0);
         if (banner != null) AppUpdatePresenter.updatePrefs(this).unregisterOnSharedPreferenceChangeListener(updates);
         super.onPause();
     }
@@ -235,64 +232,6 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     }
 
     private boolean navigationGesture;
-    private float downX, downY;
-    private androidx.leanback.widget.VerticalGridView pullGrid;
-
-    private TextView pullHint;
-    private void indicatePull(float distance) {
-        if (distance < dp(16)) {
-            if (pullHint != null) pullHint.setVisibility(View.GONE);
-            return;
-        }
-        if (pullHint == null) {
-            pullHint = new TextView(this);
-            pullHint.setPadding(dp(18), dp(10), dp(18), dp(10));
-            pullHint.setElevation(dp(14));
-            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-            bg.setCornerRadius(dp(24));
-            bg.setColor(0xff29292d);
-            pullHint.setBackground(bg);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            lp.topMargin = dp(64);
-            ((FrameLayout) getWindow().getDecorView()).addView(pullHint, lp);
-        }
-        boolean ready = distance >= dp(108);
-        pullHint.setVisibility(View.VISIBLE);
-        pullHint.setTranslationY(Math.min(distance, dp(108)) * .45f);
-        pullHint.setTextColor(ready ? 0xffff8279 : 0xffeeeeee);
-        pullHint.setText(ready ? R.string.tablet_release : R.string.tablet_pull);
-    }
-
-    private void trackRefresh(BrowseFragment fragment, android.view.MotionEvent event) {
-        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
-            indicatePull(0);
-            pullGrid = null;
-            if (navigationGesture || fragment.isShowingHeaders()) return;
-            androidx.fragment.app.Fragment main = fragment.getMainFragment();
-            if (main instanceof androidx.leanback.app.RowsSupportFragment) {
-                pullGrid = ((androidx.leanback.app.RowsSupportFragment) main).getVerticalGridView();
-            } else if (main instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.VideoGridFragment) {
-                pullGrid = ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.VideoGridFragment) main).getBrowseGrid();
-            }
-            downX = event.getX();
-            downY = event.getY();
-            if (pullGrid != null && (pullGrid.canScrollVertically(-1) || downY < dp(72))) pullGrid = null;
-        }
-        if (pullGrid == null) return;
-        float dy = event.getY() - downY;
-        if (event.getPointerCount() != 1 || Math.abs(event.getX() - downX) > dp(48) || dy < -dp(12)
-                || event.getActionMasked() == android.view.MotionEvent.ACTION_CANCEL || !pullGrid.isShown()) {
-            pullGrid = null;
-        } else if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
-            if (dy >= dp(108) && !pullGrid.canScrollVertically(-1)) {
-                pullGrid.post(() -> {
-                    if (!isFinishing() && !isDestroyed()) BrowsePresenter.instance(this).refresh(false);
-                });
-            }
-            pullGrid = null;
-        }
-        indicatePull(pullGrid == null ? 0 : dy);
-    }
 
     public static final String DESTINATION = "touch_destination";
 
@@ -419,7 +358,6 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
             return sidebar.handle(event, root, null, false, root.getLayoutDirection() != View.LAYOUT_DIRECTION_RTL,
                     () -> navigate(MENU), super::dispatchTouchEvent);
         }
-        if (f != null) trackRefresh(f, event);
         if (navigationGesture || f == null || f.getHeadersSupportFragment() == null) return super.dispatchTouchEvent(event);
         android.view.View grid = f.getHeadersSupportFragment().getVerticalGridView();
         return sidebar.handle(event, getWindow().getDecorView(), grid, f.isShowingHeaders(),

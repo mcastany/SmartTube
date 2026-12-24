@@ -46,6 +46,7 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -157,7 +158,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     public void refreshContinueWatching() {
-        if (!homeError && getView() != null && isHomeSection() && touchBrowse()) updateContinueWatching(mCurrentSection);
+        if (!homeError && getView() != null && isHomeSection() && touchBrowse()) updateContinueWatching(mCurrentSection, false);
     }
 
     private void refreshIfNeeded() {
@@ -431,6 +432,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     @Override
     public void onViewDestroyed() {
+        resumeSnapshot = null;
         touchHome.clear();
         super.onViewDestroyed();
         disposeActions();
@@ -794,7 +796,10 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     private static final int RESUME_ROW = Integer.MIN_VALUE + 71;
-    private void updateContinueWatching(BrowseSection section) {
+    private List<List<?>> resumeSnapshot;
+
+    private void updateContinueWatching(BrowseSection section, boolean rebuildingHome) {
+        List<List<?>> snapshot = new ArrayList<>();
         List<Video> videos = new ArrayList<>();
         if (getGeneralData().getHistoryState() != com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.HISTORY_DISABLED) {
             List<State> states = new ArrayList<>(VideoStateService.instance(getContext()).getStates());
@@ -805,11 +810,17 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                 if (source == null || source.videoId == null || !seen.add(source.videoId)
                         || source.isLive || source.isUpcoming || source.isShorts
                         || !TabletPolicy.unfinished(state.positionMs, state.durationMs)) continue;
+                // State.equals compares only the video, so capture progress and displayed metadata too.
+                snapshot.add(Arrays.asList(source.videoId, state.positionMs, state.durationMs, source.title,
+                        String.valueOf(source.secondTitle), source.cardImageUrl, source.author, source.badge));
                 Video copy = source.copy();
                 copy.percentWatched = 100f * state.positionMs / state.durationMs;
                 videos.add(copy);
             }
         }
+        // Replacing an unchanged row on dialog dismissal discards its horizontal scroll position.
+        if (!rebuildingHome && snapshot.equals(resumeSnapshot)) return;
+        resumeSnapshot = snapshot;
         readOrder();
         hasResume = !videos.isEmpty();
         int index = 0;
@@ -861,7 +872,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             VideoGroup reset = VideoGroup.from(section);
             reset.setAction(VideoGroup.ACTION_REPLACE);
             getView().updateSection(reset);
-            updateContinueWatching(section);
+            updateContinueWatching(section, true);
             for (VideoGroup row : touchHome) {
                 appendHome(row);
             }
@@ -880,7 +891,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         }
 
         boolean keepHome = section.getId() == MediaGroup.TYPE_HOME && touchBrowse();
-        if (keepHome) updateContinueWatching(section);
+        if (keepHome) updateContinueWatching(section, true);
         AtomicInteger groupIndex = new AtomicInteger(keepHome ? 0 : -1);
 
         Disposable updateAction = groups
@@ -1296,6 +1307,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     @Override
     public void onAccountChanged(Account account) {
+        resumeSnapshot = null;
         touchHome.clear();
         Log.d(TAG, "On account changed");
 

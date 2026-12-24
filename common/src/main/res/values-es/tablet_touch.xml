@@ -50,8 +50,6 @@
     <string name="touch_dismiss">Descartar esta actualización</string>
     <string name="tablet_continue">Seguir viendo</string>
     <string name="tablet_guest">Invitado</string>
-    <string name="tablet_pull">Desliza para actualizar</string>
-    <string name="tablet_release">Suelta para actualizar</string>
     <string name="tablet_empty_title">Aún no hay descargas</string>
     <string name="tablet_empty_offline">Conéctate a internet para buscar vídeos y guardarlos para verlos sin conexión.</string>
     <string name="tablet_find">Buscar vídeos</string>

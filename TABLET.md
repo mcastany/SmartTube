@@ -6,7 +6,7 @@ This local branch builds the stfdroid flavor as app.smarttube.fdroid. It can coe
 sh gradlew :smarttubetv:assembleStfdroidDebug
 ```
 
-## SmartTube 32.99.6 tablet controls
+## SmartTube 32.99.7 tablet controls
 
 Search opens inside Browse. Switch sections and return to keep your query and results during the session. Back from Search restores the previous section and scroll position. Changing accounts clears Search.
 
@@ -14,7 +14,7 @@ Video grids and horizontal rows size cards to fit the available width after padd
 
 - Open **Settings → Tablet** to arrange loaded Home rows, choose an OLED color scheme, set download rules, or check for updates. Tap rows in reverse order of preference to move them to the top, then choose OK. New, unrecognized row titles follow the saved order.
 - **Continue watching** shows up to 24 recent local videos from 10 seconds in to just under 95% complete. It uses saved playback positions. Live streams, Shorts, private playback and disabled history are excluded from new entries.
-- Pull down at the top until the prompt changes, then release to reload. Home keeps cached content while offline. If Home cannot load, reconnect and tap **Retry**. There is no automatic Home retry loop.
+- Closing the profile menu preserves unchanged Continue Watching cards and their scroll position. Use the refresh button next to the Home title to reload. Home keeps cached content while offline. If Home cannot load, reconnect and tap **Retry**. There is no automatic Home retry loop.
 - The player toolbar includes the sleep timer. Minimize to browse during playback. Drag to a corner, pinch to resize, tap or double-tap to expand, or flick outward past a side edge to close. Previous, play/pause and next are along the bottom of the floating window.
 - Downloads offer a maximum resolution of 360p, 480p, 720p or 1080p. Use the menu on a finite playlist to load its pages and confirm the queue. Live videos, unavailable formats and existing files may be skipped. Wi-Fi only applies to offline video downloads.
 - Watched cleanup defaults to **Never**. After enabling it, completed offline videos are eligible for removal after 1, 7 or 30 days when Browse resumes. This affects the shared download library. Pausing an unfinished replay clears the completion date.
@@ -52,7 +52,7 @@ Emulator captures after the visual review include [landscape rows](docs/tablet/u
 
 ## Tablet touch controls
 
-- Scroll the drawer vertically and tap a section to navigate. When every entry fits, the list stays still. Search keeps the same rail or bottom bar. Home reuses its recommendations during the browsing session. Tap the refresh arrow beside Home or pull down at the top of the feed to refresh it. Tap the overflow icon for video options or the channel metadata to open the channel when linked.
+- Scroll the drawer vertically and tap a section to navigate. When every entry fits, the list stays still. Search keeps the same rail or bottom bar. Home reuses its recommendations during the browsing session. Tap the refresh arrow beside Home to refresh the feed. Vertical swipes only scroll. Tap the overflow icon for video options or the channel metadata to open the channel when linked.
 - Open Downloads from the rail or bottom bar and tap Manage beside the heading to open the storage summary and list. Sort by date, size or duration. Select completed items to remove several after confirmation.
 - Double tap either side to seek ten seconds. Hold for temporary 2× playback. Slide vertically on the left to change window brightness or on the right to adjust player volume.
 - Tap the center button to play or pause. Use the top bar to expand additional controls, lock rotation, or minimize the video. The down arrow in portrait opens chapters and suggestions below the video.
