@@ -35,7 +35,9 @@ public class GlideIconFetcher {
 
             if (url == null) {
                 result.set(index, null);
-                counter.incrementAndGet();
+                if (counter.incrementAndGet() == iconUrls.size()) {
+                    onFetch.onDone(result);
+                }
                 continue;
             }
 

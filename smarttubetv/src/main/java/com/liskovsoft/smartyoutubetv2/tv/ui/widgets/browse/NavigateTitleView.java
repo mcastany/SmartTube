@@ -195,7 +195,13 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
         mSearchOrbView = findViewById(R.id.title_orb);
 
         mAccountView = findViewById(R.id.account_orb);
-        mAccountView.setOnOrbClickedListener(v -> AccountSelectionPresenter.instance(getContext()).nextAccountOrDialog());
+        mAccountView.setOnOrbClickedListener(v -> {
+            if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(getContext())) {
+                AccountSettingsPresenter.instance(getContext()).show();
+            } else {
+                AccountSelectionPresenter.instance(getContext()).nextAccountOrDialog();
+            }
+        });
         mAccountView.setOnOrbLongClickedListener(v -> {
             AccountSettingsPresenter.instance(getContext()).show();
             return true;
@@ -226,12 +232,18 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
     private void updateButtonsVisibility() {
         MainUIData mainUIData = MainUIData.instance(getContext());
 
-        mIsSearchOrbEnabled = !mainUIData.isTopButtonEnabled(MainUIData.TOP_BUTTON_SEARCH);
-        mIsAccountViewEnabled = mainUIData.isTopButtonEnabled(MainUIData.TOP_BUTTON_BROWSE_ACCOUNTS);
+        Context context = getContext();
+        while (context instanceof android.content.ContextWrapper && !(context instanceof Activity)) {
+            context = ((android.content.ContextWrapper) context).getBaseContext();
+        }
+        boolean tabletBar = context instanceof com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletNavigationActivity
+                && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(context);
+        mIsSearchOrbEnabled = tabletBar || !mainUIData.isTopButtonEnabled(MainUIData.TOP_BUTTON_SEARCH);
+        mIsAccountViewEnabled = !tabletBar && mainUIData.isTopButtonEnabled(MainUIData.TOP_BUTTON_BROWSE_ACCOUNTS);
         mIsLanguageViewEnabled = mainUIData.isTopButtonEnabled(MainUIData.TOP_BUTTON_CHANGE_LANGUAGE);
         mIsGlobalClockEnabled = GeneralData.instance(getContext()).isGlobalClockEnabled();
 
-        mSearchOrbView.setVisibility(mIsSearchOrbEnabled ? View.VISIBLE : View.GONE);
+        mSearchOrbView.setVisibility(!tabletBar && mIsSearchOrbEnabled ? View.VISIBLE : View.GONE);
         mAccountView.setVisibility(mIsAccountViewEnabled ? View.VISIBLE : View.GONE);
         mLanguageView.setVisibility(mIsLanguageViewEnabled ? View.VISIBLE : View.GONE);
         mGlobalClock.setVisibility(mIsGlobalClockEnabled ? View.VISIBLE : View.GONE);

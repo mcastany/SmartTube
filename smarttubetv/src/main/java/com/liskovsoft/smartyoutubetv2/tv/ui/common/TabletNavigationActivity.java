@@ -1,9 +1,17 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.common;
 
+import android.view.View;
+import android.widget.ImageView;
 import android.widget.Button;
+import com.bumptech.glide.Glide;
+import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.AccountSettingsPresenter;
+import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
+import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import android.widget.LinearLayout;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.service.SidebarService;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 
 /** Common navigation for tablet browsing and search. */
@@ -16,6 +24,8 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
 
     @Override
     protected boolean installBrowseNavigation(LinearLayout bar) {
+        View top = new View(this);
+        bar.addView(top, new LinearLayout.LayoutParams(0, 0));
         Button menu = destination(bar, getString(R.string.tablet_menu), R.drawable.tablet_menu);
         Button home = destination(bar, getString(R.string.header_home), R.drawable.tablet_home);
         Button search = destination(bar, getString(R.string.title_search), android.R.drawable.ic_menu_search);
@@ -23,14 +33,40 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         search.setOnClickListener(v -> navigate(SEARCH));
         subscriptions.setOnClickListener(v -> navigate(MediaGroup.TYPE_SUBSCRIPTIONS));
         Button downloads = destination(bar, getString(R.string.tablet_downloads), R.drawable.tablet_download);
+        Button settings = destination(bar, getString(R.string.header_settings), R.drawable.icon_settings);
+        settings.setVisibility(SidebarService.instance(this).isSettingsSectionEnabled()
+                ? android.view.View.VISIBLE : android.view.View.GONE);
+        settings.setOnClickListener(v -> navigate(MediaGroup.TYPE_SETTINGS));
         menu.setOnClickListener(v -> navigate(MENU));
         home.setOnClickListener(v -> navigate(MediaGroup.TYPE_HOME));
         downloads.setOnClickListener(v -> navigate(OfflineVideos.SECTION));
+        View bottom = new View(this);
+        bar.addView(bottom, new LinearLayout.LayoutParams(0, 0));
+        profile = new ImageView(this);
+        profile.setPadding(dp(9), dp(9), dp(9), dp(9));
+        profile.setBackgroundResource(android.R.drawable.list_selector_background);
+        // Cycling past the last account selects "None". Only switch on explicit selection.
+        profile.setOnClickListener(v -> AccountSettingsPresenter.instance(this).show());
+        profile.setOnLongClickListener(v -> v.performClick());
+        bar.addView(profile, new LinearLayout.LayoutParams(dp(48), dp(48)));
         bar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             boolean rail = bar.getOrientation() == LinearLayout.VERTICAL;
-            boolean compact = rail || r - l < dp(720);
-            boolean narrow = !rail && r - l < dp(376);
-            for (Button button : new Button[]{menu, home, search, subscriptions, downloads}) {
+            boolean compact = rail || r - l < dp(900);
+            float weight = rail && profile.getVisibility() == View.VISIBLE ? 1f : 0f;
+            if (((LinearLayout.LayoutParams) top.getLayoutParams()).weight != weight) {
+                top.setLayoutParams(new LinearLayout.LayoutParams(0, 0, weight));
+                bottom.setLayoutParams(new LinearLayout.LayoutParams(0, 0, weight));
+            }
+            int size = rail ? dp(48) : Math.min(dp(48), (r - l) / 7);
+            LinearLayout.LayoutParams avatar = (LinearLayout.LayoutParams) profile.getLayoutParams();
+            int inset = rail ? dp(12) : 0;
+            if (avatar.bottomMargin != inset || avatar.width != size) {
+                avatar.bottomMargin = inset;
+                avatar.width = size;
+                profile.setLayoutParams(avatar);
+            }
+            boolean narrow = !rail && r - l < dp(400);
+            for (Button button : new Button[]{menu, home, search, subscriptions, downloads, settings}) {
                 LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) button.getLayoutParams();
                 int margin = narrow ? 0 : dp(4);
                 if (params.getMarginStart() != margin) {
@@ -38,12 +74,12 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
                     params.setMarginEnd(margin);
                     button.setLayoutParams(params);
                 }
-                int padding = dp(compact ? 14 : 10);
+                int padding = compact ? Math.max(0, (size - dp(20)) / 2) : dp(10);
                 String text = compact ? "" : button.getContentDescription().toString();
                 if (!android.text.TextUtils.equals(button.getText(), text)) button.setText(text);
                 int gap = compact ? 0 : dp(8);
                 if (button.getCompoundDrawablePadding() != gap) button.setCompoundDrawablePadding(gap);
-                int width = compact ? dp(48) : -2;
+                int width = compact ? size : -2;
                 if (button.getLayoutParams().width != width) {
                     button.getLayoutParams().width = width;
                     button.requestLayout();
@@ -58,9 +94,43 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
             highlight(search, active == SEARCH);
             highlight(subscriptions, active == MediaGroup.TYPE_SUBSCRIPTIONS);
             highlight(downloads, active == OfflineVideos.SECTION);
+            highlight(settings, active == MediaGroup.TYPE_SETTINGS);
             updateHeader();
         });
         return true;
+    }
+
+    private ImageView profile;
+    private final MediaServiceManager.AccountChangeListener accountListener =
+            account -> runOnUiThread(this::refreshProfile);
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (profile == null) return;
+        MediaServiceManager.instance().addAccountListener(accountListener);
+        refreshProfile();
+    }
+
+    @Override protected void onPause() {
+        if (profile != null) MediaServiceManager.instance().removeAccountListener(accountListener);
+        super.onPause();
+    }
+
+    private void refreshProfile() {
+        if (isDestroyed() || isFinishing()) return;
+        boolean enabled = MainUIData.instance(this).isTopButtonEnabled(MainUIData.TOP_BUTTON_BROWSE_ACCOUNTS);
+        profile.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        if (!enabled) return;
+        Account account = MediaServiceManager.instance().getSelectedAccount();
+        String label = getString(R.string.settings_accounts);
+        if (account != null && account.getName() != null) label += ", " + account.getName();
+        profile.setContentDescription(label);
+        android.graphics.drawable.Drawable fallback = androidx.core.content.ContextCompat
+                .getDrawable(this, R.drawable.browse_title_account).mutate();
+        fallback.setTint(0xffc7c7cd);
+        Glide.with(this).load(account == null ? null : account.getAvatarImageUrl())
+                .circleCrop().placeholder(fallback)
+                .error(fallback).into(profile);
     }
 
     private Button destination(LinearLayout bar, String label, int image) {

@@ -113,6 +113,36 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
         setOnItemViewClickedListener(new ItemViewClickedListener());
     }
 
+    private int columnWidth;
+
+    @Override public void onViewCreated(android.view.View view, Bundle state) {
+        super.onViewCreated(view, state);
+        if (!com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) return;
+        androidx.leanback.widget.VerticalGridView grid = getBrowseGrid();
+        columnWidth = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+        grid.addOnLayoutChangeListener((v, l, t, right, b, oldL, oldT, oldR, oldB) -> {
+            if (view.getWidth() == 0) return;
+            int tile = downloads ? android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                    : grid.getResources().getDimensionPixelSize(R.dimen.settings_card_width);
+            if (columnWidth != tile) {
+                columnWidth = tile;
+                grid.setColumnWidth(tile);
+            }
+            if (downloads) return;
+            // The navigation rail and grid insets reduce the space available for complete tiles.
+            int width = view.getWidth() - grid.getPaddingLeft() - grid.getPaddingRight();
+            int gap = grid.getHorizontalSpacing();
+            int columns = Math.max(1, (width + gap) / (tile + gap));
+            if (columns != getGridPresenter().getNumberOfColumns()) {
+                getGridPresenter().setNumberOfColumns(columns);
+                grid.setNumColumns(columns);
+                grid.post(() -> {
+                    if (grid.getAdapter() != null) grid.getAdapter().notifyDataSetChanged();
+                });
+            }
+        });
+    }
+
     @Override public void onConfigurationChanged(android.content.res.Configuration config) {
         super.onConfigurationChanged(config);
         if (getContext() == null || getBrowseGrid() == null ||

@@ -90,7 +90,7 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
                 getContext().getString(R.string.dialog_account_none), optionItem -> {
                     AccountSelectionPresenter.instance(getContext()).selectAccount(null);
                     settingsPresenter.closeDialog();
-                }, true
+                }, getSignInService().getSelectedAccount() == null
         ));
 
         CharSequence accountName = " (" + getContext().getString(R.string.dialog_account_none) + ")";

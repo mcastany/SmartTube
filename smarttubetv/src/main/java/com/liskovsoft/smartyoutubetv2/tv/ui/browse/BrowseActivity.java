@@ -166,6 +166,7 @@ public class BrowseActivity extends TabletNavigationActivity {
         if (f.isShowingHeaders()) return MENU;
         if (f.isSection(MediaGroup.TYPE_HOME)) return MediaGroup.TYPE_HOME;
         if (f.isSection(MediaGroup.TYPE_SUBSCRIPTIONS)) return MediaGroup.TYPE_SUBSCRIPTIONS;
+        if (f.isSection(MediaGroup.TYPE_SETTINGS)) return MediaGroup.TYPE_SETTINGS;
         return f.isSection(OfflineVideos.SECTION) ? OfflineVideos.SECTION : -1;
     }
 
