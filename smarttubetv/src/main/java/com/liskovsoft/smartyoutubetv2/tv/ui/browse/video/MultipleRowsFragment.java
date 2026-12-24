@@ -53,7 +53,7 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
     @Override public void onResume() {
         super.onResume();
         if (touchPosition != null) {
-            touchPosition.restore(getVerticalGridView());
+            touchPosition.restore(getVerticalGridView(), mRowsAdapter);
             touchPosition = null;
         }
     }

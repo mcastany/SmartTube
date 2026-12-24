@@ -41,7 +41,13 @@ public class VideoActionPresenter extends BasePresenter<Void> {
         } else if (item.isChapter) {
             PlaybackPresenter.instance(getContext()).setPosition(item.startTimeMs);
         } else if (item.searchQuery != null ) {
-            SearchPresenter.instance(getContext()).onSearch(item.searchQuery);
+            SearchPresenter presenter = SearchPresenter.instance(getContext());
+            if (getContext() instanceof SearchPresenter.EmbeddedHost &&
+                    ((SearchPresenter.EmbeddedHost) getContext()).embeddedSearch() == presenter) {
+                presenter.startSearch(item.searchQuery);
+            } else {
+                presenter.onSearch(item.searchQuery);
+            }
         } else {
             MessageHelpers.showMessage(getContext(), "Video item doesn't contain needed data!");
         }

@@ -89,6 +89,15 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
                 });
     }
 
+    public boolean autoDownloadEnabled() {
+        return mUpdateChecker.isUpdateCheckEnabled();
+    }
+
+    public void autoDownload(boolean enabled) {
+        mUpdateChecker.setUpdateCheckEnabled(enabled);
+        if (enabled) start(false);
+    }
+
     public void start(boolean forceCheck) {
         String[] urls = mUpdateManifestUrls;
         if (touch(getContext())) {
@@ -126,6 +135,11 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
             return;
         }
         if (touch(getContext())) {
+            android.content.pm.PackageInfo archive = getContext().getPackageManager().getPackageArchiveInfo(apkPath, 0);
+            if (archive != null && changelog != null && !changelog.isEmpty()) {
+                updatePrefs(getContext()).edit().putInt("notes_build", archive.versionCode)
+                        .putString("notes", android.text.TextUtils.join("\n\n", changelog)).apply();
+            }
             updatePrefs(getContext()).edit().putString("available_version", versionName)
                     .putInt(UPDATE_READY, com.liskovsoft.sharedutils.helpers.AppInfoHelpers.getAppVersionCode(getContext()))
                     .apply();

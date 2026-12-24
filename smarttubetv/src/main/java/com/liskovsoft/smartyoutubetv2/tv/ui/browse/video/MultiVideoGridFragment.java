@@ -48,7 +48,7 @@ public class MultiVideoGridFragment extends MultiGridFragment implements VideoSe
     private UriBackgroundManager mBackgroundManager;
     private VideoGroupPresenter mMainPresenter;
     private LongClickPresenter mCardPresenter1;
-    private LongClickPresenter mCardPresenter2;
+    private VideoCardPresenter mCardPresenter2;
     private int mSelectedItemIndex1 = -1;
     private int mSelectedItemIndex2 = -1;
     private Video mSelectedItem1;
@@ -79,6 +79,7 @@ public class MultiVideoGridFragment extends MultiGridFragment implements VideoSe
         super.onViewCreated(view, savedInstanceState);
 
         removePadding();
+        GridFragmentHelper.fitTabletGrid(view, getBrowseGrid2(), getGridPresenter2(), mCardPresenter2, false, getBrowseGrid1());
     }
 
     @Override
@@ -222,7 +223,7 @@ public class MultiVideoGridFragment extends MultiGridFragment implements VideoSe
         VerticalGridPresenter presenter2 = new CustomVerticalGridPresenter(R.layout.lb_vertical_grid2, R.id.browse_grid2);
         presenter2.enableChildRoundedCorners(getMainUIData().isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
         int maxColsNum = GridFragmentHelper.getMaxColsNum(getContext(), R.dimen.card_width, mVideoGridScale);
-        presenter2.setNumberOfColumns(Math.max(maxColsNum, 1) - 1);
+        presenter2.setNumberOfColumns(Math.max(maxColsNum - 1, 1));
 
         setGridPresenter1(presenter1);
         setGridPresenter2(presenter2);

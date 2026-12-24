@@ -1,0 +1,30 @@
+package com.liskovsoft.smartyoutubetv2.common.app.presenters;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class TabletPolicyTest {
+    @Test public void resumeNeedsAValidPositionAndDuration() {
+        assertFalse(TabletPolicy.unfinished(9000, 100000));
+        assertFalse(TabletPolicy.unfinished(12000, -1));
+        assertTrue(TabletPolicy.unfinished(10000, 100000));
+        assertTrue(TabletPolicy.unfinished(94999, 100000));
+        assertFalse(TabletPolicy.unfinished(95000, 100000));
+        assertFalse(TabletPolicy.unfinished(100001, 100000));
+    }
+
+    @Test public void neverRemoveUnwatchedOrOptedOutDownloads() {
+        assertFalse(TabletPolicy.expired(0, 7, 1000000000));
+        assertFalse(TabletPolicy.expired(1, 0, 1000000000));
+        assertFalse(TabletPolicy.expired(100, 1, 86400099));
+        assertTrue(TabletPolicy.expired(100, 1, 86400100));
+        assertFalse(TabletPolicy.expired(100, 30, 86400100));
+    }
+
+    @Test public void neverExceedSelectedResolution() {
+        assertTrue(TabletPolicy.fitsQuality(360, 720));
+        assertTrue(TabletPolicy.fitsQuality(720, 720));
+        assertFalse(TabletPolicy.fitsQuality(1080, 720));
+        assertFalse(TabletPolicy.fitsQuality(0, 720));
+    }
+}

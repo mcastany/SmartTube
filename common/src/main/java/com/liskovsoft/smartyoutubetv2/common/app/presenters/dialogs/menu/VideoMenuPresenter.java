@@ -220,10 +220,18 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     }
 
     private void appendDownloadButton() {
+        if (mVideo != null && mVideo.hasPlaylist() && !mVideo.playlistId.startsWith("RD")
+                && (mVideo.hasVideo() || mVideo.getReloadPageKey() != null)) {
+            Video playlist = mVideo;
+            mDialogPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.tablet_playlist), option -> {
+                com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.chooseQuality(getContext(), playlist, true);
+                mDialogPresenter.closeDialog();
+            }));
+        }
         Video selected = mVideo;
         if (selected == null || !selected.hasVideo() || selected.isPlaylistAsChannel()
                 || selected.isLive || selected.isUpcoming || selected.isChapter) return;
-        mDialogPresenter.appendSingleButton(UiOptionItem.from("Download", option -> {
+        mDialogPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.tablet_download_one), option -> {
             com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.save(getContext(), selected);
             mDialogPresenter.closeDialog();
         }));

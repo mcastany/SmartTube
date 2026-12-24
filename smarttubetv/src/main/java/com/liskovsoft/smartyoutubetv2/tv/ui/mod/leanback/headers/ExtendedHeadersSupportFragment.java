@@ -16,48 +16,57 @@ public class ExtendedHeadersSupportFragment extends HeadersSupportFragment {
         super.onViewCreated(view, state);
         if (!com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(view.getContext())) return;
         androidx.leanback.widget.VerticalGridView grid = getVerticalGridView();
-        Runnable resizeRows = () -> {
-            if (getView() != view || getAdapter() == null) return;
-            int count = getAdapter().size();
-            int visible = count;
-            for (int i = 0; i < count; i++) {
-                if (isHidden((Row) getAdapter().get(i))) visible--;
+        grid.addOnLayoutChangeListener((v, l, t, right, bottom, oldL, oldT, oldR, oldB) -> scheduleResize());
+        scheduleResize();
+    }
+
+    private final Runnable resizeRows = this::resizeRows;
+
+    public void scheduleResize() {
+        androidx.leanback.widget.VerticalGridView grid = getVerticalGridView();
+        if (grid == null) return;
+        grid.removeCallbacks(resizeRows);
+        grid.post(resizeRows);
+    }
+
+    private void resizeRows() {
+        androidx.leanback.widget.VerticalGridView grid = getVerticalGridView();
+        if (grid == null || !grid.isAttachedToWindow() || getAdapter() == null) return;
+        int available = grid.getHeight() - grid.getPaddingTop() - grid.getPaddingBottom();
+        if (available <= 0) return;
+        int count = getAdapter().size();
+        int visible = 0;
+        for (int i = 0; i < count; i++) {
+            if (!isHidden((Row) getAdapter().get(i))) visible++;
+        }
+        if (visible == 0) return;
+        int minimum = Math.round(36 * grid.getResources().getDisplayMetrics().density);
+        mRowHeight = Math.max(minimum, available / visible);
+        boolean resized = false;
+        // A cached holder can reattach without another bind after rotation.
+        for (int i = 0; i < grid.getChildCount(); i++) {
+            View child = grid.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE) continue;
+            ItemBridgeAdapter.ViewHolder holder = (ItemBridgeAdapter.ViewHolder) grid.getChildViewHolder(child);
+            View header = holder.getViewHolder().view;
+            if (header.getMinimumHeight() != mRowHeight) {
+                header.setMinimumHeight(mRowHeight);
+                resized = true;
             }
-            if (visible == 0) return;
-            float density = grid.getResources().getDisplayMetrics().density;
-            int available = grid.getHeight() - grid.getPaddingTop() - grid.getPaddingBottom();
-            int height = Math.max(Math.round(36 * density),
-                    Math.min(Math.round(80 * density), available / visible));
-            if (height == mRowHeight) {
-                // Leanback can retain a short window's scroll offset after resizing.
-                if (visible * height <= available && grid.getChildCount() > 0) {
-                    View first = grid.getChildAt(0);
-                    int position = grid.getChildAdapterPosition(first);
-                    if (position < 0) return;
-                    int offset = grid.getPaddingTop() - first.getTop();
-                    for (int i = 0; i < position; i++) {
-                        if (!isHidden((Row) getAdapter().get(i))) offset += height;
-                    }
-                    if (offset > 0) {
-                        grid.stopScroll();
-                        grid.scrollBy(0, -offset);
-                    }
-                }
-                return;
-            }
-            mRowHeight = height;
-            for (int i = 0; i < grid.getChildCount(); i++) {
-                View child = grid.getChildAt(i);
-                if (child.getVisibility() == View.VISIBLE) {
-                    ItemBridgeAdapter.ViewHolder holder = (ItemBridgeAdapter.ViewHolder) grid.getChildViewHolder(child);
-                    holder.getViewHolder().view.setMinimumHeight(height);
-                }
-            }
-        };
-        grid.addOnLayoutChangeListener((v, l, t, right, bottom, oldL, oldT, oldR, oldB) -> {
-            grid.removeCallbacks(resizeRows);
-            grid.post(resizeRows);
-        });
+        }
+        if (resized || visible * mRowHeight > available || grid.getChildCount() == 0) return;
+        // Clear any retained scroll offset once every row fits again.
+        View first = grid.getChildAt(0);
+        int position = grid.getChildAdapterPosition(first);
+        if (position < 0 || position >= count) return;
+        int offset = grid.getPaddingTop() - first.getTop();
+        for (int i = 0; i < position; i++) {
+            if (!isHidden((Row) getAdapter().get(i))) offset += mRowHeight;
+        }
+        if (offset > 0) {
+            grid.stopScroll();
+            grid.scrollBy(0, -offset);
+        }
     }
 
     private int mRowHeight;

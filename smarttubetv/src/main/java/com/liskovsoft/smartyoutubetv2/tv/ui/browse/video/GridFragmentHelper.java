@@ -137,6 +137,55 @@ public class GridFragmentHelper {
         return new Pair<>((int) width, (int) height);
     }
 
+    /** Size a fixed-column tablet grid from its viewport, independent of display metrics. */
+    public static void fitTabletGrid(android.view.View viewport, androidx.leanback.widget.VerticalGridView grid,
+            androidx.leanback.widget.VerticalGridPresenter presenter,
+            com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter cards,
+            boolean shorts, android.view.View sideColumn) {
+        fitTabletGrid(viewport, grid, presenter, cards, shorts, sideColumn, () -> true);
+    }
+
+    public interface Enabled { boolean get(); }
+
+    public static void fitTabletGrid(android.view.View viewport, androidx.leanback.widget.VerticalGridView grid,
+            androidx.leanback.widget.VerticalGridPresenter presenter,
+            com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter cards,
+            boolean shorts, android.view.View sideColumn, Enabled enabled) {
+        if (!TabletUi.enabled(viewport.getContext())) return;
+        Runnable fit = new Runnable() {
+            int lastWidth, lastHeight;
+
+            @Override public void run() {
+                if (!enabled.get() || !grid.isAttachedToWindow() || grid.getVisibility() == android.view.View.GONE) return;
+                int available = viewport.getWidth() - viewport.getPaddingLeft() - viewport.getPaddingRight()
+                        - grid.getPaddingLeft() - grid.getPaddingRight();
+                if (sideColumn != null) {
+                    if (sideColumn.getWidth() == 0) return;
+                    available -= sideColumn.getWidth();
+                }
+                if (available <= 0) return;
+                TabletCardLayout layout = new TabletCardLayout(grid.getContext(), available,
+                        grid.getHorizontalSpacing(), shorts);
+                if (lastWidth == layout.width && lastHeight == layout.height &&
+                        presenter.getNumberOfColumns() == layout.columns) return;
+                lastWidth = layout.width;
+                lastHeight = layout.height;
+                cards.setGridSize(layout.width, layout.height);
+                presenter.setNumberOfColumns(layout.columns);
+                grid.setNumColumns(layout.columns);
+                grid.setColumnWidth(layout.width);
+                if (grid.getAdapter() != null) grid.getAdapter().notifyDataSetChanged();
+            }
+        };
+        android.view.View.OnLayoutChangeListener resize = (v, l, t, r, b, ol, ot, or, ob) -> {
+            grid.removeCallbacks(fit);
+            grid.post(fit);
+        };
+        viewport.addOnLayoutChangeListener(resize);
+        grid.addOnLayoutChangeListener(resize);
+        if (sideColumn != null) sideColumn.addOnLayoutChangeListener(resize);
+    }
+
     public interface RowFreezer {
         void freeze(boolean freeze);
     }

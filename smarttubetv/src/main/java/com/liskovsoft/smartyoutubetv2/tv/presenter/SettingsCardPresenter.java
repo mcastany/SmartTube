@@ -47,6 +47,23 @@ public class SettingsCardPresenter extends Presenter {
         TextView textView = container.findViewById(R.id.settings_title);
         textView.setBackgroundColor(mDefaultBackgroundColor);
         textView.setTextColor(mDefaultTextColor);
+        if (TabletUi.enabled(context)) {
+            float density = context.getResources().getDisplayMetrics().density;
+            ImageView image = container.findViewById(R.id.settings_image);
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) image.getLayoutParams();
+            lp.width = lp.height = Math.round(44 * density);
+            lp.topMargin = Math.round(18 * density);
+            lp.bottomMargin = Math.round(6 * density);
+            image.setLayoutParams(lp);
+            textView.setSingleLine(false);
+            textView.setLines(2);
+            textView.setGravity(android.view.Gravity.CENTER);
+            textView.setTextSize(15);
+            textView.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+            if (VERSION.SDK_INT >= 23) container.setForeground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x33ffffff), null,
+                    new android.graphics.drawable.ColorDrawable(0xffffffff)));
+        }
 
         ViewUtil.setTextScrollSpeed(textView, getCardTextScrollSpeed(context));
 

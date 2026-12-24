@@ -53,6 +53,16 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
     private BrowseSectionFragmentFactory mSectionFragmentFactory;
     private Handler mHandler;
     private ProgressBarManager mProgressBarManager;
+    private final androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks transitions =
+            new androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
+        @Override public void onFragmentViewCreated(androidx.fragment.app.FragmentManager manager,
+                androidx.fragment.app.Fragment fragment, View view, Bundle state) {
+            if (!(fragment instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.interfaces.VideoSection)
+                    && !(fragment instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.interfaces.SettingsSection)) return;
+            view.setAlpha(.65f);
+            view.animate().alpha(1f).setDuration(160).start();
+        }
+    };
     private boolean mIsFragmentCreated;
     private boolean mFocusOnContent;
     private CrashRestorer mCrashRestorer;
@@ -95,6 +105,10 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
         View root = super.onCreateView(inflater, container, savedInstanceState);
 
         mProgressBarManager.setRootView((ViewGroup) root);
+        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(root.getContext())) {
+            getChildFragmentManager().registerFragmentLifecycleCallbacks(transitions, false);
+            mProgressBarManager.useSkeletonWhen(() -> isAdded() && !isShowingHeaders() && isEmpty());
+        }
 
         return root;
     }
@@ -392,6 +406,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
 
     void highlightCurrentSection() {
         if (getHeadersSupportFragment() == null) return;
+        ((ExtendedHeadersSupportFragment) getHeadersSupportFragment()).scheduleResize();
         androidx.leanback.widget.VerticalGridView grid = getHeadersSupportFragment().getVerticalGridView();
         if (grid == null) return;
         for (int i = 0; i < grid.getChildCount(); i++) {
@@ -487,6 +502,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
 
     @Override
     public void onDestroyView() {
+        getChildFragmentManager().unregisterFragmentLifecycleCallbacks(transitions);
         mSectionFragmentFactory.cleanup();
 
         super.onDestroyView();

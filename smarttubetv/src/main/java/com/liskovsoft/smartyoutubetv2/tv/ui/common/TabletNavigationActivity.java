@@ -101,6 +101,7 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
     }
 
     private ImageView profile;
+    protected boolean guest;
     private final MediaServiceManager.AccountChangeListener accountListener =
             account -> runOnUiThread(this::refreshProfile);
 
@@ -122,7 +123,8 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         profile.setVisibility(enabled ? View.VISIBLE : View.GONE);
         if (!enabled) return;
         Account account = MediaServiceManager.instance().getSelectedAccount();
-        String label = getString(R.string.settings_accounts);
+        guest = account == null;
+        String label = getString(guest ? R.string.tablet_guest : R.string.settings_accounts);
         if (account != null && account.getName() != null) label += ", " + account.getName();
         profile.setContentDescription(label);
         android.graphics.drawable.Drawable fallback = androidx.core.content.ContextCompat

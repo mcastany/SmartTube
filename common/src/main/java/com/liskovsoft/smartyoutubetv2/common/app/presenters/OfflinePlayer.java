@@ -47,7 +47,7 @@ public final class OfflinePlayer extends Activity {
         video.setVideoPath(new File(OfflineVideos.folder(this), name).getPath());
         video.setOnCompletionListener(mp -> {
             completed = true;
-            getSharedPreferences("offline", 0).edit().remove(progressKey).apply();
+            getSharedPreferences("offline", 0).edit().remove(progressKey).putLong(name + ".completed", System.currentTimeMillis()).apply();
             finish();
         });
         video.setOnPreparedListener(mp -> {
@@ -65,7 +65,7 @@ public final class OfflinePlayer extends Activity {
         if (video != null && !completed && video.getDuration() > 0) {
             position = video.getCurrentPosition();
             resume = video.isPlaying();
-            getSharedPreferences("offline", 0).edit().putInt(progressKey, position).apply();
+            getSharedPreferences("offline", 0).edit().putInt(progressKey, position).remove(progressKey.replace(".position", ".completed")).apply();
             video.pause();
         }
         super.onPause();

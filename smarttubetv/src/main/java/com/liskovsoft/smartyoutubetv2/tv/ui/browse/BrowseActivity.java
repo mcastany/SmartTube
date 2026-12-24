@@ -1,6 +1,13 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.os.Bundle;
+import androidx.fragment.app.FragmentManager;
+import androidx.fragment.app.FragmentTransaction;
+import androidx.lifecycle.Lifecycle;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter;
+import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
+import com.liskovsoft.smartyoutubetv2.tv.ui.search.tags.SearchTagsFragment;
+import com.liskovsoft.smartyoutubetv2.tv.util.TabletUi;
 import android.content.SharedPreferences;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -17,14 +24,102 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletNavigationActivity;
 
-public class BrowseActivity extends TabletNavigationActivity {
+public class BrowseActivity extends TabletNavigationActivity implements SearchPresenter.EmbeddedHost {
+    private SearchPresenter searchPresenter;
+    private static final String SEARCH_TAG = "tablet_search";
+    private final MediaServiceManager.AccountChangeListener clearSearch = account ->
+            getWindow().getDecorView().post(this::discardSearch);
+
+    @Override public SearchPresenter embeddedSearch() {
+        if (!TabletUi.enabled(this)) return null;
+        if (searchPresenter == null) searchPresenter = SearchPresenter.forHost(this);
+        return searchPresenter;
+    }
+
+    private SearchTagsFragment search() {
+        return (SearchTagsFragment) getSupportFragmentManager().findFragmentByTag(SEARCH_TAG);
+    }
+
+    private boolean searching() {
+        SearchTagsFragment fragment = search();
+        return fragment != null && !fragment.isHidden();
+    }
+
+    @Override public void showSearch() {
+        FragmentManager manager = getSupportFragmentManager();
+        if (manager.isStateSaved() || isFinishing() || isDestroyed() || browse() == null) return;
+        SearchTagsFragment fragment = search();
+        if (fragment != null && !fragment.isHidden()) {
+            fragment.focusOnSearchField();
+            return;
+        }
+        indicatePull(0);
+        pullGrid = null;
+        FragmentTransaction transaction = manager.beginTransaction().hide(browse());
+        if (fragment == null) {
+            fragment = new SearchTagsFragment();
+            transaction.add(R.id.tablet_pages, fragment, SEARCH_TAG);
+        } else {
+            transaction.show(fragment).setMaxLifecycle(fragment, Lifecycle.State.RESUMED);
+        }
+        transaction.commitNow();
+        updateBanner();
+    }
+
+    private void leaveSearch(boolean discard) {
+        SearchTagsFragment fragment = search();
+        if (fragment == null || (!discard && fragment.isHidden())) return;
+        if (!fragment.isHidden()) {
+            android.view.inputmethod.InputMethodManager keyboard =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            keyboard.hideSoftInputFromWindow(getWindow().getDecorView().getWindowToken(), 0);
+            if (fragment.getView() != null) fragment.getView().clearFocus();
+        }
+        FragmentTransaction transaction = getSupportFragmentManager().beginTransaction().show(browse());
+        if (discard) {
+            fragment.onFinish();
+            transaction.remove(fragment);
+        } else {
+            transaction.hide(fragment).setMaxLifecycle(fragment, Lifecycle.State.STARTED);
+        }
+        transaction.commitNowAllowingStateLoss();
+        updateBanner();
+    }
+
+    public void closeEmbeddedSearch(SearchTagsFragment fragment) {
+        getWindow().getDecorView().post(() -> {
+            if (!isDestroyed() && search() == fragment) discardSearch();
+        });
+    }
+
+    private void discardSearch() {
+        if (isDestroyed() || isFinishing()) return;
+        leaveSearch(true);
+        searchPresenter = null;
+    }
+
+    @Override public void onBackPressed() {
+        if (searching()) leaveSearch(false);
+        else super.onBackPressed();
+    }
+
+    @Override protected void onDestroy() {
+        MediaServiceManager.instance().removeAccountListener(clearSearch);
+        super.onDestroy();
+    }
+
     private static final String TAG = BrowseActivity.class.getSimpleName();
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         try {
-            setContentView(R.layout.fragment_main);
+            if (TabletUi.enabled(this)) {
+                setContentView(R.layout.tablet_pages);
+                MediaServiceManager.instance().addAccountListener(clearSearch);
+            } else {
+                setContentView(R.layout.fragment_main);
+            }
         } catch (NoClassDefFoundError e) {
             // Failed resolution of: Landroidx/lifecycle/ViewTreeLifecycleOwner;
             MessageHelpers.showMessage(this, e.getMessage());
@@ -94,7 +189,28 @@ public class BrowseActivity extends TabletNavigationActivity {
                 content.getPaddingEnd(), content.getPaddingBottom());
     }
 
+    private android.net.ConnectivityManager.NetworkCallback networkCallback;
+
+    private void watchNetwork() {
+        if (android.os.Build.VERSION.SDK_INT < 24 || networkCallback != null) return;
+        android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+        if (cm == null) return;
+        networkCallback = new android.net.ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(android.net.Network network) {
+                runOnUiThread(() -> {
+                    if (networkCallback == this && !isDestroyed()) OfflineVideos.resumeWaiting(BrowseActivity.this);
+                });
+            }
+        };
+        cm.registerDefaultNetworkCallback(networkCallback);
+    }
+
     @Override protected void onPause() {
+        if (networkCallback != null && android.os.Build.VERSION.SDK_INT >= 24) {
+            getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(networkCallback);
+            networkCallback = null;
+        }
+        indicatePull(0);
         if (banner != null) AppUpdatePresenter.updatePrefs(this).unregisterOnSharedPreferenceChangeListener(updates);
         super.onPause();
     }
@@ -105,17 +221,51 @@ public class BrowseActivity extends TabletNavigationActivity {
         super.onResume();
         if (banner != null) {
             OfflineVideos.restore(this);
+            watchNetwork();
+            TabletOptions.afterUpdate(this);
             AppUpdatePresenter.updatePrefs(this).registerOnSharedPreferenceChangeListener(updates);
             readUpdate();
         }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode == RESULT_OK && data != null && data.getData() != null)
+            TabletOptions.document(this, requestCode, data.getData());
     }
 
     private boolean navigationGesture;
     private float downX, downY;
     private androidx.leanback.widget.VerticalGridView pullGrid;
 
+    private TextView pullHint;
+    private void indicatePull(float distance) {
+        if (distance < dp(16)) {
+            if (pullHint != null) pullHint.setVisibility(View.GONE);
+            return;
+        }
+        if (pullHint == null) {
+            pullHint = new TextView(this);
+            pullHint.setPadding(dp(18), dp(10), dp(18), dp(10));
+            pullHint.setElevation(dp(14));
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(dp(24));
+            bg.setColor(0xff29292d);
+            pullHint.setBackground(bg);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = dp(64);
+            ((FrameLayout) getWindow().getDecorView()).addView(pullHint, lp);
+        }
+        boolean ready = distance >= dp(108);
+        pullHint.setVisibility(View.VISIBLE);
+        pullHint.setTranslationY(Math.min(distance, dp(108)) * .45f);
+        pullHint.setTextColor(ready ? 0xffff8279 : 0xffeeeeee);
+        pullHint.setText(ready ? R.string.tablet_release : R.string.tablet_pull);
+    }
+
     private void trackRefresh(BrowseFragment fragment, android.view.MotionEvent event) {
         if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+            indicatePull(0);
             pullGrid = null;
             if (navigationGesture || fragment.isShowingHeaders()) return;
             androidx.fragment.app.Fragment main = fragment.getMainFragment();
@@ -134,13 +284,14 @@ public class BrowseActivity extends TabletNavigationActivity {
                 || event.getActionMasked() == android.view.MotionEvent.ACTION_CANCEL || !pullGrid.isShown()) {
             pullGrid = null;
         } else if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
-            if (dy > dp(108) && !pullGrid.canScrollVertically(-1)) {
+            if (dy >= dp(108) && !pullGrid.canScrollVertically(-1)) {
                 pullGrid.post(() -> {
                     if (!isFinishing() && !isDestroyed()) BrowsePresenter.instance(this).refresh(false);
                 });
             }
             pullGrid = null;
         }
+        indicatePull(pullGrid == null ? 0 : dy);
     }
 
     public static final String DESTINATION = "touch_destination";
@@ -161,6 +312,7 @@ public class BrowseActivity extends TabletNavigationActivity {
     }
 
     @Override protected int activeDestination() {
+        if (searching()) return SEARCH;
         BrowseFragment f = browse();
         if (f == null) return -1;
         if (f.isShowingHeaders()) return MENU;
@@ -172,6 +324,7 @@ public class BrowseActivity extends TabletNavigationActivity {
 
     @Override protected void updateHeader() {
         updateBanner();
+        if (searching()) return;
         BrowseFragment f = browse();
         if (f == null) return;
         if (f.isShowingHeaders()) f.highlightCurrentSection();
@@ -181,24 +334,30 @@ public class BrowseActivity extends TabletNavigationActivity {
         android.widget.TextView action = title.findViewById(R.id.tablet_section_action);
         boolean downloads = f.isSection(OfflineVideos.SECTION);
         boolean home = f.isSection(MediaGroup.TYPE_HOME);
+        boolean settings = f.isSection(MediaGroup.TYPE_SETTINGS);
+        int actionId = settings ? MediaGroup.TYPE_SETTINGS : downloads ? OfflineVideos.SECTION : MediaGroup.TYPE_HOME;
         if (action != null) {
-            boolean visible = (home || downloads) && !f.isShowingHeaders() && !title.findViewById(R.id.pip_title).isShown();
+            boolean hasDownloads = downloads && f.getMainFragment() instanceof
+                    com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment &&
+                    ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment) f.getMainFragment()).hasDownloads();
+            boolean visible = (home || hasDownloads || settings) && !f.isShowingHeaders() && !title.findViewById(R.id.pip_title).isShown();
             action.setVisibility(visible ? View.VISIBLE : View.GONE);
-            if (visible && !Boolean.valueOf(downloads).equals(action.getTag())) {
-                action.setTag(downloads);
-                action.setText(downloads ? getString(R.string.tablet_manage_short) : "");
+            if (visible && !Integer.valueOf(actionId).equals(action.getTag())) {
+                action.setTag(actionId);
+                action.setText(settings ? "Tablet" : downloads ? getString(R.string.tablet_manage_short) : "");
                 action.setTextSize(17);
-                action.setCompoundDrawablesRelativeWithIntrinsicBounds(downloads ? 0 : R.drawable.tablet_refresh, 0, 0, 0);
-                int padding = dp(downloads ? 14 : 12);
+                action.setCompoundDrawablesRelativeWithIntrinsicBounds(settings || downloads ? 0 : R.drawable.tablet_refresh, 0, 0, 0);
+                int padding = dp(settings || downloads ? 14 : 12);
                 action.setPaddingRelative(padding, 0, padding, 0);
                 android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
                 surface.setCornerRadius(dp(24));
-                surface.setColor(downloads ? 0xff28282c : 0x00000000);
+                surface.setColor(settings || downloads ? 0xff28282c : 0x00000000);
                 action.setBackground(new android.graphics.drawable.RippleDrawable(
                         android.content.res.ColorStateList.valueOf(0x33ffffff), surface, null));
-                action.setContentDescription(getString(downloads ? R.string.tablet_manage : R.string.refresh_section));
+                action.setContentDescription(settings ? "Tablet" : getString(downloads ? R.string.tablet_manage : R.string.refresh_section));
                 action.setOnClickListener(v -> {
-                    if (downloads) DownloadLibrary.show(this, false);
+                    if (settings) TabletOptions.show(this);
+                    else if (downloads) DownloadLibrary.show(this, false);
                     else {
                         v.animate().rotationBy(360).setDuration(450).start();
                         BrowsePresenter.instance(this).refresh(false);
@@ -208,6 +367,7 @@ public class BrowseActivity extends TabletNavigationActivity {
         }
         if (heading != null) {
             String name = f.sectionName();
+            if (home && guest) name += "  ·  " + getString(R.string.tablet_guest);
             if (!android.text.TextUtils.equals(heading.getText(), name)) heading.setText(name);
             View clock = (View) title.findViewById(R.id.global_time).getParent();
             boolean narrow = title.getRootView().getWidth() < dp(downloads ? 940 : 740);
@@ -225,10 +385,16 @@ public class BrowseActivity extends TabletNavigationActivity {
 
     @Override protected void navigate(int section) {
         BrowseFragment f = browse();
+        if (section == SEARCH) {
+            SearchPresenter.instance(this).startSearch(null);
+            return;
+        }
+        if (searching()) {
+            leaveSearch(false);
+            if (f != null && f.isSection(section) && !f.isShowingHeaders()) return;
+        }
         if (section == MENU) {
             if (f != null) f.toggleSidebar();
-        } else if (section == SEARCH) {
-            com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter.instance(this).startSearch(null);
         } else if (f != null && f.isSection(section)) {
             f.focusOnContent();
         } else {
@@ -243,9 +409,16 @@ public class BrowseActivity extends TabletNavigationActivity {
     public boolean dispatchTouchEvent(android.view.MotionEvent event) {
         BrowseFragment f = (BrowseFragment) getSupportFragmentManager().findFragmentById(R.id.main_frame);
         if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
-            navigationGesture = hitsTouchBar(event);
+            navigationGesture = hitsTouchBar(event)
+                    || com.liskovsoft.smartyoutubetv2.tv.ui.playback.FloatingVideo.contains(this, event);
         }
         if (!com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this)) return super.dispatchTouchEvent(event);
+        if (searching()) {
+            if (navigationGesture) return super.dispatchTouchEvent(event);
+            View root = getWindow().getDecorView();
+            return sidebar.handle(event, root, null, false, root.getLayoutDirection() != View.LAYOUT_DIRECTION_RTL,
+                    () -> navigate(MENU), super::dispatchTouchEvent);
+        }
         if (f != null) trackRefresh(f, event);
         if (navigationGesture || f == null || f.getHeadersSupportFragment() == null) return super.dispatchTouchEvent(event);
         android.view.View grid = f.getHeadersSupportFragment().getVerticalGridView();

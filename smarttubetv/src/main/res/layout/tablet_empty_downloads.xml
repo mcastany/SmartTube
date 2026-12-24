@@ -1,0 +1,23 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:layout_marginTop="84dp" android:fillViewport="true" android:overScrollMode="ifContentScrolls">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:gravity="center" android:paddingHorizontal="24dp"
+        android:paddingTop="12dp" android:paddingBottom="48dp">
+        <ImageView android:layout_width="148dp" android:layout_height="108dp"
+            android:src="@drawable/tablet_library_empty" android:importantForAccessibility="no"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:text="@string/tablet_empty_title"
+            android:textSize="24sp" android:fontFamily="sans-serif-medium"
+            android:gravity="center" android:textColor="#FAFAFA"/>
+        <TextView android:id="@+id/empty_explanation" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp" android:maxWidth="352dp"
+            android:gravity="center" android:textColor="#B6B6BE" android:lineSpacingExtra="3dp"
+            android:textSize="16sp" android:text="@string/tablet_empty"/>
+        <Button android:id="@+id/find_videos" android:layout_width="wrap_content"
+            android:layout_height="48dp" android:layout_marginTop="24dp" android:paddingLeft="24dp"
+            android:paddingRight="24dp" android:background="@drawable/tablet_find_button"
+            android:textColor="#291310" android:textSize="16sp" android:textAllCaps="false"
+            android:text="@string/tablet_find"/>
+    </LinearLayout>
+</ScrollView>

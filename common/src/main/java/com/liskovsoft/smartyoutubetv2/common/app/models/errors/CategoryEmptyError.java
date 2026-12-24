@@ -13,15 +13,23 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
 public class CategoryEmptyError implements ErrorFragmentData {
     private final Context mContext;
     private final Throwable mError;
+    private final boolean retryHome;
 
     public CategoryEmptyError(Context context, @Nullable Throwable error) {
+        this(context, error, false);
+    }
+
+    public CategoryEmptyError(Context context, @Nullable Throwable error, boolean retryHome) {
+        this.retryHome = retryHome;
         mContext = context;
         mError = error;
     }
 
     @Override
     public void onAction() {
-        if (OfflineVideos.disconnected(mContext)) {
+        if (retryHome) {
+            BrowsePresenter.instance(mContext).refresh(false);
+        } else if (OfflineVideos.disconnected(mContext)) {
             BrowsePresenter.instance(mContext).selectSection(OfflineVideos.SECTION);
         } else {
             YTSignInPresenter.instance(mContext).start();
@@ -30,12 +38,14 @@ public class CategoryEmptyError implements ErrorFragmentData {
 
     @Override
     public String getMessage() {
+        if (retryHome) return mContext.getString(R.string.tablet_offline);
         return OfflineVideos.disconnected(mContext) ? "You’re offline" :
                 mContext.getString(R.string.msg_cant_load_content);
     }
 
     @Override
     public String getActionText() {
+        if (retryHome) return mContext.getString(R.string.tablet_retry);
         if (OfflineVideos.disconnected(mContext)) return "Open Downloads";
         return mError != null && Helpers.startsWith(mError.getMessage(), "AuthError") ? mContext.getString(R.string.action_signin) : null;
     }

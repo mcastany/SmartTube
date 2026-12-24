@@ -517,6 +517,9 @@ public class VideoStateController extends BasePlayerController {
     //}
 
     private void savePosition() {
+        // Private playback must not surface later as a Home recommendation.
+        if ("app.smarttube.fdroid".equals(getContext().getPackageName()) &&
+                (mIncognito || getGeneralData().getHistoryState() == GeneralData.HISTORY_DISABLED)) return;
         Video video = getVideo();
 
         if (video == null || getPlayer() == null || !getPlayer().containsMedia()) {

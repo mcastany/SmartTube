@@ -27,7 +27,7 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
         Card card = (Card) item;
         ComplexImageCardView view = (ComplexImageCardView) holder.view;
         Context context = view.getContext();
-        Pair<Integer, Integer> size = getCardDimensPx(context);
+        Pair<Integer, Integer> size = cardSize(context);
         view.setMainImageDimensions(size.first, size.second);
         styleTabletCard(view);
         view.setTitleText(card.title);

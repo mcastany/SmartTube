@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.search.tags;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity;
 import android.os.Bundle;
 import android.speech.SpeechRecognizer;
 import android.text.TextUtils;
@@ -433,7 +434,9 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
     public void finishReally() {
         LeanbackActivity activity = (LeanbackActivity) getActivity();
 
-        if (activity != null) {
+        if (activity instanceof BrowseActivity) {
+            ((BrowseActivity) activity).closeEmbeddedSearch(this);
+        } else if (activity != null) {
             activity.finishReally();
         }
     }

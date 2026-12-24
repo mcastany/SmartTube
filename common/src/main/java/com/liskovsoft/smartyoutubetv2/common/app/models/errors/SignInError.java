@@ -13,7 +13,18 @@ public class SignInError implements ErrorFragmentData {
 
     @Override
     public void onAction() {
-        YTSignInPresenter.instance(mContext).start();
+        if (hasSavedAccounts()) {
+            com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.AccountSettingsPresenter.instance(mContext).show();
+        } else {
+            YTSignInPresenter.instance(mContext).start();
+        }
+    }
+
+    private boolean hasSavedAccounts() {
+        if (!"app.smarttube.fdroid".equals(mContext.getPackageName())) return false;
+        java.util.List<?> accounts = com.liskovsoft.youtubeapi.service.YouTubeServiceManager.instance()
+                .getSignInService().getAccounts();
+        return accounts != null && !accounts.isEmpty();
     }
 
     @Override
@@ -23,6 +34,6 @@ public class SignInError implements ErrorFragmentData {
 
     @Override
     public String getActionText() {
-        return mContext.getString(R.string.action_signin);
+        return mContext.getString(hasSavedAccounts() ? R.string.dialog_account_list : R.string.action_signin);
     }
 }

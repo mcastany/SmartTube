@@ -158,6 +158,12 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
 
     private PlaybackPresenter mPlaybackPresenter;
+
+    void skipFloating(boolean next) {
+        if (mPlaybackPresenter == null || !FloatingVideo.active(this)) return;
+        if (next) mPlaybackPresenter.onNextClicked();
+        else mPlaybackPresenter.onPreviousClicked();
+    }
     private ArrayObjectAdapter mRowsAdapter;
     private ListRowPresenter mRowPresenter;
     private VideoCardPresenter mCardPresenter;

@@ -476,6 +476,12 @@ public class SearchSupportFragment extends Fragment {
         list.setWindowAlignmentOffset(mContainerListAlignTop);
         list.setWindowAlignmentOffsetPercent(VerticalGridView.WINDOW_ALIGN_OFFSET_PERCENT_DISABLED);
         list.setWindowAlignment(VerticalGridView.WINDOW_ALIGN_NO_EDGE);
+        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) {
+            list.setPaddingRelative(list.getPaddingStart(), mContainerListAlignTop, list.getPaddingEnd(), list.getPaddingBottom());
+            list.setClipToPadding(true);
+            list.setWindowAlignment(VerticalGridView.WINDOW_ALIGN_BOTH_EDGE);
+            list.setFocusScrollStrategy(VerticalGridView.FOCUS_SCROLL_ITEM);
+        }
         // VerticalGridView should not be focusable (see b/26894680 for details).
         list.setFocusable(false);
         list.setFocusableInTouchMode(false);
@@ -871,7 +877,8 @@ public class SearchSupportFragment extends Fragment {
     void updateSearchBarVisibility() {
         int position = mRowsSupportFragment != null ? mRowsSupportFragment.getSelectedPosition() : -1;
         try {
-            mSearchBar.setVisibility(position <=0 || mResultAdapter == null
+            mSearchBar.setVisibility(com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(mSearchBar.getContext())
+                    || position <= 0 || mResultAdapter == null
                     || mResultAdapter.size() == 0 ? View.VISIBLE : View.GONE);
         } catch (NullPointerException e) {
             // Fatal Exception: java.lang.NullPointerException

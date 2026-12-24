@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.common.app.presenters;
 
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.R;
 import android.content.Intent;
 import android.media.MediaExtractor;
 import android.media.MediaMuxer;
@@ -37,9 +38,58 @@ public final class OfflineVideos {
 
     static File folder(Context context) { return context.getDir("offline", 0); }
 
+    private static android.content.SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences("offline", 0);
+    }
+
+    public static boolean wifiOnly(Context context) {
+        return prefs(context).getBoolean("wifiOnly", false);
+    }
+
+    public static void setWifiOnly(Context context, boolean enabled) {
+        prefs(context).edit().putBoolean("wifiOnly", enabled).apply();
+        restore(context);
+    }
+
+    private static boolean blocked(Context context) {
+        if (!wifiOnly(context)) return false;
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                context.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return true;
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            return caps == null || !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                    || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR);
+        }
+        android.net.NetworkInfo info = cm.getActiveNetworkInfo();
+        return info == null || !info.isConnected() || info.getType() != android.net.ConnectivityManager.TYPE_WIFI;
+    }
+
+    public static int retention(Context context) {
+        return prefs(context).getInt("retention", 0);
+    }
+
+    public static void setRetention(Context context, int days) {
+        prefs(context).edit().putInt("retention", days).apply();
+    }
+
+    private static void cleanWatched(Context context) {
+        int days = retention(context);
+        if (days <= 0) return;
+        long now = System.currentTimeMillis();
+        for (SettingsItem item : library(context)) {
+            if (!(item instanceof Card)) continue;
+            Card card = (Card) item;
+            long completed = prefs(context).getLong(card.file.getName() + ".completed", 0);
+            if (card.job == null && TabletPolicy.expired(completed, days, now)) card.remove(context);
+        }
+    }
+
     private static final class Job {
         final String title;
         volatile String status = "Queued";
+        Context context;
+        volatile boolean waiting;
         volatile boolean cancelled;
         volatile boolean paused;
         volatile boolean active = true;
@@ -51,14 +101,11 @@ public final class OfflineVideos {
             }
         }
         void check() throws InterruptedIOException {
-            if (cancelled || paused) throw new InterruptedIOException();
-        }
-    }
-
-    public static final class EmptyLibrary extends SettingsItem {
-        EmptyLibrary(Context context) {
-            super("No downloads yet", () -> message(context, "Tap Download in the video controls."),
-                    android.R.drawable.stat_sys_download);
+            if (cancelled || paused || waiting) throw new InterruptedIOException();
+            if (context != null && blocked(context)) {
+                waiting = true;
+                throw new InterruptedIOException();
+            }
         }
     }
 
@@ -128,7 +175,7 @@ public final class OfflineVideos {
                     jobs.remove(file.getName());
                     Video video = Video.from(id);
                     video.title = job.title;
-                    save(context, video);
+                    enqueue(context, video, quality(context, id), true);
                 }
             }
         }
@@ -151,7 +198,7 @@ public final class OfflineVideos {
                 thumbnail.delete();
                 cleanParts(file);
                 context.getSharedPreferences("offline", 0).edit().remove(file.getName())
-                        .remove(file.getName() + ".position").remove(file.getName() + ".info").apply();
+                        .remove(file.getName() + ".completed").remove(file.getName() + ".position").remove(file.getName() + ".info").apply();
                 changes.incrementAndGet();
             }
         }
@@ -186,7 +233,6 @@ public final class OfflineVideos {
             if (a.active != b.active) return a.active ? -1 : 1;
             return order == 1 ? Long.compare(b.bytes, a.bytes) : Long.compare(b.durationSeconds, a.durationSeconds);
         });
-        if (items.isEmpty()) items.add(new EmptyLibrary(context));
         return items;
     }
 
@@ -206,6 +252,11 @@ public final class OfflineVideos {
     }
 
     public static void restore(Context context) {
+        cleanWatched(context);
+        resumeWaiting(context);
+    }
+
+    public static void resumeWaiting(Context context) {
         synchronized (jobs) {
             for (Map.Entry<String, ?> entry : pending(context).getAll().entrySet()) {
                 String id = entry.getKey();
@@ -218,9 +269,10 @@ public final class OfflineVideos {
                 String value = String.valueOf(entry.getValue());
                 if (value.isEmpty()) continue;
                 Job existing = jobs.get(name);
-                if (existing != null && !"Waiting for network".equals(existing.status)) continue;
+                if (existing != null && (existing.active || !"Waiting for network".equals(existing.status))) continue;
                 boolean paused = value.startsWith("P");
-                if (paused || disconnected(context)) {
+                if (paused || disconnected(context) || blocked(context)) {
+                    if (existing != null) continue;
                     Job job = new Job(value.substring(1));
                     job.active = false;
                     job.paused = paused;
@@ -229,13 +281,120 @@ public final class OfflineVideos {
                 } else {
                     Video video = Video.from(id);
                     video.title = value.substring(1);
-                    save(context, video);
+                    enqueue(context, video, quality(context, id), false);
                 }
             }
         }
     }
 
+    private static int quality(Context context, String id) {
+        return prefs(context).getInt(id + ".quality", 720);
+    }
+
     public static void save(Context activity, Video video) {
+        chooseQuality(activity, video, false);
+    }
+
+    public static void chooseQuality(Context activity, Video video, boolean playlist) {
+        if (!(activity instanceof android.app.Activity) || ((android.app.Activity) activity).isFinishing()) {
+            message(activity, activity.getString(R.string.tablet_open_video));
+            return;
+        }
+        int[] heights = {360, 480, 720, 1080};
+        String[] labels = {"360p", "480p", "720p", "1080p"};
+        new android.app.AlertDialog.Builder(activity)
+                .setTitle(playlist ? activity.getString(R.string.tablet_list_quality) : activity.getString(R.string.tablet_quality))
+                .setItems(labels, (dialog, index) -> {
+                    if (playlist) loadPlaylist((android.app.Activity) activity, video, heights[index]);
+                    else enqueue(activity.getApplicationContext(), video, heights[index], true);
+                }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private static com.liskovsoft.mediaserviceinterfaces.data.MediaGroup firstPage(Video playlist) {
+        com.liskovsoft.mediaserviceinterfaces.ServiceManager manager =
+                com.liskovsoft.youtubeapi.service.YouTubeServiceManager.instance();
+        if (playlist.mediaItem != null && playlist.mediaItem.getReloadPageKey() != null) {
+            return manager.getContentService().getGroup(playlist.mediaItem);
+        }
+        if (!playlist.hasVideo()) return manager.getContentService().getGroup(playlist.getReloadPageKey());
+        com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata meta = manager.getMediaItemService()
+                .getMetadata(playlist.videoId, playlist.playlistId, 0, playlist.playlistParams);
+        if (meta == null || meta.getSuggestions() == null) return null;
+        for (com.liskovsoft.mediaserviceinterfaces.data.MediaGroup group : meta.getSuggestions()) {
+            if (group == null || group.getMediaItems() == null) continue;
+            for (com.liskovsoft.mediaserviceinterfaces.data.MediaItem item : group.getMediaItems()) {
+                if (item != null && playlist.playlistId.equals(item.getPlaylistId())) return group;
+            }
+        }
+        return null;
+    }
+
+    private static void loadPlaylist(android.app.Activity activity, Video playlist, int height) {
+        Context context = activity.getApplicationContext();
+        if (blocked(context) || disconnected(context)) {
+            message(context, context.getString(R.string.tablet_list_network));
+            return;
+        }
+        android.app.ProgressDialog progress = new android.app.ProgressDialog(activity);
+        progress.setMessage(context.getString(R.string.tablet_list_loading));
+        java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        progress.setOnCancelListener(d -> cancelled.set(true));
+        progress.show();
+        new Thread(() -> {
+            Map<String, Video> videos = new LinkedHashMap<>();
+            Set<String> pages = new HashSet<>();
+            try {
+                com.liskovsoft.mediaserviceinterfaces.ContentService service =
+                        com.liskovsoft.youtubeapi.service.YouTubeServiceManager.instance().getContentService();
+                com.liskovsoft.mediaserviceinterfaces.data.MediaGroup page = firstPage(playlist);
+                if (page == null) throw new IOException();
+                boolean verifyId = playlist.hasVideo() && (playlist.mediaItem == null ||
+                        playlist.mediaItem.getReloadPageKey() == null);
+                while (page != null && !cancelled.get()) {
+                    if (page.getMediaItems() == null || blocked(context)) throw new IOException();
+                    for (com.liskovsoft.mediaserviceinterfaces.data.MediaItem item : page.getMediaItems()) {
+                        if (item == null || (verifyId && !playlist.playlistId.equals(item.getPlaylistId()))) continue;
+                        Video video = Video.from(item);
+                        if (video != null && video.hasVideo() && !video.isLive && !video.isUpcoming
+                                && video.videoId.matches("[a-zA-Z0-9_-]+")
+                                && !new File(folder(context), video.videoId + ".mp4").exists()) {
+                            videos.put(video.videoId, video);
+                        }
+                    }
+                    String next = page.getNextPageKey();
+                    if (next == null || next.isEmpty()) break;
+                    if (!pages.add(next)) throw new IOException();
+                    page = service.continueGroup(page);
+                    if (page == null) throw new IOException();
+                }
+            } catch (Exception error) {
+                activity.runOnUiThread(() -> {
+                    if (!activity.isDestroyed()) progress.dismiss();
+                    if (!cancelled.get()) message(context, context.getString(R.string.tablet_list_error));
+                });
+                return;
+            }
+            activity.runOnUiThread(() -> {
+                if (cancelled.get() || activity.isFinishing() || activity.isDestroyed()) return;
+                progress.dismiss();
+                if (videos.isEmpty()) {
+                    message(context, context.getString(R.string.tablet_list_empty));
+                    return;
+                }
+                new android.app.AlertDialog.Builder(activity)
+                        .setTitle(context.getString(R.string.tablet_bulk, videos.size()))
+                        .setMessage(context.getString(R.string.tablet_bulk_size, height, android.text.format.Formatter.formatFileSize(
+                                context, folder(context).getUsableSpace())))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.tablet_download_one, (dialog, which) -> {
+                            for (Video video : videos.values()) enqueue(context, video, height, false);
+                            message(context, context.getString(R.string.tablet_list_queued));
+                        }).show();
+            });
+        }, "Playlist reader").start();
+    }
+
+    private static void enqueue(Context activity, Video video, int height, boolean notify) {
         Context context = activity.getApplicationContext();
         MediaItemFormatInfo cached = current;
         if (video == null || video.videoId == null || !video.videoId.matches("[a-zA-Z0-9_-]+")
@@ -250,14 +409,17 @@ public final class OfflineVideos {
         synchronized (jobs) {
             Job existing = jobs.get(dest.getName());
             if (dest.exists() || (existing != null && existing.active)) {
+                if (!notify) return;
                 message(context, dest.exists() ? "Already downloaded" : "Already downloading");
                 return;
             }
+            job.context = context;
+            prefs(context).edit().putInt(id + ".quality", height).apply();
             pending(context).edit().putString(id, "Q" + (title == null ? id : title)).apply();
             jobs.put(dest.getName(), job);
             changes.incrementAndGet();
         }
-        message(context, "Downloading… Keep SmartTube open");
+        if (notify) message(context, blocked(context) ? context.getString(R.string.tablet_waiting_wifi) : "Downloading… Keep SmartTube open");
         queue.execute(() -> {
             File part = new File(dest + ".part");
             File sound = new File(dest + ".audio");
@@ -277,9 +439,19 @@ public final class OfflineVideos {
                     return;
                 }
                 boolean ready = false;
+                MediaFormat audio = null, visual = null;
+                if (info.getAdaptiveFormats() != null) for (MediaFormat f : info.getAdaptiveFormats()) {
+                    if (usable(f, "audio/mp4") && audio == null) audio = f;
+                    if (usable(f, "video/mp4") && f.getMimeType().contains("avc1") && TabletPolicy.fitsQuality(f.getHeight(), height) && (visual == null || f.getHeight() > visual.getHeight())) visual = f;
+                }
                 if (info.containsUrlFormats() && info.getUrlFormats() != null) {
-                    for (MediaFormat format : info.getUrlFormats()) {
-                        if (!usable(format, "video/mp4")) continue;
+                    List<MediaFormat> direct = new ArrayList<>();
+                    for (MediaFormat f : info.getUrlFormats()) {
+                        if (usable(f, "video/mp4") && TabletPolicy.fitsQuality(f.getHeight(), height)) direct.add(f);
+                    }
+                    Collections.sort(direct, (a,b) -> Integer.compare(b.getHeight(), a.getHeight()));
+                    for (MediaFormat format : direct) {
+                        if (visual != null && audio != null && visual.getHeight() > format.getHeight()) break;
                         try {
                             fetch(format, part, job, 0, 100);
                             checkTracks(part);
@@ -289,12 +461,6 @@ public final class OfflineVideos {
                     }
                 }
                 if (!ready) {
-                    MediaFormat audio = null, visual = null;
-                    if (info.getAdaptiveFormats() != null) for (MediaFormat f : info.getAdaptiveFormats()) {
-                        if (usable(f, "audio/mp4") && audio == null) audio = f;
-                        if (usable(f, "video/mp4") && f.getMimeType().contains("avc1") && f.getHeight() <= 720
-                                && (visual == null || f.getHeight() > visual.getHeight())) visual = f;
-                    }
                     if (audio == null || visual == null) {
                         job.update("Unavailable");
                         message(context, "No compatible MP4 stream available");
@@ -326,14 +492,19 @@ public final class OfflineVideos {
                 }
                 message(context, "Saved to Downloads");
             } catch (Exception ignored) {
-                if (!job.cancelled && !job.paused) {
+                if (!job.cancelled && !job.paused && (job.waiting || blocked(context))) {
+                    job.waiting = true;
+                    job.update("Waiting for network");
+                } else if (!job.cancelled && !job.paused) {
                     job.update("Failed");
                     message(context, "Download failed. Check storage and connection or try another video.");
                 }
             } finally {
                 synchronized (jobs) {
                     job.active = false;
-                    if (job.paused && !job.cancelled && !dest.isFile()) {
+                    if (job.waiting && !job.cancelled && !job.paused) {
+                        job.update("Waiting for network");
+                    } else if (job.paused && !job.cancelled && !dest.isFile()) {
                         job.update("Paused");
                     } else if (jobs.get(dest.getName()) == null || jobs.get(dest.getName()) == job) {
                         cleanParts(dest);

@@ -30,6 +30,16 @@ public final class ProgressBarManager {
     boolean mEnableProgressBar = true;
     boolean mUserProvidedProgressBar;
     boolean mIsShowing;
+    public interface Condition { boolean matches(); }
+    private Condition skeleton;
+    public void useSkeletonWhen(Condition condition) {
+        skeleton = condition;
+    }
+
+    private boolean needsSkeleton() {
+        return skeleton != null && skeleton.matches();
+    }
+
     private int mPosition = Gravity.CENTER;
 
     private final Runnable showRunnable = new Runnable() {
@@ -41,7 +51,14 @@ public final class ProgressBarManager {
 
             if (mIsShowing) {
                 if (mProgressBarView == null) {
-                    mProgressBarView = createProgressBar(rootView, mPosition);
+                    if (needsSkeleton()) {
+                        mProgressBarView = new LoadingCards(rootView.getContext());
+                        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
+                        lp.topMargin = Math.round(92 * rootView.getResources().getDisplayMetrics().density);
+                        rootView.addView(mProgressBarView, lp);
+                    } else {
+                        mProgressBarView = createProgressBar(rootView, mPosition);
+                    }
                 } else if (mUserProvidedProgressBar) {
                     mProgressBarView.setVisibility(View.VISIBLE);
                 }

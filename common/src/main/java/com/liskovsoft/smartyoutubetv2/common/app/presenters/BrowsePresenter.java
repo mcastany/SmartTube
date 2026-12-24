@@ -153,6 +153,11 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         super.onViewResumed();
 
         if (!touchBrowse()) refreshIfNeeded();
+        else refreshContinueWatching();
+    }
+
+    public void refreshContinueWatching() {
+        if (!homeError && getView() != null && isHomeSection() && touchBrowse()) updateContinueWatching(mCurrentSection);
     }
 
     private void refreshIfNeeded() {
@@ -643,6 +648,10 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     public void refresh(boolean focusOnContent) {
+        if (isHomeSection() && touchBrowse() && !touchHome.isEmpty() && OfflineVideos.disconnected(getContext())) {
+            android.widget.Toast.makeText(getContext(), R.string.tablet_offline, android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (isHomeSection()) touchHome.clear();
         updateCurrentSection();
         if (focusOnContent && getView() != null) {
@@ -711,6 +720,108 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         getView().showProgressBar(false);
     }
 
+    private static final String HOME_ORDER = "touch_home_order";
+    private final List<String> homeOrder = new ArrayList<>();
+    private boolean hasResume;
+    private boolean homeError;
+
+    private void offlineHome() {
+        homeError = true;
+        Utils.removeCallbacks(mRefreshSection);
+        getView().showProgressBar(false);
+        getView().showError(new CategoryEmptyError(getContext(), null, true));
+    }
+
+    private boolean networkFailure(Throwable error) {
+        if (OfflineVideos.disconnected(getContext())) return true;
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.net.UnknownHostException || cause instanceof java.net.ConnectException
+                    || cause instanceof java.net.NoRouteToHostException || cause instanceof java.net.SocketTimeoutException) return true;
+        }
+        return false;
+    }
+
+    private void readOrder() {
+        homeOrder.clear();
+        String saved = com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(getContext()).getProfileData(HOME_ORDER);
+        if (saved == null) return;
+        try {
+            org.json.JSONArray array = new org.json.JSONArray(saved);
+            for (int i = 0; i < array.length(); i++) homeOrder.add(array.getString(i));
+        } catch (org.json.JSONException ignored) { homeOrder.clear(); }
+    }
+
+    private int rank(String title) {
+        int position = homeOrder.indexOf(title);
+        if (position >= 0) return position;
+        return title.equals(getContext().getString(R.string.tablet_continue)) ? -1 : Integer.MAX_VALUE;
+    }
+
+    public List<String> savedOrder() {
+        readOrder();
+        return new ArrayList<>(homeOrder);
+    }
+
+    public List<String> homeTitles() {
+        readOrder();
+        List<String> titles = new ArrayList<>();
+        titles.add(getContext().getString(R.string.tablet_continue));
+        for (VideoGroup row : touchHome) {
+            if (!titles.contains(row.getTitle())) titles.add(row.getTitle());
+        }
+        java.util.Collections.sort(titles, (a, b) -> Integer.compare(rank(a), rank(b)));
+        return titles;
+    }
+
+    public void orderHome(List<String> titles) {
+        com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(getContext())
+                .setProfileData(HOME_ORDER, new org.json.JSONArray(titles).toString());
+        readOrder();
+        if (isHomeSection() && getView() != null) updateCurrentSection();
+    }
+
+    private void appendHome(VideoGroup group) {
+        int index = 0;
+        int target = rank(group.getTitle());
+        if (hasResume && rank(getContext().getString(R.string.tablet_continue)) <= target) index++;
+        for (VideoGroup existing : touchHome) {
+            if (existing == group) break;
+            if (rank(existing.getTitle()) <= target) index++;
+        }
+        group.setPosition(index);
+        group.setAction(VideoGroup.ACTION_APPEND);
+        getView().updateSection(group);
+    }
+
+    private static final int RESUME_ROW = Integer.MIN_VALUE + 71;
+    private void updateContinueWatching(BrowseSection section) {
+        List<Video> videos = new ArrayList<>();
+        if (getGeneralData().getHistoryState() != com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.HISTORY_DISABLED) {
+            List<State> states = new ArrayList<>(VideoStateService.instance(getContext()).getStates());
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (int i = states.size() - 1; i >= 0 && videos.size() < 24; i--) {
+                State state = states.get(i);
+                Video source = state.video;
+                if (source == null || source.videoId == null || !seen.add(source.videoId)
+                        || source.isLive || source.isUpcoming || source.isShorts
+                        || !TabletPolicy.unfinished(state.positionMs, state.durationMs)) continue;
+                Video copy = source.copy();
+                copy.percentWatched = 100f * state.positionMs / state.durationMs;
+                videos.add(copy);
+            }
+        }
+        readOrder();
+        hasResume = !videos.isEmpty();
+        int index = 0;
+        int target = rank(getContext().getString(R.string.tablet_continue));
+        for (VideoGroup existing : touchHome) if (rank(existing.getTitle()) < target) index++;
+        VideoGroup row = VideoGroup.from(videos, section, index);
+        row.setTitle(getContext().getString(R.string.tablet_continue));
+        row.setId(RESUME_ROW);
+        row.setAction(VideoGroup.ACTION_REPLACE);
+        getView().updateSection(row);
+    }
+
     private void updateVideoRows(BrowseSection section, Observable<List<MediaGroup>> groups, boolean authCheck) {
         Log.d(TAG, "loadRowsHeader: Start loading section: " + section.getTitle());
 
@@ -738,14 +849,21 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             return;
         }
         
+        if (section.getId() == MediaGroup.TYPE_HOME && touchBrowse()) {
+            homeError = false;
+            if (touchHome.isEmpty() && OfflineVideos.disconnected(getContext())) {
+                offlineHome();
+                return;
+            }
+        }
         if (section.getId() == MediaGroup.TYPE_HOME && !touchHome.isEmpty()) {
             getView().showProgressBar(false);
             VideoGroup reset = VideoGroup.from(section);
             reset.setAction(VideoGroup.ACTION_REPLACE);
             getView().updateSection(reset);
+            updateContinueWatching(section);
             for (VideoGroup row : touchHome) {
-                row.setAction(VideoGroup.ACTION_APPEND);
-                getView().updateSection(row);
+                appendHome(row);
             }
             return;
         }
@@ -762,7 +880,8 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         }
 
         boolean keepHome = section.getId() == MediaGroup.TYPE_HOME && touchBrowse();
-        AtomicInteger groupIndex = new AtomicInteger(-1);
+        if (keepHome) updateContinueWatching(section);
+        AtomicInteger groupIndex = new AtomicInteger(keepHome ? 0 : -1);
 
         Disposable updateAction = groups
                 .subscribe(
@@ -783,8 +902,12 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                                     videoGroup.setTitle(getContext().getString(R.string.suggestions));
                                 }
 
-                                if (keepHome) touchHome.add(videoGroup);
-                                getView().updateSection(videoGroup);
+                                if (keepHome) {
+                                    touchHome.add(videoGroup);
+                                    appendHome(videoGroup);
+                                } else {
+                                    getView().updateSection(videoGroup);
+                                }
                                 mBrowseProcessor.process(videoGroup);
 
                                 continueGroupIfNeeded(videoGroup, false);
@@ -853,6 +976,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     private void continueGroup(VideoGroup group, boolean showLoading) {
+        if (group == null || group.getId() == RESUME_ROW) return;
         if (getView() == null) {
             Log.e(TAG, "Can't continue group. The view is null.");
             return;
@@ -1223,6 +1347,17 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
         getView().showProgressBar(false);
 
+        // A later batch can fail after Home is already usable. Keep those rows and their scroll offsets.
+        if (touchBrowse() && isHomeSection() && !touchHome.isEmpty() && !getView().isEmpty()) return;
+        if (touchBrowse() && isHomeSection() && (getView().isEmpty() || error != null) && networkFailure(error)) {
+            offlineHome();
+            return;
+        }
+        if (touchBrowse() && isHomeSection() && hasResume && !getView().isEmpty() && error != null
+                && !Helpers.startsWith(error.getMessage(), "AuthError")) {
+            // Keep the local row usable when recommendations are unavailable.
+            return;
+        }
         if (getView().isEmpty() || error != null) {
             ErrorFragmentData errorFragmentData;
             if (error != null && !Helpers.containsAny(error.getMessage(), "fromNullable result is null")) {
@@ -1234,6 +1369,10 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             }
 
             getView().showError(errorFragmentData);
+            if (touchBrowse() && isHomeSection()) {
+                homeError = true;
+                return;
+            }
 
             if (Utils.fixRetrofitErrors(getContext(), error)) {
                 return;

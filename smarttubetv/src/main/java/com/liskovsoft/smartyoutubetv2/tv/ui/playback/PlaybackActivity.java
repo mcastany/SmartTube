@@ -526,6 +526,15 @@ public class PlaybackActivity extends LeanbackActivity {
             rotation.setText(lock ? "⊗" : "↻");
             rotation.setContentDescription(getString(lock ? R.string.tablet_unlock : R.string.tablet_lock));
         });
+        android.widget.Button timer = textAction(bar, "◷", 48);
+        timer.setTextSize(24);
+        timer.setContentDescription(getString(R.string.player_sleep_timer));
+        timer.setOnClickListener(v -> {
+            com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter dialog =
+                    com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter.instance(this);
+            dialog.appendCategory(com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil.createSleepTimerCategory(this));
+            dialog.showDialog(getString(R.string.player_sleep_timer));
+        });
         android.widget.Button save = textAction(bar, getString(R.string.tablet_save), 140);
         icon(save, com.liskovsoft.smartyoutubetv2.tv.R.drawable.tablet_download);
         save.getLayoutParams().width = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -533,7 +542,7 @@ public class PlaybackActivity extends LeanbackActivity {
             boolean compact = right - l < dp(600);
             save.setText(compact ? "" : getString(R.string.tablet_save));
             save.setCompoundDrawablePadding(compact ? 0 : dp(8));
-            rotation.setVisibility(right - l < dp(420) ? android.view.View.GONE : android.view.View.VISIBLE);
+            rotation.setVisibility(right - l < dp(468) ? android.view.View.GONE : android.view.View.VISIBLE);
         });
         save.setOnClickListener(v -> {
             if (mPlaybackFragment != null)

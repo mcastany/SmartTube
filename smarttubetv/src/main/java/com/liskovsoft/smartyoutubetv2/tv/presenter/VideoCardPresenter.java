@@ -42,6 +42,16 @@ public class VideoCardPresenter extends LongClickPresenter {
     private int mSelectedTextColor = -1;
     private int mCardPreviewType;
     private int mThumbQuality;
+    private Pair<Integer, Integer> gridSize;
+
+    public void setGridSize(int width, int height) {
+        gridSize = new Pair<>(width, height);
+    }
+
+    protected final Pair<Integer, Integer> cardSize(Context context) {
+        return gridSize != null ? gridSize : getCardDimensPx(context);
+    }
+
     private int mWidth;
     private int mHeight;
 
@@ -91,7 +101,18 @@ public class VideoCardPresenter extends LongClickPresenter {
         //}
         styleTabletCard(cardView);
         updateCardBackgroundColor(cardView, false);
-        if (TabletUi.enabled(context)) addOptions(cardView);
+        if (TabletUi.enabled(context)) {
+            addOptions(cardView);
+            android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
+            shape.setCornerRadius(10 * context.getResources().getDisplayMetrics().density);
+            shape.setColor(mDefaultBackgroundColor);
+            cardView.setBackground(shape);
+            cardView.setClipToOutline(true);
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                cardView.setForeground(new android.graphics.drawable.RippleDrawable(
+                        android.content.res.ColorStateList.valueOf(0x33ffffff), null, shape.getConstantState().newDrawable()));
+            }
+        }
         return new ViewHolder(cardView);
     }
 
@@ -239,7 +260,7 @@ public class VideoCardPresenter extends LongClickPresenter {
     }
 
     private void updateDimensions(Context context) {
-        Pair<Integer, Integer> dimens = getCardDimensPx(context);
+        Pair<Integer, Integer> dimens = cardSize(context);
 
         mWidth = dimens.first;
         mHeight = dimens.second;

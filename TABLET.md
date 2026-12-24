@@ -6,9 +6,28 @@ This local branch builds the stfdroid flavor as app.smarttube.fdroid. It can coe
 sh gradlew :smarttubetv:assembleStfdroidDebug
 ```
 
+## SmartTube 32.99.6 tablet controls
+
+Search opens inside Browse. Switch sections and return to keep your query and results during the session. Back from Search restores the previous section and scroll position. Changing accounts clears Search.
+
+Video grids and horizontal rows size cards to fit the available width after padding and gaps. Horizontal rows still scroll. On an Android 15 tablet emulator, sample Subscriptions cards fit in two columns in portrait and three to five columns across landscape layouts.
+
+- Open **Settings → Tablet** to arrange loaded Home rows, choose an OLED color scheme, set download rules, or check for updates. Tap rows in reverse order of preference to move them to the top, then choose OK. New, unrecognized row titles follow the saved order.
+- **Continue watching** shows up to 24 recent local videos from 10 seconds in to just under 95% complete. It uses saved playback positions. Live streams, Shorts, private playback and disabled history are excluded from new entries.
+- Pull down at the top until the prompt changes, then release to reload. Home keeps cached content while offline. If Home cannot load, reconnect and tap **Retry**. There is no automatic Home retry loop.
+- The player toolbar includes the sleep timer. Minimize to browse during playback. Drag to a corner, pinch to resize, tap or double-tap to expand, or flick outward past a side edge to close. Previous, play/pause and next are along the bottom of the floating window.
+- Downloads offer a maximum resolution of 360p, 480p, 720p or 1080p. Use the menu on a finite playlist to load its pages and confirm the queue. Live videos, unavailable formats and existing files may be skipped. Wi-Fi only applies to offline video downloads.
+- Watched cleanup defaults to **Never**. After enabling it, completed offline videos are eligible for removal after 1, 7 or 30 days when Browse resumes. This affects the shared download library. Pausing an unfinished replay clears the completion date.
+- Export and import use the Android document picker. The JSON file contains the color scheme, saved Home row order, Wi-Fi rule and retention period. It excludes accounts, watch history, app update sources and media files. Use Backup/Restore for the existing full backup options.
+- Automatic update downloads still require Android installation approval. New release notes appear once after an upgrade.
+
+### Tablet previews
+
+[Empty Downloads](docs/tablet/32.99.6/stfempty.png) · [Offline Home](docs/tablet/32.99.6/stoffhome.png) · [Portrait drawer](docs/tablet/32.99.6/stmenuP.png) · [Landscape drawer](docs/tablet/32.99.6/stmenuL.png) · [Settings](docs/tablet/32.99.6/stfset.png)
+
 ## Watching and saving
 
-- Use Menu, Home, Search, Subscriptions and Downloads in the bottom bar. Wide landscape windows move these shortcuts to a side rail. You can also swipe inward from the left edge to open navigation. Swipe toward the edge or tap outside to dismiss it.
+- Use Menu, Home, Search, Subscriptions, Downloads, Settings and Profile in the bottom bar. Wide landscape windows move these shortcuts to a side rail. You can also swipe inward from the left edge to open navigation. Swipe toward the edge or tap outside to dismiss it.
 - Tap a video to toggle playback controls. Home and Download sit at the top of the player. Use the remote icon for directional controls.
 - Hold a video in Browse and choose Download to queue it without starting playback.
 - When the tablet has no active network, the app opens Downloads. Tap a completed card to resume local playback. Tap the three dots or hold a card for Details, Delete or Cancel download. Choose Keep to dismiss the confirmation.

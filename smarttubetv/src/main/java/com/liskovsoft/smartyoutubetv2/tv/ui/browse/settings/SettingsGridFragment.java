@@ -34,7 +34,47 @@ import java.util.List;
 public class SettingsGridFragment extends GridFragment implements SettingsSection {
     private static final String TAG = SettingsGridFragment.class.getSimpleName();
     private ArrayObjectAdapter mSettingsAdapter;
+    private final DownloadCardPresenter downloadCards = new DownloadCardPresenter();
     private boolean downloads;
+    private android.view.View emptyLibrary;
+    private Boolean wasOffline;
+
+    public boolean hasDownloads() {
+        return downloads && mSettingsAdapter != null && mSettingsAdapter.size() > 0;
+    }
+
+    private void updateEmptyLibrary() {
+        if (getView() == null || getBrowseGrid() == null) return;
+        boolean empty = downloads && !hasDownloads();
+        if (!empty) {
+            if (emptyLibrary != null) emptyLibrary.setVisibility(android.view.View.GONE);
+            getBrowseGrid().setVisibility(android.view.View.VISIBLE);
+            return;
+        }
+        if (emptyLibrary == null) {
+            android.view.ViewGroup root = (android.view.ViewGroup) getView();
+            emptyLibrary = getLayoutInflater().inflate(R.layout.tablet_empty_downloads, root, false);
+            root.addView(emptyLibrary);
+            emptyLibrary.findViewById(R.id.find_videos).setOnClickListener(v ->
+                    com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter.instance(requireContext()).startSearch(null));
+        }
+        getBrowseGrid().setVisibility(android.view.View.GONE);
+        emptyLibrary.setVisibility(android.view.View.VISIBLE);
+        boolean offline = OfflineVideos.disconnected(requireContext());
+        if (wasOffline == null || wasOffline != offline) {
+            wasOffline = offline;
+            android.widget.TextView message = emptyLibrary.findViewById(R.id.empty_explanation);
+            message.setText(offline ? R.string.tablet_empty_offline : R.string.tablet_empty);
+            emptyLibrary.findViewById(R.id.find_videos).setVisibility(offline ? android.view.View.GONE : android.view.View.VISIBLE);
+        }
+    }
+
+    @Override public void onDestroyView() {
+        refresh.removeCallbacks(updateDownloads);
+        emptyLibrary = null;
+        wasOffline = null;
+        super.onDestroyView();
+    }
     private long revision = -1;
     private final android.os.Handler refresh = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable updateDownloads = new Runnable() {
@@ -60,6 +100,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
                     }
                 }
             }
+            updateEmptyLibrary();
             refresh.postDelayed(this, 500);
         }
     };
@@ -117,8 +158,10 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
 
     @Override public void onViewCreated(android.view.View view, Bundle state) {
         super.onViewCreated(view, state);
+        updateEmptyLibrary();
         if (!com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) return;
         androidx.leanback.widget.VerticalGridView grid = getBrowseGrid();
+        GridFragmentHelper.fitTabletGrid(view, grid, getGridPresenter(), downloadCards, false, null, () -> downloads);
         columnWidth = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
         grid.addOnLayoutChangeListener((v, l, t, right, b, oldL, oldT, oldR, oldB) -> {
             if (view.getWidth() == 0) return;
@@ -163,26 +206,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
 
         if (mSettingsAdapter == null) {
             ClassPresenterSelector gridPresenter = new ClassPresenterSelector();
-            gridPresenter.addClassPresenter(OfflineVideos.EmptyLibrary.class, new Presenter() {
-                @Override public ViewHolder onCreateViewHolder(android.view.ViewGroup parent) {
-                    android.widget.TextView hint = new android.widget.TextView(parent.getContext());
-                    int padding = Math.round(16 * parent.getResources().getDisplayMetrics().density);
-                    hint.setPadding(padding, padding, padding, padding);
-                    hint.setWidth(Math.round(240 * parent.getResources().getDisplayMetrics().density));
-                    hint.setTextSize(15);
-                    hint.setTextColor(0xffeeeeee);
-                    hint.setBackgroundColor(0xff222222);
-                    hint.setFocusable(true);
-                    return new ViewHolder(hint);
-                }
-
-                @Override public void onBindViewHolder(ViewHolder holder, Object item) {
-                    ((android.widget.TextView) holder.view).setText(R.string.tablet_empty);
-                }
-
-                @Override public void onUnbindViewHolder(ViewHolder holder) {}
-            });
-            gridPresenter.addClassPresenter(OfflineVideos.Card.class, new DownloadCardPresenter());
+            gridPresenter.addClassPresenter(OfflineVideos.Card.class, downloadCards);
             gridPresenter.addClassPresenter(SettingsItem.class, new SettingsCardPresenter());
             mSettingsAdapter = new ArrayObjectAdapter(gridPresenter);
             setAdapter(mSettingsAdapter);
@@ -202,7 +226,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
             return mPendingUpdates.isEmpty();
         }
 
-        return mSettingsAdapter.size() == 0;
+        return !downloads && mSettingsAdapter.size() == 0;
     }
 
     @Override
@@ -230,6 +254,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
                 mSettingsAdapter.add(item);
             }
         }
+        updateEmptyLibrary();
     }
 
     private MainUIData getMainUIData() {

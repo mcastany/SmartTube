@@ -45,12 +45,26 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
     private int mSortingOptions;
     private Video mCurrentVideo;
 
+    /** A tablet keeps its search session alongside Browse, independent of standalone searches. */
+    public interface EmbeddedHost {
+        SearchPresenter embeddedSearch();
+        void showSearch();
+    }
+
+    public static SearchPresenter forHost(Context context) {
+        return new SearchPresenter(context);
+    }
+
     private SearchPresenter(Context context) {
         super(context);
         mBrowseProcessor = new BrowseProcessorManager(getContext(), this::syncItem);
     }
 
     public static SearchPresenter instance(Context context) {
+        if (context instanceof EmbeddedHost) {
+            SearchPresenter presenter = ((EmbeddedHost) context).embeddedSearch();
+            if (presenter != null) return presenter;
+        }
         if (sInstance == null) {
             sInstance = new SearchPresenter(context);
         }
@@ -278,6 +292,20 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
     }
 
     private void startSearch(String searchText, boolean isVoice, boolean startPlay) {
+        EmbeddedHost host = getContext() instanceof EmbeddedHost ? (EmbeddedHost) getContext() : null;
+        if (host != null && host.embeddedSearch() == this) {
+            boolean created = getView() != null;
+            boolean newRequest = searchText != null || isVoice || startPlay;
+            if (newRequest) {
+                mSearchText = searchText;
+                mIsVoice = isVoice;
+                mStartPlay = startPlay;
+            }
+            host.showSearch();
+            // The first request runs in onViewInitialized. Reopening must not reset results.
+            if (created && newRequest) startSearchInt();
+            return;
+        }
         mSearchText = searchText;
         mIsVoice = isVoice;
         mStartPlay = startPlay;

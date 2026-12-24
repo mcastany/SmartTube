@@ -105,15 +105,9 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
         }
     }
 
-    @Override public void onConfigurationChanged(android.content.res.Configuration config) {
-        super.onConfigurationChanged(config);
-        if (getContext() == null || getBrowseGrid() == null ||
-                !com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(getContext())) return;
-        int columns = GridFragmentHelper.getMaxColsNum(getContext(),
-                isShorts() ? R.dimen.shorts_card_width : R.dimen.card_width, mVideoGridScale);
-        getGridPresenter().setNumberOfColumns(columns);
-        getBrowseGrid().setNumColumns(columns);
-        if (getBrowseGrid().getAdapter() != null) getBrowseGrid().getAdapter().notifyDataSetChanged();
+    @Override public void onViewCreated(android.view.View view, Bundle state) {
+        super.onViewCreated(view, state);
+        GridFragmentHelper.fitTabletGrid(view, getBrowseGrid(), getGridPresenter(), mCardPresenter, isShorts(), null);
     }
 
     private void setupAdapter() {

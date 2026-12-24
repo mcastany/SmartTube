@@ -14,6 +14,21 @@ final class TouchPosition {
     private final boolean horizontal;
     private final List<TouchPosition> rows = new ArrayList<>();
     private int row;
+    private Object anchorRow;
+    private Object childRow;
+
+    private static Object rowItem(BaseGridView grid, View child) {
+        RecyclerView.ViewHolder holder = grid.getChildViewHolder(child);
+        return holder instanceof androidx.leanback.widget.ItemBridgeAdapter.ViewHolder
+                ? ((androidx.leanback.widget.ItemBridgeAdapter.ViewHolder) holder).getItem() : null;
+    }
+
+    private static int rowIndex(androidx.leanback.widget.ObjectAdapter rows, Object row, int fallback) {
+        if (row != null && rows != null) {
+            for (int i = 0; i < rows.size(); i++) if (rows.get(i) == row) return i;
+        }
+        return fallback;
+    }
 
     private TouchPosition(BaseGridView grid) {
         horizontal = grid instanceof HorizontalGridView;
@@ -21,11 +36,13 @@ final class TouchPosition {
         index = grid.getChildAdapterPosition(first);
         offset = horizontal ? first.getLeft() : first.getTop();
         if (horizontal) return;
+        anchorRow = rowItem(grid, first);
         for (int i = 0; i < grid.getChildCount(); i++) {
             View child = grid.getChildAt(i);
             TouchPosition position = capture(findRow(child));
             if (position != null) {
                 position.row = grid.getChildAdapterPosition(child);
+                position.childRow = rowItem(grid, child);
                 rows.add(position);
             }
         }
@@ -49,17 +66,23 @@ final class TouchPosition {
     }
 
     void restore(BaseGridView grid) {
-        if (grid == null || index < 0 || grid.getAdapter() == null || index >= grid.getAdapter().getItemCount()) return;
-        if (grid.findViewHolderForAdapterPosition(index) == null) grid.setSelectedPosition(index);
+        restore(grid, null);
+    }
+
+    void restore(BaseGridView grid, androidx.leanback.widget.ObjectAdapter adapter) {
+        if (grid == null || index < 0 || grid.getAdapter() == null) return;
+        int target = rowIndex(adapter, anchorRow, index);
+        if (target >= grid.getAdapter().getItemCount()) return;
+        if (grid.findViewHolderForAdapterPosition(target) == null) grid.setSelectedPosition(target);
         grid.postOnAnimation(() -> {
             if (!grid.isAttachedToWindow() || grid.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING) return;
-            RecyclerView.ViewHolder anchor = grid.findViewHolderForAdapterPosition(index);
+            RecyclerView.ViewHolder anchor = grid.findViewHolderForAdapterPosition(rowIndex(adapter, anchorRow, target));
             if (anchor == null) return;
             grid.stopScroll();
             if (horizontal) grid.scrollBy(anchor.itemView.getLeft() - offset, 0);
             else grid.scrollBy(0, anchor.itemView.getTop() - offset);
             for (TouchPosition position : rows) {
-                RecyclerView.ViewHolder holder = grid.findViewHolderForAdapterPosition(position.row);
+                RecyclerView.ViewHolder holder = grid.findViewHolderForAdapterPosition(rowIndex(adapter, position.childRow, position.row));
                 if (holder != null) position.restore(findRow(holder.itemView));
             }
         });

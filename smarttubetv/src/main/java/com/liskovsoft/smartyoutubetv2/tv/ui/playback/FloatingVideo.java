@@ -30,7 +30,23 @@ public final class FloatingVideo extends FrameLayout {
     private final Activity host;
     private final FrameLayout decor;
     private final SurfaceView surface;
-    private final ImageButton play, close;
+    private final ImageButton play, close, previous, next;
+    private static float scale = 1f;
+    private float pinchDistance, pinchWidth;
+    private boolean pinching;
+    private long downTime;
+    private boolean tapPending, secondTap;
+    private final Runnable expand = () -> {
+        tapPending = false;
+        performClick();
+    };
+
+    public static boolean contains(Activity activity, MotionEvent event) {
+        FloatingVideo window = current.get();
+        android.graphics.Rect bounds = new android.graphics.Rect();
+        return window != null && window.host == activity && window.getGlobalVisibleRect(bounds)
+                && bounds.contains((int) event.getRawX(), (int) event.getRawY());
+    }
     private final OnLayoutChangeListener resize = (v,l,t,r,b,ol,ot,or,ob) -> position(false);
     private boolean pip, dragging;
     private float downX, downY, startX, startY;
@@ -84,7 +100,11 @@ public final class FloatingVideo extends FrameLayout {
         surface = new SurfaceView(host);
         surface.setZOrderMediaOverlay(true);
         addView(surface, new LayoutParams(-1, -1, Gravity.CENTER));
-        play = button(android.R.drawable.ic_media_pause, R.string.tablet_pause, Gravity.BOTTOM | Gravity.START);
+        play = button(android.R.drawable.ic_media_pause, R.string.tablet_pause, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        previous = button(android.R.drawable.ic_media_previous, R.string.action_previous, Gravity.BOTTOM | Gravity.START);
+        next = button(android.R.drawable.ic_media_next, R.string.action_next, Gravity.BOTTOM | Gravity.END);
+        previous.setOnClickListener(v -> skip(false));
+        next.setOnClickListener(v -> skip(true));
         close = button(android.R.drawable.ic_menu_close_clear_cancel, R.string.tablet_close_video, Gravity.TOP | Gravity.END);
         close.setOnClickListener(v -> dismiss());
         play.setOnClickListener(v -> {
@@ -96,6 +116,15 @@ public final class FloatingVideo extends FrameLayout {
         });
         setContentDescription(host.getString(R.string.tablet_expand));
         setOnClickListener(v -> ViewManager.instance(host).startView(PlaybackView.class));
+    }
+
+    private void skip(boolean forward) {
+        PlaybackFragment player = session.get();
+        if (player != null) player.skipFloating(forward);
+    }
+
+    private int defaultWidth() {
+        return Math.min(dp(320), Math.max(dp(200), decor.getWidth() * 2 / 5));
     }
 
     private ImageButton button(int icon, int label, int gravity) {
@@ -162,7 +191,7 @@ public final class FloatingVideo extends FrameLayout {
         topLimit = dp(76);
         int end = w - dp(rail && rtl ? 96 : 12);
         int base = h - dp(browse && rail ? 12 : 76);
-        int width = Math.min(Math.min(dp(320), Math.max(dp(200), w * 2 / 5)),
+        int width = Math.min(Math.max(dp(176), Math.round(defaultWidth() * scale)),
                 Math.min(end - leftLimit, Math.max(dp(96), base - topLimit) * 16 / 9));
         width = Math.max(1, width);
         int height = width * 9 / 16;
@@ -181,15 +210,43 @@ public final class FloatingVideo extends FrameLayout {
         else { setX(x); setY(y); }
     }
 
+    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+        return !pip && event.getPointerCount() > 1;
+    }
+
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (pip) return false;
+        int action = event.getActionMasked();
+        if (event.getPointerCount() >= 2 && action != MotionEvent.ACTION_CANCEL) {
+            removeCallbacks(expand);
+            tapPending = false;
+            float span = (float) Math.hypot(event.getX(1) - event.getX(0), event.getY(1) - event.getY(0));
+            if (!pinching) {
+                pinchDistance = Math.max(1f, span);
+                pinchWidth = getWidth();
+                pinching = true;
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                scale = Math.max((float) dp(176) / defaultWidth(),
+                        Math.min(2f, pinchWidth * span / pinchDistance / defaultWidth()));
+                position(false);
+            }
+            return true;
+        }
+        if (pinching && action != MotionEvent.ACTION_DOWN) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) pinching = false;
+            return true;
+        }
         float dx = event.getRawX() - downX, dy = event.getRawY() - downY;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 animate().cancel();
                 startX = getX(); startY = getY();
                 downX = event.getRawX(); downY = event.getRawY();
-                dragging = false;
+                secondTap = tapPending;
+                tapPending = false;
+                removeCallbacks(expand);
+                pinching = dragging = false;
+                downTime = event.getEventTime();
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (Math.hypot(dx, dy) > ViewConfiguration.get(host).getScaledTouchSlop()) dragging = true;
@@ -199,7 +256,19 @@ public final class FloatingVideo extends FrameLayout {
                 }
                 break;
             case MotionEvent.ACTION_UP:
-                if (!dragging) return performClick();
+                if (!dragging) {
+                    if (secondTap) return performClick();
+                    tapPending = true;
+                    postDelayed(expand, ViewConfiguration.getDoubleTapTimeout());
+                    return true;
+                }
+                // Require a quick outward fling beyond an edge, not an ordinary corner drag.
+                float overshoot = Math.max(leftLimit - startX - dx, startX + dx - rightLimit);
+                if (overshoot > dp(80) && Math.abs(dx) > Math.abs(dy) * 1.5f
+                        && Math.abs(dx) * 1000 > dp(900) * (event.getEventTime() - downTime)) {
+                    dismiss();
+                    return true;
+                }
                 right = getX() >= (leftLimit + rightLimit) / 2f;
                 bottom = getY() >= (topLimit + bottomLimit) / 2f;
                 position(true);
@@ -212,7 +281,11 @@ public final class FloatingVideo extends FrameLayout {
     }
 
     private void setPip(boolean value) {
+        removeCallbacks(expand);
+        tapPending = false;
         pip = value;
+        previous.setVisibility(value ? GONE : VISIBLE);
+        next.setVisibility(value ? GONE : VISIBLE);
         close.setVisibility(value ? GONE : VISIBLE);
         play.setVisibility(value ? GONE : VISIBLE);
         position(false);
@@ -250,6 +323,7 @@ public final class FloatingVideo extends FrameLayout {
     }
 
     private void detach() {
+        removeCallbacks(expand);
         removeCallbacks(tick);
         decor.removeOnLayoutChangeListener(resize);
         decor.removeView(this);
@@ -264,6 +338,12 @@ public final class FloatingVideo extends FrameLayout {
         player.blockEngine(false);
         player.routeVideo(null);
         player.onFinish();
+        if (host instanceof BrowseActivity && !host.isFinishing()) {
+            decor.post(() -> {
+                if (!host.isDestroyed() && !host.isFinishing())
+                    com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter.instance(host).refreshContinueWatching();
+            });
+        }
         if (player.getActivity() != null) player.getActivity().finishAndRemoveTask();
     }
 }
