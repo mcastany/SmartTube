@@ -17,15 +17,84 @@ import java.io.*;
 import java.net.*;
 import java.nio.ByteBuffer;
 import java.util.*;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ExecutorService;
+
 
 public final class OfflineVideos {
     public static final int SECTION = 190004213;
     private static volatile MediaItemFormatInfo current;
-    private static final ExecutorService queue = Executors.newSingleThreadExecutor();
+
     private static final Map<String, Job> jobs = new LinkedHashMap<>();
     private static final java.util.concurrent.atomic.AtomicLong changes = new java.util.concurrent.atomic.AtomicLong();
+
+    public static String statusLabel(Context context, String status) {
+        switch (status) {
+            case "Paused": return context.getString(R.string.tablet_paused);
+            case "Queued": return context.getString(R.string.tablet_queued);
+            case "Waiting for network": return context.getString(blocked(context) && !disconnected(context)
+                    ? R.string.tablet_waiting_wifi : R.string.tablet_waiting);
+            case "Limit": return context.getString(R.string.pad_limit_hit);
+            case "Complete": return context.getString(R.string.pad_complete);
+            case "Starting…": return context.getString(R.string.tablet_starting);
+            case "Finalizing…": return context.getString(R.string.tablet_ending);
+            case "Failed": return context.getString(R.string.tablet_failed);
+            case "Unavailable": return context.getString(R.string.tablet_unavailable);
+            case "Pausing…": return context.getString(R.string.tablet_pausing);
+            case "Cancelling…": return context.getString(R.string.tablet_cancelling);
+            default: return status;
+        }
+    }
+
+    public static int activeCount() {
+        synchronized (jobs) {
+            int count = 0;
+            for (Job job : jobs.values()) if (job.active && !job.cancelled && !job.paused) count++;
+            return count;
+        }
+    }
+
+    public static String progress(String id) {
+        synchronized (jobs) {
+            Job job = jobs.get(id + ".mp4");
+            return job == null ? null : job.status;
+        }
+    }
+
+    static void control(Context context, String id, boolean cancel) {
+        synchronized (jobs) {
+            Job job = jobs.get(id + ".mp4");
+            if (job == null || !job.active || job.paused || job.cancelled) return;
+            Card card = new Card(context,new File(folder(context),id + ".mp4"),job.title,job);
+            if (cancel) card.remove(context);
+            else card.toggle(context);
+        }
+    }
+
+    private static final java.util.Set<Runnable> observers = new java.util.concurrent.CopyOnWriteArraySet<>();
+    private static final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private static final java.util.concurrent.atomic.AtomicBoolean scheduled = new java.util.concurrent.atomic.AtomicBoolean();
+    private static final Runnable publish = () -> {
+        scheduled.set(false);
+        for (Runnable listener : observers) listener.run();
+    };
+
+    private static void changed() {
+        changes.incrementAndGet();
+        if (scheduled.compareAndSet(false, true)) uiHandler.postDelayed(publish, 100);
+    }
+
+    public static void observe(android.view.View view, Runnable listener) {
+        view.addOnAttachStateChangeListener(new android.view.View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(android.view.View v) {
+                observers.add(listener);
+                listener.run();
+            }
+            @Override public void onViewDetachedFromWindow(android.view.View v) {
+                observers.remove(listener);
+            }
+        });
+        if (view.isAttachedToWindow()) observers.add(listener);
+        listener.run();
+    }
 
     public static long revision() { return changes.get(); }
     public static void loaded(MediaItemFormatInfo info) { current = info; }
@@ -73,22 +142,46 @@ public final class OfflineVideos {
         prefs(context).edit().putInt("retention", days).apply();
     }
 
+    public static long storageLimit(Context context) {
+        return prefs(context).getLong("limitBytes", 0);
+    }
+
+    public static void storageLimit(Context context, long bytes) {
+        prefs(context).edit().putLong("limitBytes", Math.max(0,bytes)).apply();
+    }
+
+    public static long used(Context context) {
+        long size = 0;
+        File[] files = folder(context).listFiles();
+        if (files != null) for (File file : files) if (file.isFile()) size += file.length();
+        return size;
+    }
+
     private static void cleanWatched(Context context) {
         int days = retention(context);
         if (days <= 0) return;
+        for (Card card : expiring(context, days)) card.remove(context);
+    }
+
+    public static List<Card> expiring(Context context, int days) {
+        List<Card> result = new ArrayList<>();
+        if (days <= 0) return result;
         long now = System.currentTimeMillis();
         for (SettingsItem item : library(context)) {
             if (!(item instanceof Card)) continue;
             Card card = (Card) item;
             long completed = prefs(context).getLong(card.file.getName() + ".completed", 0);
-            if (card.job == null && TabletPolicy.expired(completed, days, now)) card.remove(context);
+            if (card.job == null && !card.kept && TabletPolicy.expired(completed, days, now)) result.add(card);
         }
+        return result;
     }
 
     private static final class Job {
         final String title;
         volatile String status = "Queued";
         Context context;
+        volatile DownloadWorker worker;
+        Video source;
         volatile boolean waiting;
         volatile boolean cancelled;
         volatile boolean paused;
@@ -97,12 +190,13 @@ public final class OfflineVideos {
         void update(String value) {
             if (!status.equals(value)) {
                 status = value;
-                changes.incrementAndGet();
+                if (worker != null && value.endsWith("%")) worker.progress(title,value);
+                changed();
             }
         }
         void check() throws InterruptedIOException {
             if (cancelled || paused || waiting) throw new InterruptedIOException();
-            if (context != null && blocked(context)) {
+            if (worker != null && worker.isStopped() || context != null && (blocked(context) || disconnected(context))) {
                 waiting = true;
                 throw new InterruptedIOException();
             }
@@ -113,6 +207,11 @@ public final class OfflineVideos {
         public final String status;
         public final boolean active;
         public final boolean paused;
+        public final boolean kept;
+        public void toggleKeep(Context context) {
+            prefs(context).edit().putBoolean(file.getName() + ".keep", !kept).apply();
+            changed();
+        }
         public final long bytes, durationSeconds;
         public final File thumbnail;
         public final String duration;
@@ -126,9 +225,10 @@ public final class OfflineVideos {
             super(title, () -> {
                 if (file.isFile()) context.startActivity(new Intent(context, OfflinePlayer.class)
                         .putExtra("file", file.getName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                else message(context, job == null ? "File unavailable" : job.status);
+                else message(context, job == null ? context.getString(R.string.tablet_unavailable) : statusLabel(context,job.status));
             }, android.R.drawable.ic_media_play);
             this.file = file;
+            kept = prefs(context).getBoolean(file.getName() + ".keep",false);
             thumbnail = new File(file + ".thumb");
             OfflineMetadata meta = new OfflineMetadata(context, file.getName());
             duration = meta.data.optString("Duration");
@@ -141,8 +241,8 @@ public final class OfflineVideos {
             }
             bytes = file.length();
             durationSeconds = seconds;
-            watched = seconds > 0 ? (int) Math.min(100, position / (10 * seconds)) : 0;
-            details = meta.details() + (size.isEmpty() ? "" : "\n" + size);
+            watched = prefs(context).contains(file.getName() + ".completed") ? 100 : seconds > 0 ? (int) Math.min(100, position / (10 * seconds)) : 0;
+            details = meta.details(context) + (size.isEmpty() ? "" : "\n" + size);
             this.job = job;
             status = job == null ? "Complete" : job.status;
             active = job != null && job.active;
@@ -186,27 +286,33 @@ public final class OfflineVideos {
                 pending(context).edit().remove(file.getName().replace(".mp4", "")).apply();
                 if (job != null && job.active) {
                     job.cancelled = true;
-                    if ("Queued".equals(job.status)) jobs.remove(file.getName());
+                    if (job.worker == null) {
+                        jobs.remove(file.getName());
+                        cleanParts(file);
+                    }
                     job.update("Cancelling…");
                     return;
                 }
                 if (file.exists() && !file.delete()) {
-                    message(context, "Could not delete the video");
+                    message(context, context.getString(R.string.pad_delete_error));
                     return;
                 }
                 jobs.remove(file.getName());
                 thumbnail.delete();
+                new File(file + ".vtt").delete();
+                new File(file + ".ttml").delete();
+                prefs(context).edit().remove(file.getName() + ".keep").apply();
                 cleanParts(file);
                 context.getSharedPreferences("offline", 0).edit().remove(file.getName())
                         .remove(file.getName() + ".completed").remove(file.getName() + ".position").remove(file.getName() + ".info").apply();
-                changes.incrementAndGet();
+                changed();
             }
         }
     }
 
     public static void sort(Context context, int order) {
         context.getSharedPreferences("offline", 0).edit().putInt("sort", order).apply();
-        changes.incrementAndGet();
+        changed();
     }
 
     public static List<SettingsItem> library(Context context) {
@@ -277,6 +383,7 @@ public final class OfflineVideos {
                     job.active = false;
                     job.paused = paused;
                     job.update(paused ? "Paused" : "Waiting for network");
+                    if (!paused) DownloadWorker.schedule(context,id,false);
                     jobs.put(name, job);
                 } else {
                     Video video = Video.from(id);
@@ -302,6 +409,19 @@ public final class OfflineVideos {
         }
         int[] heights = {360, 480, 720, 1080};
         String[] labels = {"360p", "480p", "720p", "1080p"};
+        if (!playlist) {
+            long seconds = video.getDurationMs() / 1000;
+            for (int i=0;i<heights.length;i++) {
+                long bytes = TabletPolicy.estimateBytes(seconds, heights[i]);
+                labels[i] += bytes > 0 ? "   ≈ " + android.text.format.Formatter.formatFileSize(activity,bytes)
+                        : "   · " + activity.getString(R.string.pad_unknown_size);
+            }
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED && !prefs(activity).getBoolean("askedNotifications",false)) {
+            prefs(activity).edit().putBoolean("askedNotifications",true).apply();
+            ((android.app.Activity) activity).requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 5342);
+        }
         new android.app.AlertDialog.Builder(activity)
                 .setTitle(playlist ? activity.getString(R.string.tablet_list_quality) : activity.getString(R.string.tablet_quality))
                 .setItems(labels, (dialog, index) -> {
@@ -381,10 +501,21 @@ public final class OfflineVideos {
                     message(context, context.getString(R.string.tablet_list_empty));
                     return;
                 }
+                long estimate = 0;
+                for (Video item : videos.values()) {
+                    long bytes = TabletPolicy.estimateBytes(item.getDurationMs() / 1000, height);
+                    if (bytes == 0) {
+                        estimate = 0;
+                        break;
+                    }
+                    estimate += bytes;
+                }
+                String size = estimate > 0 ? "≈ " + android.text.format.Formatter.formatFileSize(context, estimate)
+                        : context.getString(R.string.pad_unknown_size);
                 new android.app.AlertDialog.Builder(activity)
                         .setTitle(context.getString(R.string.tablet_bulk, videos.size()))
                         .setMessage(context.getString(R.string.tablet_bulk_size, height, android.text.format.Formatter.formatFileSize(
-                                context, folder(context).getUsableSpace())))
+                                context, folder(context).getUsableSpace())) + "\n" + size)
                         .setNegativeButton(android.R.string.cancel, null)
                         .setPositiveButton(R.string.tablet_download_one, (dialog, which) -> {
                             for (Video video : videos.values()) enqueue(context, video, height, false);
@@ -396,10 +527,10 @@ public final class OfflineVideos {
 
     private static void enqueue(Context activity, Video video, int height, boolean notify) {
         Context context = activity.getApplicationContext();
-        MediaItemFormatInfo cached = current;
+
         if (video == null || video.videoId == null || !video.videoId.matches("[a-zA-Z0-9_-]+")
                 || video.isLive || video.isUpcoming) {
-            message(context, "Download unavailable for this video");
+            message(context, context.getString(R.string.tablet_unavailable));
             return;
         }
         File dest = new File(folder(context), video.videoId + ".mp4");
@@ -410,20 +541,66 @@ public final class OfflineVideos {
             Job existing = jobs.get(dest.getName());
             if (dest.exists() || (existing != null && existing.active)) {
                 if (!notify) return;
-                message(context, dest.exists() ? "Already downloaded" : "Already downloading");
+                message(context, context.getString(dest.exists() ? R.string.pad_already : R.string.pad_active));
                 return;
             }
             job.context = context;
+            job.source = video;
             prefs(context).edit().putInt(id + ".quality", height).apply();
             pending(context).edit().putString(id, "Q" + (title == null ? id : title)).apply();
             jobs.put(dest.getName(), job);
-            changes.incrementAndGet();
+            changed();
         }
-        if (notify) message(context, blocked(context) ? context.getString(R.string.tablet_waiting_wifi) : "Downloading… Keep SmartTube open");
-        queue.execute(() -> {
+        if (blocked(context) || disconnected(context)) {
+            job.active = false;
+            job.waiting = true;
+            job.update("Waiting for network");
+        }
+        if (notify) message(context, statusLabel(context, job.status));
+        DownloadWorker.schedule(context,id,true);
+    }
+
+    static boolean transfer(Context context, String id, DownloadWorker worker) {
+        File dest = new File(folder(context),id + ".mp4");
+        Job job;
+        synchronized (jobs) {
+            String value = pending(context).getString(id, "");
+            if (!value.startsWith("Q") || dest.isFile()) return true;
+            job = jobs.get(dest.getName());
+            if (job == null || job.cancelled || job.paused) {
+                job = new Job(value.substring(1));
+                jobs.put(dest.getName(),job);
+            }
+            job.context = context;
+            job.waiting = blocked(context) || disconnected(context);
+            job.active = !job.waiting;
+            if (job.waiting) {
+                job.update("Waiting for network");
+                return false;
+            }
+            job.worker = worker;
+        }
+        worker.progress(job.title,"Starting…");
+        try {
+            Video video = job.source != null ? job.source : Video.from(id);
+            if (job.source == null) video.title = job.title;
+            download(context,id,quality(context,id),dest,job,video,job.title);
+        } finally {
+            job.worker = null;
+            job.source = null;
+        }
+        return !job.waiting || job.paused || job.cancelled;
+    }
+
+    private static void download(Context context, String id, int height, File dest, Job job, Video video, String title) {
+            MediaItemFormatInfo cached = current;
+            long limit = storageLimit(context);
+
             File part = new File(dest + ".part");
             File sound = new File(dest + ".audio");
             File picture = new File(dest + ".video");
+            long available = TabletPolicy.remainingBytes(limit, used(context),
+                    part.length() + picture.length() + sound.length());
             try {
                 synchronized (jobs) {
                     job.check();
@@ -435,7 +612,7 @@ public final class OfflineVideos {
                 job.check();
                 if (info == null || !id.equals(info.getVideoId()) || info.isLive()) {
                     job.update("Unavailable");
-                    message(context, "Download unavailable for this video");
+                    message(context, context.getString(R.string.tablet_unavailable));
                     return;
                 }
                 boolean ready = false;
@@ -453,24 +630,27 @@ public final class OfflineVideos {
                     for (MediaFormat format : direct) {
                         if (visual != null && audio != null && visual.getHeight() > format.getHeight()) break;
                         try {
-                            fetch(format, part, job, 0, 100);
+                            if (length(format) > available) throw new LimitReached();
+                            fetch(format, part, job, 0, 100, available);
                             checkTracks(part);
                             ready = true;
                             break;
-                        } catch (Exception ignored) { job.check(); part.delete(); }
+                        } catch (LimitReached full) { throw full; }
+                        catch (Exception ignored) { job.check(); part.delete(); }
                     }
                 }
                 if (!ready) {
                     if (audio == null || visual == null) {
                         job.update("Unavailable");
-                        message(context, "No compatible MP4 stream available");
+                        message(context, context.getString(R.string.pad_no_stream));
                         return;
                     }
                     long videoBytes = length(visual), audioBytes = length(audio);
                     int split = videoBytes > 0 && audioBytes > 0 ?
                             (int) (100.0 * videoBytes / (videoBytes + audioBytes)) : -1;
-                    fetch(visual, picture, job, 0, split);
-                    fetch(audio, sound, job, split, 100);
+                    if (videoBytes > 0 && audioBytes > 0 && videoBytes + audioBytes > available) throw new LimitReached();
+                    fetch(visual, picture, job, 0, split, available);
+                    fetch(audio, sound, job, split, 100, available - picture.length());
                     job.update("Finalizing…");
                     combine(picture, sound, part, job);
                     checkTracks(part);
@@ -481,23 +661,29 @@ public final class OfflineVideos {
                 meta.collect(video, info);
                 job.check();
                 meta.thumbnail(video, new File(dest + ".thumb"), part);
+                job.check();
+                OfflineCaptions.save(info,dest);
                 synchronized (jobs) {
                     job.check();
+                    if (limit > 0 && used(context) - picture.length() - sound.length() > limit) throw new LimitReached();
                     if (!part.renameTo(dest)) throw new IOException();
                     context.getSharedPreferences("offline", 0).edit()
                             .putString(dest.getName(), meta.data.optString("Title", title))
                             .putString(dest.getName() + ".info", meta.data.toString()).apply();
                     jobs.remove(dest.getName());
-                    changes.incrementAndGet();
+                    changed();
                 }
-                message(context, "Saved to Downloads");
+                message(context, context.getString(R.string.pad_saved));
+            } catch (LimitReached full) {
+                job.update("Limit");
+                message(context,context.getString(R.string.pad_limit_hit));
             } catch (Exception ignored) {
-                if (!job.cancelled && !job.paused && (job.waiting || blocked(context))) {
+                if (!job.cancelled && !job.paused && (job.waiting || blocked(context) || disconnected(context) || job.worker.isStopped())) {
                     job.waiting = true;
                     job.update("Waiting for network");
                 } else if (!job.cancelled && !job.paused) {
                     job.update("Failed");
-                    message(context, "Download failed. Check storage and connection or try another video.");
+                    message(context, context.getString(R.string.pad_transfer_error));
                 }
             } finally {
                 synchronized (jobs) {
@@ -508,14 +694,17 @@ public final class OfflineVideos {
                         job.update("Paused");
                     } else if (jobs.get(dest.getName()) == null || jobs.get(dest.getName()) == job) {
                         cleanParts(dest);
-                        if (!dest.isFile()) new File(dest + ".thumb").delete();
+                        if (!dest.isFile()) {
+                            new File(dest + ".thumb").delete();
+                            new File(dest + ".vtt").delete();
+                            new File(dest + ".ttml").delete();
+                        }
                         if (jobs.get(dest.getName()) == job || dest.isFile()) pending(context).edit().remove(id).apply();
                         if (job.cancelled && jobs.get(dest.getName()) == job) jobs.remove(dest.getName());
                     }
-                    changes.incrementAndGet();
+                    changed();
                 }
             }
-        });
     }
 
     private static boolean usable(MediaFormat format, String type) {
@@ -528,18 +717,27 @@ public final class OfflineVideos {
         catch (NumberFormatException ignored) { return -1; }
     }
 
-    private static void fetch(MediaFormat format, File file, Job job, int start, int end) throws IOException {
+    private static final class LimitReached extends IOException {}
+
+    private static void fetch(MediaFormat format, File file, Job job, int start, int end, long available) throws IOException {
         job.check();
         HttpURLConnection conn = (HttpURLConnection) new URL(format.getUrl()).openConnection();
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(30000);
-        MediaTransfer.copy(conn, file, String.valueOf(format.getITag()), length(format), (received, expected) -> {
-            job.check();
-            if (expected > 0 && start >= 0 && end >= 0) {
-                long percent = start + (end - start) * received / expected;
-                job.update(Math.min(99, percent) + "%");
-            } else {
-                job.update((received / 1048576) + " MB");
+        MediaTransfer.copy(conn, file, String.valueOf(format.getITag()), length(format), new MediaTransfer.Progress() {
+            @Override public void restarting() {
+                message(job.context,job.context.getString(R.string.pad_restart));
+            }
+
+            @Override public void report(long received, long expected) throws IOException {
+                job.check();
+                if (received > available || expected > available) throw new LimitReached();
+                if (expected > 0 && start >= 0 && end >= 0) {
+                    long percent = start + (end - start) * received / expected;
+                    job.update(Math.min(99, percent) + "%");
+                } else {
+                    job.update((received / 1048576) + " MB");
+                }
             }
         });
     }

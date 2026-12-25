@@ -34,6 +34,7 @@ public class SignInError implements ErrorFragmentData {
 
     @Override
     public String getActionText() {
-        return mContext.getString(hasSavedAccounts() ? R.string.dialog_account_list : R.string.action_signin);
+        return mContext.getString(hasSavedAccounts() ? R.string.dialog_account_list :
+                "app.smarttube.fdroid".equals(mContext.getPackageName()) ? R.string.pad_sign_in : R.string.action_signin);
     }
 }

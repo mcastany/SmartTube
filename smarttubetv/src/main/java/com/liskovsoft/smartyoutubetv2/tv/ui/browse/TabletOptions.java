@@ -24,7 +24,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-final class TabletOptions {
+public final class TabletOptions {
     private static final int EXPORT = 5310, IMPORT = 5311;
     private static final int[] DAYS = {0, 1, 7, 30};
     static void show(Activity host) {
@@ -41,28 +41,21 @@ final class TabletOptions {
                 });
     }
 
+    public static void openUnlocked(Activity host) {
+        TabletSettings.show(host, false, index -> select(host,index));
+    }
+
     private static void open(Activity host) {
+        TabletSettings.show(host, true, index -> select(host, index));
+    }
+
+    private static void select(Activity host, int index) {
         MainUIData ui = MainUIData.instance(host);
         AppUpdatePresenter updater = AppUpdatePresenter.instance(host);
-        String[] items = {
-                host.getString(R.string.tablet_order), host.getString(R.string.color_scheme) + " · " + host.getString(ui.getColorScheme().nameResId),
-                host.getString(R.string.tablet_download_options), host.getString(R.string.tablet_export), host.getString(R.string.tablet_import),
-                host.getString(R.string.check_for_updates), host.getString(R.string.tablet_news),
-                host.getString(R.string.tablet_auto) + " · " + (updater.autoDownloadEnabled() ? host.getString(R.string.tablet_on) : host.getString(R.string.tablet_off))
-        };
-        new AlertDialog.Builder(host).setTitle("Tablet").setItems(items, (dialog, index) -> {
             switch (index) {
                 case 0: order(host, BrowsePresenter.instance(host).homeTitles()); break;
                 case 1:
-                    List<MainUIData.ColorScheme> colors = ui.getColorSchemes();
-                    String[] labels = new String[colors.size()];
-                    for (int i = 0; i < labels.length; i++) labels[i] = host.getString(colors.get(i).nameResId);
-                    new AlertDialog.Builder(host).setTitle(R.string.color_scheme)
-                            .setSingleChoiceItems(labels, colors.indexOf(ui.getColorScheme()), (d, i) -> {
-                                d.dismiss();
-                                ui.setColorScheme(colors.get(i));
-                                host.recreate();
-                            }).show();
+                    TabletSettings.preview(host, ui);
                     break;
                 case 2: downloads(host); break;
                 case 3: case 4:
@@ -70,18 +63,38 @@ final class TabletOptions {
                     Intent intent = new Intent(save ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
                             .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json");
                     if (save) intent.putExtra(Intent.EXTRA_TITLE, "SmartTube-tablet.json");
-                    try { host.startActivityForResult(intent, save ? EXPORT : IMPORT); }
-                    catch (android.content.ActivityNotFoundException e) { toast(host, host.getString(R.string.tablet_no_picker)); }
+                    Runnable picker = () -> {
+                        try { host.startActivityForResult(intent, save ? EXPORT : IMPORT); }
+                        catch (android.content.ActivityNotFoundException e) { toast(host, host.getString(R.string.tablet_no_picker)); }
+                    };
+                    if (!save) picker.run();
+                    else new AlertDialog.Builder(host).setTitle(R.string.tablet_export)
+                            .setMessage(summary(host, ui.getColorScheme().nameResId, BrowsePresenter.instance(host).savedOrder(),
+                                    OfflineVideos.wifiOnly(host), OfflineVideos.retention(host)))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.tablet_export, (dialog, which) -> picker.run()).show();
                     break;
                 case 5: AppUpdatePresenter.instance(host).start(true); break;
                 case 6: notes(host, host.getString(R.string.tablet_notes)); break;
+                case 8:
+                    BrowsePresenter.instance(host).restoreHiddenResume();
+                    toast(host, host.getString(R.string.pad_restored));
+                    break;
                 case 7:
                     updater.autoDownload(!updater.autoDownloadEnabled());
                     toast(host, updater.autoDownloadEnabled() ? host.getString(R.string.tablet_auto_on)
                             : host.getString(R.string.tablet_auto_off));
                     break;
             }
-        }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private static String summary(Activity host, int theme, List<String> rows, boolean wifi, int days) {
+        boolean separate = com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(host).isMultiProfilesEnabled();
+        return host.getString(separate ? R.string.pad_export_scope : R.string.pad_export_shared) + "\n\n" + host.getString(theme) + "\n"
+                + host.getString(R.string.tablet_order) + " · " + (rows.isEmpty() ? host.getString(R.string.pad_default)
+                : android.text.TextUtils.join(" → ", rows)) + "\n"
+                + host.getString(R.string.tablet_replace, host.getString(wifi ? R.string.tablet_on : R.string.tablet_off),
+                        days == 0 ? host.getString(R.string.tablet_never) : days + "d");
     }
 
     private static void order(Activity host, List<String> rows) {
@@ -89,20 +102,18 @@ final class TabletOptions {
             toast(host, host.getString(R.string.tablet_load_first));
             return;
         }
-        new AlertDialog.Builder(host).setTitle(host.getString(R.string.tablet_reorder))
-                .setItems(rows.toArray(new String[0]), (d, i) -> {
-                    rows.add(0, rows.remove(i));
-                    order(host, rows);
-                }).setPositiveButton(android.R.string.ok, (d, i) -> BrowsePresenter.instance(host).orderHome(rows))
-                .setNeutralButton(host.getString(R.string.tablet_reset), (d, i) -> BrowsePresenter.instance(host).orderHome(Collections.emptyList()))
-                .setNegativeButton(android.R.string.cancel, null).show();
+        BrowsePresenter presenter = BrowsePresenter.instance(host);
+        new com.liskovsoft.smartyoutubetv2.tv.ui.common.OrderEditor<>(host, rows, title -> title, false)
+                .show(host, R.string.tablet_order, presenter::orderHome, () -> presenter.orderHome(Collections.emptyList()));
     }
 
     static void downloads(Activity host) {
         boolean wifi = OfflineVideos.wifiOnly(host);
         int days = OfflineVideos.retention(host);
         String[] labels = {host.getString(R.string.tablet_wifi) + " · " + (wifi ? host.getString(R.string.tablet_on) : host.getString(R.string.tablet_off)),
-                host.getString(R.string.tablet_cleanup) + " · " + (days == 0 ? host.getString(R.string.tablet_never) : days + "d"), host.getString(R.string.tablet_storage)};
+                host.getString(R.string.tablet_cleanup) + " · " + (days == 0 ? host.getString(R.string.tablet_never) : days + "d"), host.getString(R.string.tablet_storage),
+                host.getString(R.string.pad_limit) + " · " + (OfflineVideos.storageLimit(host) == 0 ? host.getString(R.string.pad_unlimited)
+                        : android.text.format.Formatter.formatFileSize(host, OfflineVideos.storageLimit(host)))};
         new AlertDialog.Builder(host).setTitle(R.string.tablet_downloads).setItems(labels, (dialog, index) -> {
             if (index == 0) {
                 OfflineVideos.setWifiOnly(host, !wifi);
@@ -110,9 +121,24 @@ final class TabletOptions {
             } else if (index == 1) {
                 new AlertDialog.Builder(host).setTitle(host.getString(R.string.tablet_cleanup_message))
                         .setItems(new String[]{host.getString(R.string.tablet_never), host.getString(R.string.tablet_day1), host.getString(R.string.tablet_day7), host.getString(R.string.tablet_day30)}, (d, i) -> {
-                            OfflineVideos.setRetention(host, DAYS[i]);
-                            downloads(host);
+                            List<String> names = new ArrayList<>();
+                            for (OfflineVideos.Card card : OfflineVideos.expiring(host,DAYS[i])) names.add(card.title);
+                            new AlertDialog.Builder(host).setTitle(host.getString(R.string.pad_expire,names.size()))
+                                    .setMessage(host.getString(R.string.tablet_cleanup_message) + "\n" + android.text.TextUtils.join("\n",names))
+                                    .setNegativeButton(android.R.string.cancel,null)
+                                    .setPositiveButton(R.string.pad_save,(d2,w) -> {
+                                        OfflineVideos.setRetention(host,DAYS[i]);
+                                        downloads(host);
+                                    }).show();
                         }).show();
+            } else if (index == 3) {
+                int[] limits = {0,1,2,5,10,20,50};
+                String[] choices = new String[limits.length];
+                for (int i=0;i<limits.length;i++) choices[i] = limits[i]==0 ? host.getString(R.string.pad_unlimited) : limits[i] + " GB";
+                new AlertDialog.Builder(host).setTitle(R.string.pad_limit).setItems(choices,(d,i) -> {
+                    OfflineVideos.storageLimit(host, limits[i]*1_000_000_000L);
+                    downloads(host);
+                }).show();
             } else DownloadLibrary.show(host, false);
         }).show();
     }
@@ -186,9 +212,12 @@ final class TabletOptions {
                     }
                     host.runOnUiThread(() -> {
                         if (host.isFinishing() || host.isDestroyed()) return;
+                        List<String> affected = new ArrayList<>();
+                        for (OfflineVideos.Card card : OfflineVideos.expiring(host,days)) affected.add(card.title);
                         new AlertDialog.Builder(host).setTitle(host.getString(R.string.tablet_import_prompt))
-                                .setMessage(host.getString(R.string.tablet_replace, host.getString(wifi ? R.string.tablet_on : R.string.tablet_off),
-                                        days == 0 ? host.getString(R.string.tablet_never) : days + "d"))
+                                .setMessage(summary(host, ui.getColorSchemes().get(theme).nameResId, rows, wifi, days)
+                                        + "\n\n" + host.getString(R.string.pad_expire,affected.size())
+                                        + "\n" + android.text.TextUtils.join("\n",affected))
                                 .setNegativeButton(android.R.string.cancel, null)
                                 .setPositiveButton(host.getString(R.string.tablet_apply_import), (d, i) -> {
                                     ui.setColorScheme(ui.getColorSchemes().get(theme));

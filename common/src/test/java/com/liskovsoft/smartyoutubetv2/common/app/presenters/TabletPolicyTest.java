@@ -29,6 +29,19 @@ public class TabletPolicyTest {
         assertFalse(TabletPolicy.expired(100, 30, 86400100));
     }
 
+    @Test public void estimateCombinesTracksAndSkipsUnknownLengths() {
+        assertEquals(0, TabletPolicy.estimateBytes(-1,720));
+        assertEquals(18750000L, TabletPolicy.estimateBytes(60,720));
+        assertTrue(TabletPolicy.estimateBytes(60,360) < TabletPolicy.estimateBytes(60,480));
+    }
+
+    @Test public void countOnlyCommittedFilesWhenResuming() {
+        assertEquals(Long.MAX_VALUE, TabletPolicy.remainingBytes(0,900,0));
+        assertEquals(0, TabletPolicy.remainingBytes(500,900,200));
+        assertEquals(100, TabletPolicy.remainingBytes(500,900,500));
+        assertEquals(500, TabletPolicy.remainingBytes(500,0,500));
+    }
+
     @Test public void neverExceedSelectedResolution() {
         assertTrue(TabletPolicy.fitsQuality(360, 720));
         assertTrue(TabletPolicy.fitsQuality(720, 720));

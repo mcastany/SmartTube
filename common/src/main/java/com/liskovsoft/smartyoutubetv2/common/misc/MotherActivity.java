@@ -201,6 +201,14 @@ public class MotherActivity extends FragmentActivity {
             contextWrapper = LocaleContextWrapper.wrap(context, LocaleUpdater.getSavedLocale(context), sCachedDisplayMetrics);
         }
 
+        if (contextWrapper != null && useTabletDensity(contextWrapper)) {
+            float scale = MainUIData.instance(contextWrapper).getUIScale();
+            if (scale > 0 && scale != 1f) {
+                android.content.res.Configuration override = new android.content.res.Configuration();
+                override.densityDpi = Math.round(contextWrapper.getResources().getConfiguration().densityDpi * scale);
+                contextWrapper = contextWrapper.createConfigurationContext(override);
+            }
+        }
         super.attachBaseContext(contextWrapper);
     }
 
@@ -257,7 +265,17 @@ public class MotherActivity extends FragmentActivity {
         }
     }
 
+    private static boolean useTabletDensity(Context context) {
+        return "app.smarttube.fdroid".equals(context.getPackageName())
+                && (context.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)
+                != android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+                && context.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
+    }
+
     private void initDpi() {
+        // Android restores the window density when a dialog closes. Mutating shared
+        // metrics here made the same row resize on every return from the profile.
+        if (useTabletDensity(this)) return;
         getResources().getDisplayMetrics().setTo(getDisplayMetrics(this));
     }
 

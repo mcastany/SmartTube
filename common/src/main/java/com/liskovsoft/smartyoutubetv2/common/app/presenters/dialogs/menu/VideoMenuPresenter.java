@@ -205,9 +205,23 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
 
         appendReturnToBackgroundVideoButton();
         appendDownloadButton();
+        boolean tablet = "app.smarttube.fdroid".equals(getContext().getPackageName());
+        if (tablet) {
+            com.liskovsoft.smartyoutubetv2.common.app.models.errors.SignInError login =
+                    new com.liskovsoft.smartyoutubetv2.common.app.models.errors.SignInError(getContext());
+            mDialogPresenter.appendSingleButton(UiOptionItem.from(login.getActionText() + " · " +
+                    getContext().getString(R.string.pad_account_actions), option -> {
+                closeDialog();
+                login.onAction();
+            }));
+        }
 
         for (Long menuItem : MainUIData.instance(getContext()).getMenuItemsOrdered()) {
             MenuAction menuAction = mMenuMapping.get(menuItem);
+            if (tablet &&
+                    (menuItem == MainUIData.MENU_ITEM_SUBSCRIBE || menuItem == MainUIData.MENU_ITEM_ADD_TO_PLAYLIST
+                    || menuItem == MainUIData.MENU_ITEM_ADD_TO_NEW_PLAYLIST || menuItem == MainUIData.MENU_ITEM_CREATE_PLAYLIST
+                    || menuItem == MainUIData.MENU_ITEM_SAVE_REMOVE_PLAYLIST)) continue;
             if (menuAction != null && !menuAction.isAuth()) {
                 menuAction.run();
             }
@@ -220,6 +234,24 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     }
 
     private void appendDownloadButton() {
+        Video resume = mVideo;
+        BrowsePresenter browse = BrowsePresenter.instance(getContext());
+        if (browse.isResumeItem(resume)) {
+            mDialogPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.pad_resume), item -> {
+                closeDialog();
+                PlaybackPresenter.instance(getContext()).openVideo(resume);
+            }));
+            mDialogPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.pad_start_over), item -> {
+                closeDialog();
+                Video copy = resume.copy();
+                copy.pendingPosMs = 1;
+                PlaybackPresenter.instance(getContext()).openVideo(copy);
+            }));
+            mDialogPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.pad_hide_row), item -> {
+                closeDialog();
+                browse.hideResume(resume);
+            }));
+        }
         if (mVideo != null && mVideo.hasPlaylist() && !mVideo.playlistId.startsWith("RD")
                 && (mVideo.hasVideo() || mVideo.getReloadPageKey() != null)) {
             Video playlist = mVideo;
@@ -267,7 +299,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
 
         mDialogPresenter.appendSingleButton(
                 UiOptionItem.from(
-                        getContext().getString(R.string.dialog_add_to_playlist),
+                        getContext().getString("app.smarttube.fdroid".equals(getContext().getPackageName()) ? R.string.pad_playlists : R.string.dialog_add_to_playlist),
                         optionItem -> AppDialogUtil.showAddToPlaylistDialog(getContext(), mVideo, mCallback)
                 ));
     }
@@ -745,7 +777,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
         mDialogPresenter.appendSingleButton(
                 UiOptionItem.from(getContext().getString(
                         mVideo.isSynced || mVideo.isSubscribed || (!getSignInService().isSigned() && mVideo.channelId != null) ? mVideo.isSubscribed ?
-                                R.string.unsubscribe_from_channel : R.string.subscribe_to_channel : R.string.subscribe_unsubscribe_from_channel),
+                                R.string.unsubscribe_from_channel : R.string.subscribe_to_channel : "app.smarttube.fdroid".equals(getContext().getPackageName()) ? R.string.pad_subscription : R.string.subscribe_unsubscribe_from_channel),
                         optionItem -> toggleSubscribe()));
     }
 

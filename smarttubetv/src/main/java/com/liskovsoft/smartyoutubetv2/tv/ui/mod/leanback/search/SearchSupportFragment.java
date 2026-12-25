@@ -401,6 +401,25 @@ public class SearchSupportFragment extends Fragment {
             }
         });
         mSearchSettingsOrbView.setOnOrbClickedListener(v -> onSearchSettingsClicked());
+        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) {
+            View field = mSearchBar.findViewById(R.id.lb_search_bar_items);
+            android.widget.RelativeLayout.LayoutParams lp = (android.widget.RelativeLayout.LayoutParams) field.getLayoutParams();
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.setMarginStart(0);
+            lp.addRule(android.widget.RelativeLayout.START_OF, mSearchSettingsOrbView.getId());
+            field.setLayoutParams(lp);
+            mSearchBar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+                boolean narrow = r - l < 560 * v.getResources().getDisplayMetrics().density;
+                mSearchOrbView.setVisibility(narrow ? View.GONE : View.VISIBLE);
+                android.widget.RelativeLayout.LayoutParams settings =
+                        (android.widget.RelativeLayout.LayoutParams) mSearchSettingsOrbView.getLayoutParams();
+                if (settings.alignWithParent != narrow) {
+                    settings.alignWithParent = narrow;
+                    mSearchSettingsOrbView.setLayoutParams(settings);
+                }
+            });
+            mSearchTextEditor.setHint(com.liskovsoft.smartyoutubetv2.tv.R.string.pad_prompt);
+        }
 
         mSpeechOrbView = mSearchBar.findViewById(R.id.lb_search_bar_speech_orb);
         OnFocusChangeListener previousListener = mSpeechOrbView.getOnFocusChangeListener();
@@ -779,6 +798,16 @@ public class SearchSupportFragment extends Fragment {
 
     public void onSearchSettingsClicked() {
         // NOP
+    }
+
+    public void openTouchKeyboard() {
+        if (mSearchTextEditor == null) return;
+        mSearchTextEditor.post(() -> {
+            if (isResumed() && !isHidden() && mSearchTextEditor != null && mSearchTextEditor.isShown()) {
+                focusOnSearchField();
+                Helpers.showKeyboardAlt(mSearchTextEditor.getContext(), mSearchTextEditor);
+            }
+        });
     }
 
     public void focusOnSearchField() {

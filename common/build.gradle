@@ -56,7 +56,8 @@ dependencies {
 
     implementation 'androidx.appcompat:appcompat:' + appCompatXVersion
     testImplementation 'junit:junit:' + junitVersion
-    testImplementation 'org.robolectric:robolectric:' + robolectricVersion
+    // The older sandbox calls Unsafe.defineAnonymousClass, removed in JDK 17.
+    testImplementation 'org.robolectric:robolectric:4.9.2'
 
     implementation project(':sharedutils')
     implementation project(':fragment-1.1.0')

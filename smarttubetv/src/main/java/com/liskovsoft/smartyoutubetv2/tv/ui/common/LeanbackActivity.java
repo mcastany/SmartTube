@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.common;
 
 import com.liskovsoft.smartyoutubetv2.tv.util.TabletUi;
 import android.annotation.SuppressLint;
+import com.liskovsoft.smartyoutubetv2.tv.R;
 import android.os.Bundle;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.FloatingVideo;
 import android.view.KeyEvent;
@@ -209,7 +210,7 @@ public abstract class LeanbackActivity extends MotherActivity {
         bar.setBackground(surface);
         LinearLayout keys = new LinearLayout(this);
         keys.setVisibility(View.GONE);
-        Button back = addTouchKey(bar, "", "Back", KeyEvent.KEYCODE_BACK);
+        Button back = addTouchKey(bar, "", getString(R.string.tablet_back), KeyEvent.KEYCODE_BACK);
         icon(back, com.liskovsoft.smartyoutubetv2.tv.R.drawable.tablet_back);
         configurePageBack(back);
         addPlayerActions(bar);
@@ -218,13 +219,13 @@ public abstract class LeanbackActivity extends MotherActivity {
             bar.getViewTreeObserver().addOnGlobalLayoutListener(() ->
                     back.setVisibility(showPageBack() ? View.VISIBLE : View.GONE));
         }
-        addTouchKey(keys, "←", "Left", KeyEvent.KEYCODE_DPAD_LEFT);
-        addTouchKey(keys, "↑", "Up", KeyEvent.KEYCODE_DPAD_UP);
-        addTouchKey(keys, "OK", "Select", KeyEvent.KEYCODE_DPAD_CENTER);
-        addTouchKey(keys, "↓", "Down", KeyEvent.KEYCODE_DPAD_DOWN);
-        addTouchKey(keys, "→", "Right", KeyEvent.KEYCODE_DPAD_RIGHT);
+        addTouchKey(keys, "←", getString(R.string.pad_left), KeyEvent.KEYCODE_DPAD_LEFT);
+        addTouchKey(keys, "↑", getString(R.string.pad_remote_up), KeyEvent.KEYCODE_DPAD_UP);
+        addTouchKey(keys, "OK", getString(R.string.pad_select), KeyEvent.KEYCODE_DPAD_CENTER);
+        addTouchKey(keys, "↓", getString(R.string.pad_remote_down), KeyEvent.KEYCODE_DPAD_DOWN);
+        addTouchKey(keys, "→", getString(R.string.pad_right), KeyEvent.KEYCODE_DPAD_RIGHT);
 
-        Button toggle = addTouchKey(bar, "", "Show remote", 0);
+        Button toggle = addTouchKey(bar, "", getString(R.string.pad_show_remote), 0);
         icon(toggle, com.liskovsoft.smartyoutubetv2.tv.R.drawable.tablet_remote);
         toggle.setOnClickListener(v -> {
             boolean open = keys.getVisibility() != View.VISIBLE;
@@ -235,7 +236,7 @@ public abstract class LeanbackActivity extends MotherActivity {
             }
             icon(toggle, open ? com.liskovsoft.smartyoutubetv2.tv.R.drawable.tablet_close
                     : com.liskovsoft.smartyoutubetv2.tv.R.drawable.tablet_remote);
-            toggle.setContentDescription(open ? "Hide remote" : "Show remote");
+            toggle.setContentDescription(open ? getString(R.string.pad_hide_remote) : getString(R.string.pad_show_remote));
         });
         boolean player = isPlayerToolbar();
         if (player) {
@@ -293,6 +294,7 @@ public abstract class LeanbackActivity extends MotherActivity {
         button.setMinWidth(0);
         button.setMinHeight(0);
         button.setContentDescription(description);
+        if (android.os.Build.VERSION.SDK_INT >= 26) button.setTooltipText(description);
         button.setFocusable(false);
         button.setPadding(0, 0, 0, 0);
         button.setBackgroundResource(android.R.drawable.list_selector_background);

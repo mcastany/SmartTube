@@ -12,7 +12,7 @@ final class TabletGestures {
     private final PlaybackFragment player;
     private final View root;
     private float x, y, speed, initial;
-    private boolean adjusting, brightness, eligible;
+    private boolean adjusting, brightness, eligible, centerSwipe;
     private Toast feedback;
 
     TabletGestures(PlaybackFragment player, View root) {
@@ -40,7 +40,7 @@ final class TabletGestures {
         root.removeCallbacks(boost);
         if (speed > 0) player.setSpeed(speed);
         speed = 0;
-        eligible = adjusting = false;
+        eligible = adjusting = centerSwipe = false;
     }
 
     boolean handle(MotionEvent event) {
@@ -54,8 +54,12 @@ final class TabletGestures {
             return false;
         }
         if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP || event.getPointerCount() > 1) {
-            boolean handled = adjusting || speed > 0;
+            boolean openRows = action == MotionEvent.ACTION_UP && centerSwipe && event.getPointerCount() == 1
+                    && y - event.getY() >= 48 * root.getResources().getDisplayMetrics().density
+                    && y - event.getY() > 1.5f * Math.abs(x - event.getX());
+            boolean handled = adjusting || speed > 0 || centerSwipe;
             reset();
+            if (openRows && player.isResumed()) player.showSuggestions(true);
             return handled;
         }
         if (action != MotionEvent.ACTION_MOVE) return false;
@@ -67,7 +71,10 @@ final class TabletGestures {
             eligible = false;
             root.removeCallbacks(boost);
             if (speed > 0 || Math.abs(dy) < 1.5f * Math.abs(dx)) return speed > 0;
-            if (x > root.getWidth() * .32f && x < root.getWidth() * .68f) return false;
+            if (x > root.getWidth() * .32f && x < root.getWidth() * .68f) {
+                centerSwipe = dy > 0;
+                return centerSwipe;
+            }
             brightness = x < root.getWidth() / 2f;
             initial = brightness ? params.screenBrightness : player.getVolume();
             if (brightness && initial < 0) initial = Settings.System.getInt(activity.getContentResolver(),
@@ -83,6 +90,6 @@ final class TabletGestures {
                 player.setVolume(level);
             }
         }
-        return adjusting || speed > 0;
+        return adjusting || speed > 0 || centerSwipe;
     }
 }

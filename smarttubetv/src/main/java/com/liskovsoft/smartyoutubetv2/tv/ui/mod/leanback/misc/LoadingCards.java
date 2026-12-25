@@ -26,7 +26,7 @@ final class LoadingCards extends View {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        pulse.start();
+        if (android.os.Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled()) pulse.start();
     }
 
     @Override protected void onDetachedFromWindow() {

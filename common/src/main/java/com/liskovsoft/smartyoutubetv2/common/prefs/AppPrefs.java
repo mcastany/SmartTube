@@ -109,6 +109,21 @@ public class AppPrefs extends SharedPreferencesBase implements AccountChangeList
         setData(getProfileKey(SIDEBAR_DATA,  true), data);
     }
 
+    // Personal tablet data stays separate even when appearance preferences are shared.
+    public String tabletAccountKey(String key) {
+        Account account = MediaServiceManager.instance().getSelectedAccount();
+        return tabletAccountKey(key, account);
+    }
+
+    static String tabletAccountKey(String key, Account account) {
+        if (account == null) return "tablet_guest_" + key;
+        // The account provider can return zero for every ID. Include the channel name
+        // and email, and keep both out of filenames.
+        String identity = account.getId() + "\n" + account.getEmail() + "\n" + account.getName();
+        return "tablet_" + java.util.UUID.nameUUIDFromBytes(identity.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                + "_" + key;
+    }
+
     public String getProfileData(String key) {
         //String data = getData(getProfileKey(key, isMultiProfilesEnabled()));
 

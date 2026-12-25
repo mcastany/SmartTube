@@ -55,6 +55,16 @@ public class MediaTransferTest {
         assertEquals("123456", new String(Files.readAllBytes(file.toPath())));
     }
 
+    @Test public void reportRestartWhenServerIgnoresRange() throws Exception {
+        File file = partial("\"v1\"");
+        int[] restarts = {0};
+        MediaTransfer.copy(new Response("123456", null, null), file, "18", 6, new MediaTransfer.Progress() {
+            @Override public void restarting() { restarts[0]++; }
+            @Override public void report(long bytes, long total) { assertEquals(6, bytes); }
+        });
+        assertEquals(1, restarts[0]);
+    }
+
     @Test public void ignoreWeakValidators() throws Exception {
         File file = partial("W/\"v1\"");
         Response response = new Response("123456", null, null);

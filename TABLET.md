@@ -6,16 +6,25 @@ This local branch builds the stfdroid flavor as app.smarttube.fdroid. It can coe
 sh gradlew :smarttubetv:assembleStfdroidDebug
 ```
 
-## SmartTube 32.99.8 tablet controls
+## SmartTube 33.0.0 tablet controls
+
+- Guests can start on Home, search, explore or sign in. In compact Search, use the keyboard search action to submit the query.
+- **Up next** opens the queue in the player and the floating window. Add recommendations, then drag or use the arrow buttons to reorder them. Swipe an entry away to remove it. Undo restores the latest removal. Save applies edits. Saved playlists include the playing video. Local playlists and hidden Continue watching items are separate for guests and each account, even when appearance settings are shared. They are stored on this installation. The local identifier uses the account ID, email and channel name. A renamed channel can appear as a new profile. Loading one replaces upcoming entries while preserving playback.
+- **Chapters** appears in Up next when the video has chapter data. Speed and captions are in the player toolbar. The sleep timer is under More.
+- Filter the videos loaded in Subscriptions or History by title, channel, watch status, live status or Shorts. Reset clears temporary filters. The Continue watching menu can resume, restart or hide a video. Restore hidden entries in Tablet settings.
+- Background transfers use Android WorkManager. Allow notifications to pause or cancel from the notification. Android can delay jobs when connectivity, storage or power is constrained. A server that rejects resuming causes a fresh transfer.
+- **Downloads → Manage** searches titles and channels and shows storage usage. Set a limit or change automatic cleanup under **Settings → Tablet → Download preferences**. Estimates vary by encoding. The library, offline playback positions and cleanup settings are shared across profiles. Keep permanently protects a file from automatic cleanup. Cleanup runs when Browse restores the library.
+- Offline playback supports double-tap seeking, speed, system picture-in-picture on supported devices and one compatible VTT or TTML caption track when available. Caption selection prefers the device language.
+- **Find settings** searches tablet controls and settings categories. Updates shows the installed version, latest successful check and pending or failed checks. A manual check requests a fresh GitHub manifest.
 
 Search opens inside Browse. Switch sections and return to keep your query and results during the session. Back from Search restores the previous section and scroll position. Changing accounts clears Search.
 
 Video grids and horizontal rows size cards to fit the available width after padding and gaps. Horizontal rows still scroll. On an Android 15 tablet emulator, sample Subscriptions cards fit in two columns in portrait and three to five columns across landscape layouts.
 
-- Open **Settings → Tablet** to arrange loaded Home rows, choose an OLED color scheme, set download rules, or check for updates. Tap rows in reverse order of preference to move them to the top, then choose OK. New, unrecognized row titles follow the saved order.
+- Open **Settings → Tablet** to arrange loaded Home rows, choose an OLED color scheme, set download rules, or check for updates. Drag rows or use the arrow buttons, then choose Save. Cancel leaves your previous order in place. New, unrecognized row titles follow the saved order.
 - **Continue watching** shows up to 24 recent local videos from 10 seconds in to just under 95% complete. It uses saved playback positions. Live streams, Shorts, private playback and disabled history are excluded from new entries.
 - Refreshing Home keeps a single Continue Watching row. Closing the profile menu preserves unchanged Continue Watching cards and their scroll position. Use the refresh button next to the Home title to reload. Home keeps cached content while offline. If Home cannot load, reconnect and tap **Retry**. There is no automatic Home retry loop.
-- The player toolbar includes the sleep timer. Minimize to browse during playback. Drag to a corner, pinch to resize, tap or double-tap to expand, or flick outward past a side edge to close. Previous, play/pause and next are along the bottom of the floating window.
+- Minimize to browse during playback. Drag to a corner, pinch to resize, tap or double-tap to expand, or flick outward past a side edge to close. Previous, play/pause and next are along the bottom of the floating window.
 - Downloads offer a maximum resolution of 360p, 480p, 720p or 1080p. Use the menu on a finite playlist to load its pages and confirm the queue. Live videos, unavailable formats and existing files may be skipped. Wi-Fi only applies to offline video downloads.
 - Watched cleanup defaults to **Never**. After enabling it, completed offline videos are eligible for removal after 1, 7 or 30 days when Browse resumes. This affects the shared download library. Pausing an unfinished replay clears the completion date.
 - Export and import use the Android document picker. The JSON file contains the color scheme, saved Home row order, Wi-Fi rule and retention period. It excludes accounts, watch history, app update sources and media files. Use Backup/Restore for the existing full backup options.
@@ -54,7 +63,7 @@ Emulator captures after the visual review include [landscape rows](docs/tablet/u
 
 - Scroll the drawer vertically and tap a section to navigate. When every entry fits, the list stays still. Search keeps the same rail or bottom bar. Home reuses its recommendations during the browsing session. Tap the refresh arrow beside Home to refresh the feed. Vertical swipes only scroll. Tap the overflow icon for video options or the channel metadata to open the channel when linked.
 - Open Downloads from the rail or bottom bar and tap Manage beside the heading to open the storage summary and list. Sort by date, size or duration. Select completed items to remove several after confirmation.
-- Double tap either side to seek ten seconds. Hold for temporary 2× playback. Slide vertically on the left to change window brightness or on the right to adjust player volume.
+- Double tap either side to seek ten seconds. Hold for temporary 2× playback. With controls hidden, slide vertically on the left to change brightness or on the right to adjust volume. Swipe up through the center to open chapters and recommendations, even when controls are hidden. Scroll back to the controls to resume auto-hide.
 - Tap the center button to play or pause. Use the top bar to expand additional controls, lock rotation, or minimize the video. The down arrow in portrait opens chapters and suggestions below the video.
 
 ### Regression checks
@@ -66,7 +75,7 @@ Emulator captures after the visual review include [landscape rows](docs/tablet/u
 
 ## Floating playback
 
-Press Back, tap ▣ or swipe down through the middle third of a playing or paused video. The same online player stays active while you browse, open a channel or search. Drag the video to a corner, tap the center to expand, or use the pause and close controls. The left and right thirds retain the brightness and volume gestures.
+Press Back, tap ▣ or swipe down through the middle third of a video with the controls hidden. The same online player stays active while you browse, open a channel or search. Drag the video to a corner, tap the center to expand, or use the pause and close controls. The left and right thirds retain the brightness and volume gestures.
 
 Leaving for the Android home screen requests system PiP on supported devices with PiP permission. The offline file player is a separate activity.
 
@@ -86,3 +95,20 @@ python3 tools/touch_release.py OWNER/REPO --change "Describe the update"
 ```
 
 The script verifies signatures and prepares files locally. Attach the APKs and smarttube-touch.json from smarttubetv/build/touch-releases/touch-2491 to the same GitHub release with tag touch-2491. Mark that release as latest. Each manifest points to the exact tag so a later publication cannot change the APK for a previous manifest.
+
+## Tablet regression checks
+
+Use a disposable Android 15 tablet emulator in English with SmartTube installed. Dismiss Android’s first full-screen prompt before starting. The script uses adb -e and writes PNGs to the specified directory. Keep captures private if they contain personal information.
+
+```sh
+python3 tools/tablet_smoke.py compact --out /tmp/compact
+python3 tools/tablet_smoke.py offline --out /tmp/offline
+python3 tools/tablet_smoke.py profile --out /tmp/guest
+```
+
+Compact Search temporarily changes the emulator window and font scale. Offline starts from a connected guest without cached Home recommendations, enables airplane mode, restores connectivity and checks that Retry remains available. The guest profile check starts on Home with Find videos visible.
+
+- For a populated Home, scroll horizontally to a known card. Run `python3 tools/tablet_smoke.py profile --anchor "Card title" --out /tmp/profile`. Use `--avatar` for the accessibility label of a signed-in profile. The check compares the card bounds before and after the dialog.
+- For a feed that supplies a Continue watching shelf alongside an unfinished local video, use `python3 tools/tablet_smoke.py home --local "Local card" --feed "Feed-only card" --out /tmp/home`. Keep the row first and use a local title visible after refreshing. The local row takes precedence. The script counts visible row headers after three refreshes.
+- Start a video in landscape. Run `python3 tools/tablet_smoke.py player --anchor row_header --timeout 10 --out /tmp/player` with the configured controls timeout in seconds. The check swipes three times, captures the rows, waits past the timeout and compares their position.
+- On a physical tablet, use a moving test clip. Minimize, browse, expand, lock and unlock. Check actual frame motion at each step. A moving time counter alone cannot detect a frozen surface.

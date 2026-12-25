@@ -330,7 +330,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         int bootSectionId = getSidebarService().getBootSectionId();
 
         // Empty Home on first run fix. Switch to something non-empty.
-        if (!getSignInService().isSigned() && VideoStateService.instance(getContext()).isEmpty()) {
+        if (!touchBrowse() && !getSignInService().isSigned() && VideoStateService.instance(getContext()).isEmpty()) {
             bootSectionId = MediaGroup.TYPE_MUSIC;
         }
 
@@ -791,6 +791,9 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             for (VideoGroup existing : touchHome) {
                 if (existing.getId() == RESUME_ROW) return false;
             }
+            java.util.Set<String> hidden = hiddenResume();
+            Helpers.removeIf(group.getVideos(), video -> hidden.contains(video.videoId));
+            if (group.isEmpty()) return false;
             group.setTitle(resumeTitle);
             group.setId(RESUME_ROW);
         }
@@ -815,12 +818,50 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     private static final int RESUME_ROW = Integer.MIN_VALUE + 71;
     private List<List<?>> resumeSnapshot;
 
+    public boolean isResumeItem(Video video) {
+        return video != null && video.getGroup() != null && video.getGroup().getId() == RESUME_ROW && touchBrowse();
+    }
+
+    private static final String HIDDEN_RESUME = "hidden_resume_ids";
+    public void restoreHiddenResume() {
+        saveHiddenResume("");
+        refreshContinueWatching();
+    }
+
+    private void saveHiddenResume(String value) {
+        com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs prefs =
+                com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(getContext());
+        prefs.setData(prefs.tabletAccountKey(HIDDEN_RESUME), value);
+    }
+
+    private java.util.Set<String> hiddenResume() {
+        com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs prefs =
+                com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(getContext());
+        String data = prefs.getData(prefs.tabletAccountKey(HIDDEN_RESUME));
+        return new java.util.LinkedHashSet<>(Arrays.asList(data == null ? new String[0] : data.split(",")));
+    }
+
+    public void hideResume(Video video) {
+        if (!isResumeItem(video) || video.videoId == null) return;
+        java.util.Set<String> ids = hiddenResume();
+        ids.add(video.videoId);
+        saveHiddenResume(android.text.TextUtils.join(",", ids));
+        for (VideoGroup row : touchHome) {
+            if (row.getId() == RESUME_ROW) {
+                Helpers.removeIf(row.getVideos(), v -> video.videoId.equals(v.videoId));
+                appendHome(row);
+                return;
+            }
+        }
+        refreshContinueWatching();
+    }
+
     private void updateContinueWatching(BrowseSection section, boolean rebuildingHome) {
         List<List<?>> snapshot = new ArrayList<>();
         List<Video> videos = new ArrayList<>();
         if (getGeneralData().getHistoryState() != com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.HISTORY_DISABLED) {
             List<State> states = new ArrayList<>(VideoStateService.instance(getContext()).getStates());
-            java.util.Set<String> seen = new java.util.HashSet<>();
+            java.util.Set<String> seen = hiddenResume();
             for (int i = states.size() - 1; i >= 0 && videos.size() < 24; i--) {
                 State state = states.get(i);
                 Video source = state.video;

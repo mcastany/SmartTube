@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.tv.presenter;
 import com.liskovsoft.smartyoutubetv2.tv.util.TabletUi;
 import android.app.Activity;
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.os.Build.VERSION;
@@ -121,6 +122,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         android.widget.RelativeLayout image = card.findViewById(R.id.main_image_wrapper);
         int size = Math.round(48 * context.getResources().getDisplayMetrics().density);
         android.widget.TextView more = new android.widget.TextView(context);
+        more.setTag("tablet_more");
         more.setText("⋮");
         more.setTextSize(22);
         more.setTextColor(0xffffffff);
@@ -135,6 +137,24 @@ public class VideoCardPresenter extends LongClickPresenter {
                 new android.widget.RelativeLayout.LayoutParams(size, size);
         params.addRule(android.widget.RelativeLayout.ALIGN_PARENT_END);
         image.addView(more, params);
+        android.widget.TextView transfer = new android.widget.TextView(context);
+        transfer.setTag("download_state");
+        transfer.setTextSize(12);
+        transfer.setTextColor(0xffffffff);
+        transfer.setPadding(size/6,size/12,size/6,size/12);
+        transfer.setBackgroundColor(0xdd17171a);
+        android.widget.RelativeLayout.LayoutParams badge = new android.widget.RelativeLayout.LayoutParams(-2,-2);
+        badge.addRule(android.widget.RelativeLayout.ALIGN_PARENT_BOTTOM);
+        badge.addRule(android.widget.RelativeLayout.ALIGN_PARENT_START);
+        image.addView(transfer,badge);
+        OfflineVideos.observe(transfer, () -> renderTransfer(transfer));
+    }
+
+    private static void renderTransfer(android.widget.TextView label) {
+        String id = (String) label.getTag(R.id.main_image_wrapper);
+        String status = id != null ? OfflineVideos.progress(id) : null;
+        label.setVisibility(status == null ? android.view.View.GONE : android.view.View.VISIBLE);
+        if (status != null) label.setText("↓ " + OfflineVideos.statusLabel(label.getContext(),status));
     }
 
     protected void styleTabletCard(ComplexImageCardView cardView) {
@@ -191,6 +211,16 @@ public class VideoCardPresenter extends LongClickPresenter {
         cardView.setTitleText(video.getTitle());
         cardView.setContentText(video.getSecondTitle());
         if (TabletUi.enabled(context)) {
+            android.widget.TextView transfer = cardView.findViewWithTag("download_state");
+            if (transfer != null) {
+                transfer.setTag(R.id.main_image_wrapper,video.videoId);
+                renderTransfer(transfer);
+            }
+            android.view.View more = cardView.findViewWithTag("tablet_more");
+            if (more != null) {
+                more.setContentDescription(context.getString(R.string.pad_more_for, video.getTitle()));
+                if (android.os.Build.VERSION.SDK_INT >= 26) more.setTooltipText(context.getString(R.string.context_menu));
+            }
             android.view.View metadata = cardView.findViewById(R.id.content_text);
             if (metadata != null) {
                 boolean link = video.channelId != null && !video.channelId.isEmpty();

@@ -1,6 +1,13 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse.dialog;
 
 import android.os.Bundle;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.view.Gravity;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity;
+import com.liskovsoft.smartyoutubetv2.tv.util.TabletUi;
 import android.os.Handler;
 import android.view.View;
 import android.widget.Button;
@@ -55,7 +62,70 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
         setDialogContent();
     }
 
+    @Override public View onCreateView(android.view.LayoutInflater inflater, android.view.ViewGroup container, Bundle state) {
+        if (mDialogData instanceof SignInError && getActivity() instanceof BrowseActivity && TabletUi.enabled(requireContext())) {
+            BrowsePresenter presenter = BrowsePresenter.instance(requireContext());
+            boolean home = presenter.isHomeSection();
+            int section = presenter.getCurrentSection() == null ? -1 : presenter.getCurrentSection().getId();
+            if (home || section == MediaGroup.TYPE_SUBSCRIPTIONS || section == MediaGroup.TYPE_USER_PLAYLISTS) {
+                return guestPage((BrowseActivity) getActivity(), home, section == MediaGroup.TYPE_USER_PLAYLISTS);
+            }
+        }
+        return super.onCreateView(inflater, container, state);
+    }
+
+    private View guestPage(BrowseActivity host, boolean home, boolean playlists) {
+        int unit = Math.round(8 * getResources().getDisplayMetrics().density);
+        ScrollView scroll = new ScrollView(host);
+        scroll.setFillViewport(true);
+        LinearLayout body = new LinearLayout(host);
+        body.setGravity(Gravity.CENTER);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(unit * 3, unit * 10, unit * 3, unit * 3);
+        scroll.addView(body);
+        TextView title = new TextView(host);
+        title.setGravity(Gravity.CENTER);
+        title.setText(home ? R.string.pad_discover : playlists ? R.string.header_playlists : R.string.header_subscriptions);
+        title.setTextSize(24);
+        title.setTextColor(0xffffffff);
+        body.addView(title);
+        TextView detail = new TextView(host);
+        detail.setText(home ? R.string.pad_guest_home : playlists ? R.string.pad_guest_lists : R.string.pad_guest_subs);
+        detail.setTextSize(16);
+        detail.setGravity(Gravity.CENTER);
+        detail.setTextColor(0xffc7c7cd);
+        detail.setPadding(0, unit, 0, unit * 2);
+        body.addView(detail);
+        if (home) {
+            action(body, getString(R.string.pad_find), host::findVideos, true, unit);
+            action(body, getString(R.string.pad_explore), host::explore, false, unit);
+        }
+        action(body, mDialogData.getActionText(), mDialogData::onAction, !home, unit);
+        return scroll;
+    }
+
+    private void action(LinearLayout parent, String label, Runnable handler, boolean primary, int unit) {
+        Button button = new Button(parent.getContext());
+        button.setAllCaps(false);
+        button.setText(label);
+        button.setTextSize(16);
+        button.setTextColor(primary ? 0xff241210 : 0xffffffff);
+        button.setPadding(unit * 3, 0, unit * 3, 0);
+        button.setMinWidth(unit * 24);
+        button.setMinHeight(unit * 6);
+        android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
+        pill.setColor(primary ? 0xffff8279 : 0xff27272d);
+        pill.setCornerRadius(unit * 3);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33ffffff), pill, null));
+        button.setOnClickListener(v -> handler.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.topMargin = unit;
+        parent.addView(button, lp);
+    }
+
     private void setDialogContent() {
+        if (getView() instanceof ScrollView) return;
         if (mDialogData == null || getActivity() == null) {
             return;
         }

@@ -265,6 +265,18 @@ public class Playlist {
         return null;
     }
 
+    public void replaceUpcoming(List<Video> videos) {
+        Video current = getCurrent();
+        if (current == null) return;
+        removeAllAfterCurrent();
+        for (Video video : videos) {
+            if (video.equals(current)) continue;
+            remove(video); // Adjust the current index when reusing an earlier entry.
+            video.fromQueue = true;
+            mPlaylist.add(video);
+        }
+    }
+
     public void removeAllAfterCurrent() {
         if (mCurrentIndex == -1) {
             return;

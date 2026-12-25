@@ -33,6 +33,27 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         search.setOnClickListener(v -> navigate(SEARCH));
         subscriptions.setOnClickListener(v -> navigate(MediaGroup.TYPE_SUBSCRIPTIONS));
         Button downloads = destination(bar, getString(R.string.tablet_downloads), R.drawable.tablet_download);
+        android.widget.TextView count = new android.widget.TextView(this);
+        count.setGravity(android.view.Gravity.CENTER);
+        count.setTextSize(11);
+        count.setTextColor(0xff17171a);
+        android.graphics.drawable.GradientDrawable bubble = new android.graphics.drawable.GradientDrawable();
+        bubble.setColor(0xffff8279);
+        bubble.setCornerRadius(dp(10));
+        count.setBackground(bubble);
+        bar.getOverlay().add(count);
+        Runnable badge = () -> {
+            int active = OfflineVideos.activeCount();
+            int right = downloads.getRight();
+            int topEdge = downloads.getTop();
+            count.layout(right - dp(21),topEdge,right,topEdge + dp(18));
+            count.setText(active > 99 ? "99+" : String.valueOf(active));
+            count.setVisibility(active == 0 ? View.GONE : View.VISIBLE);
+            if (android.os.Build.VERSION.SDK_INT >= 30)
+                downloads.setStateDescription(active == 0 ? null : getString(R.string.pad_queue_count,active));
+        };
+        downloads.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> badge.run());
+        OfflineVideos.observe(downloads,badge);
         Button settings = destination(bar, getString(R.string.header_settings), R.drawable.icon_settings);
         settings.setVisibility(SidebarService.instance(this).isSettingsSectionEnabled()
                 ? android.view.View.VISIBLE : android.view.View.GONE);
@@ -138,6 +159,7 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
     private Button destination(LinearLayout bar, String label, int image) {
         Button button = textAction(bar, label, 100);
         button.setContentDescription(label);
+        if (android.os.Build.VERSION.SDK_INT >= 26) button.setTooltipText(label);
         button.setMinWidth(0);
         button.setMinimumWidth(dp(48));
         icon(button, image);

@@ -30,6 +30,8 @@ public final class FloatingVideo extends FrameLayout {
     private final Activity host;
     private final FrameLayout decor;
     private final SurfaceView surface;
+    private final android.widget.ProgressBar progress;
+    private final ImageButton queue;
     private final ImageButton play, close, previous, next;
     private static float scale = 1f;
     private float pinchDistance, pinchWidth;
@@ -100,6 +102,15 @@ public final class FloatingVideo extends FrameLayout {
         surface = new SurfaceView(host);
         surface.setZOrderMediaOverlay(true);
         addView(surface, new LayoutParams(-1, -1, Gravity.CENTER));
+        progress = new android.widget.ProgressBar(host, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(1000);
+        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(0xffff8279));
+        addView(progress, new LayoutParams(-1, dp(5), Gravity.BOTTOM));
+        queue = button(android.R.drawable.ic_menu_sort_by_size, R.string.pad_up_next, Gravity.TOP | Gravity.START);
+        queue.setOnClickListener(v -> {
+            PlaybackFragment player = session.get();
+            if (player != null && player.isEngineInitialized()) PlayerPanel.open(host, player);
+        });
         play = button(android.R.drawable.ic_media_pause, R.string.tablet_pause, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         previous = button(android.R.drawable.ic_media_previous, R.string.action_previous, Gravity.BOTTOM | Gravity.START);
         next = button(android.R.drawable.ic_media_next, R.string.action_next, Gravity.BOTTOM | Gravity.END);
@@ -151,6 +162,10 @@ public final class FloatingVideo extends FrameLayout {
             return;
         }
         fitSurface();
+        player.checkFloatingFrames(surface.getHolder());
+        long duration = player.getDurationMs();
+        progress.setVisibility(pip || duration <= 0 ? GONE : VISIBLE);
+        if (duration > 0) progress.setProgress((int) (player.getPositionMs() * 1000L / duration));
         boolean playing = player.getPlayWhenReady();
         if (play.getTag() == null || play.isSelected() != playing) {
             play.setTag(Boolean.TRUE);
@@ -284,6 +299,8 @@ public final class FloatingVideo extends FrameLayout {
         removeCallbacks(expand);
         tapPending = false;
         pip = value;
+        queue.setVisibility(value ? GONE : VISIBLE);
+        progress.setVisibility(value ? GONE : VISIBLE);
         previous.setVisibility(value ? GONE : VISIBLE);
         next.setVisibility(value ? GONE : VISIBLE);
         close.setVisibility(value ? GONE : VISIBLE);

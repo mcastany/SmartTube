@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.os.Bundle;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.VideoGridFragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.lifecycle.Lifecycle;
@@ -43,6 +44,16 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     private boolean searching() {
         SearchTagsFragment fragment = search();
         return fragment != null && !fragment.isHidden();
+    }
+
+    public void explore() {
+        navigate(MENU);
+    }
+
+    public void findVideos() {
+        SearchPresenter.instance(this).startSearch(null);
+        SearchTagsFragment page = search();
+        if (page != null) page.openTouchKeyboard();
     }
 
     @Override public void showSearch() {
@@ -132,6 +143,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         }
     }
 
+    private java.lang.ref.WeakReference<View> previousSection = new java.lang.ref.WeakReference<>(null);
     private LinearLayout banner;
     private TextView bannerText;
     private String available = "";
@@ -267,6 +279,15 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         BrowseFragment f = browse();
         if (f == null) return;
         if (f.isShowingHeaders()) f.highlightCurrentSection();
+        View section = f.getMainFragment() == null ? null : f.getMainFragment().getView();
+        if (section != null && previousSection.get() != section && !f.isShowingHeaders()) {
+            previousSection = new java.lang.ref.WeakReference<>(section);
+            if (android.os.Build.VERSION.SDK_INT >= 26 && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                android.view.animation.AlphaAnimation fade = new android.view.animation.AlphaAnimation(.75f,1f);
+                fade.setDuration(140);
+                if (section.getAnimation() == null) section.startAnimation(fade);
+            }
+        }
         View title = f.getTitleView();
         if (title == null) return;
         android.widget.TextView heading = title.findViewById(R.id.tablet_section_title);
@@ -274,28 +295,37 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         boolean downloads = f.isSection(OfflineVideos.SECTION);
         boolean home = f.isSection(MediaGroup.TYPE_HOME);
         boolean settings = f.isSection(MediaGroup.TYPE_SETTINGS);
-        int actionId = settings ? MediaGroup.TYPE_SETTINGS : downloads ? OfflineVideos.SECTION : MediaGroup.TYPE_HOME;
+        boolean filter = (f.isSection(MediaGroup.TYPE_SUBSCRIPTIONS) || f.isSection(MediaGroup.TYPE_HISTORY))
+                && f.getMainFragment() instanceof VideoGridFragment;
+        int actionId = filter ? MediaGroup.TYPE_SUBSCRIPTIONS : settings ? MediaGroup.TYPE_SETTINGS : downloads ? OfflineVideos.SECTION : MediaGroup.TYPE_HOME;
         if (action != null) {
             boolean hasDownloads = downloads && f.getMainFragment() instanceof
                     com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment &&
                     ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment) f.getMainFragment()).hasDownloads();
-            boolean visible = (home || hasDownloads || settings) && !f.isShowingHeaders() && !title.findViewById(R.id.pip_title).isShown();
+            boolean visible = (home || hasDownloads || settings || filter) && !f.isShowingHeaders() && !title.findViewById(R.id.pip_title).isShown();
             action.setVisibility(visible ? View.VISIBLE : View.GONE);
+            if (visible && filter) {
+                VideoGridFragment grid = (VideoGridFragment) f.getMainFragment();
+                String label = getString(grid.noMatches() ? R.string.pad_no_matches : grid.filtered() ? R.string.pad_filtered : R.string.pad_filter);
+                if (!label.contentEquals(action.getText())) action.setText(label);
+                action.setContentDescription(label);
+            }
             if (visible && !Integer.valueOf(actionId).equals(action.getTag())) {
                 action.setTag(actionId);
-                action.setText(settings ? "Tablet" : downloads ? getString(R.string.tablet_manage_short) : "");
+                if (!filter) action.setText(settings ? getString(R.string.pad_search_settings) : downloads ? getString(R.string.tablet_manage_short) : "");
                 action.setTextSize(17);
-                action.setCompoundDrawablesRelativeWithIntrinsicBounds(settings || downloads ? 0 : R.drawable.tablet_refresh, 0, 0, 0);
-                int padding = dp(settings || downloads ? 14 : 12);
+                action.setCompoundDrawablesRelativeWithIntrinsicBounds(!home ? 0 : R.drawable.tablet_refresh, 0, 0, 0);
+                int padding = dp(!home ? 14 : 12);
                 action.setPaddingRelative(padding, 0, padding, 0);
                 android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
                 surface.setCornerRadius(dp(24));
-                surface.setColor(settings || downloads ? 0xff28282c : 0x00000000);
+                surface.setColor(!home ? 0xff28282c : 0x00000000);
                 action.setBackground(new android.graphics.drawable.RippleDrawable(
                         android.content.res.ColorStateList.valueOf(0x33ffffff), surface, null));
-                action.setContentDescription(settings ? "Tablet" : getString(downloads ? R.string.tablet_manage : R.string.refresh_section));
+                if (!filter) action.setContentDescription(settings ? getString(R.string.pad_search_settings) : getString(downloads ? R.string.tablet_manage : R.string.refresh_section));
                 action.setOnClickListener(v -> {
-                    if (settings) TabletOptions.show(this);
+                    if (filter && f.getMainFragment() instanceof VideoGridFragment) ((VideoGridFragment) f.getMainFragment()).filterVideos();
+                    else if (settings) TabletOptions.show(this);
                     else if (downloads) DownloadLibrary.show(this, false);
                     else {
                         v.animate().rotationBy(360).setDuration(450).start();
@@ -305,7 +335,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
             }
         }
         if (heading != null) {
-            String name = f.sectionName();
+            String name = home ? getString(R.string.header_home) : f.sectionName();
             if (home && guest) name += "  ·  " + getString(R.string.tablet_guest);
             if (!android.text.TextUtils.equals(heading.getText(), name)) heading.setText(name);
             View clock = (View) title.findViewById(R.id.global_time).getParent();

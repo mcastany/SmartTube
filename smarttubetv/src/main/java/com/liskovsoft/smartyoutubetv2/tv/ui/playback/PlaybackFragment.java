@@ -38,6 +38,7 @@ import com.github.vkay94.dtpv.youtube.YouTubeOverlay.PerformListener;
 import com.google.android.exoplayer2.ControlDispatcher;
 import com.google.android.exoplayer2.DefaultControlDispatcher;
 import com.google.android.exoplayer2.DefaultRenderersFactory;
+import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.exoplayer2.Player;
 import com.google.android.exoplayer2.SimpleExoPlayer;
 import com.google.android.exoplayer2.ext.leanback.LeanbackPlayerAdapter;
@@ -109,8 +110,9 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     private final android.view.SurfaceHolder.Callback routedOutput = new android.view.SurfaceHolder.Callback() {
         @Override public void surfaceCreated(android.view.SurfaceHolder holder) {
-            if (videoOutput == null) return;
+            if (videoOutput == null || (floatingOutput != null && holder != floatingOutput)) return;
             videoOutput.surfaceCreated(holder);
+            if (holder == floatingOutput) resetFloatingFrames();
             // A paused decoder otherwise keeps its last frame on the previous surface.
             if (mPlayer != null && !mPlayer.getPlayWhenReady() && mPlayer.getDuration() > 0) {
                 // ExoPlayer skips seeks to the exact current millisecond.
@@ -124,7 +126,9 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         }
 
         @Override public void surfaceDestroyed(android.view.SurfaceHolder holder) {
-            if (videoOutput != null) videoOutput.surfaceDestroyed(holder);
+            if (videoOutput != null && (floatingOutput == null || holder == floatingOutput)) {
+                videoOutput.surfaceDestroyed(holder);
+            }
         }
     };
 
@@ -139,6 +143,38 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
                 floatingOutput.addCallback(routedOutput);
                 if (floatingOutput.getSurface().isValid()) routedOutput.surfaceCreated(floatingOutput);
             }
+        }
+    }
+
+    private int lastFloatingFrame;
+    private long floatingProgressStart;
+    private boolean retriedFloatingOutput;
+
+    private void resetFloatingFrames() {
+        lastFloatingFrame = -1;
+        retriedFloatingOutput = false;
+    }
+
+    // Some decoders stop producing frames after a surface switch while audio keeps advancing.
+    // Retry once per handoff, never during a pause, buffering or audio-only playback.
+    void checkFloatingFrames(android.view.SurfaceHolder holder) {
+        if (holder != floatingOutput || retriedFloatingOutput || mPlayer == null || videoOutput == null) return;
+        com.google.android.exoplayer2.decoder.DecoderCounters counters = mPlayer.getVideoDecoderCounters();
+        if (!holder.getSurface().isValid() || counters == null || mPlayer.getVideoFormat() == null
+                || !mPlayer.getPlayWhenReady() || mPlayer.getPlaybackState() != Player.STATE_READY) {
+            lastFloatingFrame = -1;
+            return;
+        }
+        counters.ensureUpdated();
+        long position = mPlayer.getCurrentPosition();
+        if (lastFloatingFrame != counters.renderedOutputBufferCount || position < floatingProgressStart) {
+            lastFloatingFrame = counters.renderedOutputBufferCount;
+            floatingProgressStart = position;
+        } else if (position - floatingProgressStart >= 2000) {
+            retriedFloatingOutput = true;
+            mPlayer.clearVideoSurface();
+            videoOutput.surfaceCreated(holder);
+            if (mPlayer.isCurrentWindowSeekable()) mPlayer.seekTo(position - 1);
         }
     }
 
@@ -158,6 +194,32 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
 
     private PlaybackPresenter mPlaybackPresenter;
+
+    void chooseSpeed() {
+        mPlaybackPresenter.onButtonClicked(R.id.action_video_speed, getButtonState(R.id.action_video_speed));
+    }
+
+    void chooseCaptions() {
+        mPlaybackPresenter.onButtonLongClicked(R.id.lb_control_closed_captioning, getButtonState(R.id.lb_control_closed_captioning));
+    }
+
+    List<Video> chapters() {
+        return panelItems(true);
+    }
+
+    List<Video> panelItems(boolean chaptersOnly) {
+        List<Video> result = new java.util.ArrayList<>();
+        if (mRowsAdapter != null) {
+            for (int i = SUGGESTIONS_START_INDEX; i < mRowsAdapter.size(); i++) {
+                Object item = mRowsAdapter.get(i);
+                if (item instanceof ListRow && ((ListRow) item).getAdapter() instanceof VideoGroupObjectAdapter) {
+                    for (Video video : ((VideoGroupObjectAdapter) ((ListRow) item).getAdapter()).getAll())
+                        if (chaptersOnly == video.isChapter && (chaptersOnly || video.hasVideo())) result.add(video);
+                }
+            }
+        }
+        return result;
+    }
 
     void skipFloating(boolean next) {
         if (mPlaybackPresenter == null || !FloatingVideo.active(this)) return;
@@ -316,7 +378,28 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         // NOP
     }
 
-    private boolean videoGesture;
+    // Leanback keeps the keyboard selection on the controls during touch scrolling.
+    private boolean browsingRows;
+    private final RecyclerView.OnScrollListener rowScroll = new RecyclerView.OnScrollListener() {
+        @Override public void onScrolled(RecyclerView grid, int dx, int dy) {
+            if (dy == 0 || !isOverlayShown() || grid.getScrollState() == RecyclerView.SCROLL_STATE_IDLE) return;
+            RecyclerView.ViewHolder controls = grid.findViewHolderForAdapterPosition(0);
+            int slop = android.view.ViewConfiguration.get(grid.getContext()).getScaledTouchSlop();
+            boolean browsing = controls == null ||
+                    controls.itemView.getBottom() < grid.getHeight() - grid.getPaddingBottom() - slop;
+            if (browsingRows == browsing) return;
+            browsingRows = browsing;
+            updatePlayerBackground();
+            grid.post(() -> {
+                if (isResumed() && isOverlayShown()) {
+                    if (getActivity() instanceof PlaybackActivity) ((PlaybackActivity) getActivity()).refreshTransport();
+                    mPlaybackPresenter.onKeyDown(-1);
+                }
+            });
+        }
+    };
+
+    private boolean videoGesture, tabletGesture;
     private float tapX, tapY;
 
     private TabletGestures tabletGestures;
@@ -333,15 +416,20 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         if (action == MotionEvent.ACTION_DOWN) {
             tapX = event.getX();
             tapY = event.getY();
+            tabletGesture = !isOverlayShown() && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(root.getContext());
             // Leave buttons, seek bar, suggestions and the remote to their own handlers.
             videoGesture = !isOverlayShown() || (!isSuggestionsShown()
                     && !hitsControl(root, (int) tapX, (int) tapY));
+        }
+        if (action == MotionEvent.ACTION_DOWN && isOverlayShown() && videoGesture
+                && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(root.getContext())) {
+            mPlaybackPresenter.onKeyDown(-1);
         }
         if (!videoGesture) {
             mPlaybackPresenter.onKeyDown(-1);
             return;
         }
-        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(root.getContext()) && mExoPlayerController != null) {
+        if (tabletGesture && mExoPlayerController != null) {
             if (tabletGestures == null) tabletGestures = new TabletGestures(this, root);
             if (tabletGestures.handle(event)) {
                 if (mDoubleTapPlayerAdapter != null) {
@@ -459,6 +547,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
 
     private void setPlayerRowIndex(int index) {
+        if (index == 0) browsingRows = false;
         if (mRowsSupportFragment != null && mRowsSupportFragment.getVerticalGridView() != null) {
             mRowsSupportFragment.getVerticalGridView().setSelectedPosition(index);
         }
@@ -518,6 +607,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
 
     private void destroyPlayerObjects() {
+        browsingRows = false;
         setAdapter(null); // PlayerGlue->LeanbackPlayerAdapter->Context memory leak fix
         if (mRowsAdapter != null) {
             mRowsAdapter.clear();
@@ -531,6 +621,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         setPlaybackRowPresenter(null);
         setOnKeyInterceptListener(null);
         if (mRowsSupportFragment != null && mRowsSupportFragment.getVerticalGridView() != null) {
+            mRowsSupportFragment.getVerticalGridView().removeOnScrollListener(rowScroll);
             mRowsSupportFragment.getVerticalGridView().setAdapter(null);
             mRowsSupportFragment.getBridgeAdapter().clear();
             mRowsSupportFragment.getBridgeAdapter().getPresenterMapper().clear();
@@ -824,6 +915,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         mRowsAdapter.add(mPlayerGlue.getControlsRow());
 
         setAdapter(mRowsAdapter);
+        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())
+                && mRowsSupportFragment != null && mRowsSupportFragment.getVerticalGridView() != null) {
+            mRowsSupportFragment.getVerticalGridView().addOnScrollListener(rowScroll);
+        }
     }
 
     private void initPresenters() {
@@ -1336,12 +1431,12 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     @Override
     public boolean isSuggestionsShown() {
-        return isControlsOverlayVisible() && getPlayerRowIndex() != 0;
+        return isControlsOverlayVisible() && (browsingRows || getPlayerRowIndex() != 0);
     }
 
     @Override
     public boolean isControlsShown() {
-        return isControlsOverlayVisible() && getPlayerRowIndex() == 0;
+        return isControlsOverlayVisible() && !browsingRows && getPlayerRowIndex() == 0;
     }
 
     @Override
@@ -1369,6 +1464,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     @Override
     public void hideControlsOverlay(boolean runAnimation) {
+        browsingRows = false;
         super.hideControlsOverlay(mIsUIAnimationsEnabled);
         if (getActivity() != null) getActivity().getWindow().getDecorView().requestLayout();
 

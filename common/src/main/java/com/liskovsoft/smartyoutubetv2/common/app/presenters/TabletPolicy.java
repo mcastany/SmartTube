@@ -19,6 +19,17 @@ final class TabletPolicy {
         return retentionDays > 0 && completedMs > 0 && completedMs <= nowMs - retentionDays * 86400000L;
     }
 
+    // Approximate combined stream bitrates. The transfer enforces the limit using actual lengths.
+    static long estimateBytes(long seconds, int height) {
+        if (seconds <= 0) return 0;
+        int kbps = height <= 360 ? 650 : height <= 480 ? 1100 : height <= 720 ? 2500 : 5000;
+        return seconds * kbps * 125L;
+    }
+
+    static long remainingBytes(long limit, long used, long temporary) {
+        return limit <= 0 ? Long.MAX_VALUE : Math.max(0, limit - Math.max(0, used - temporary));
+    }
+
     static boolean fitsQuality(int height, int maximum) {
         return height > 0 && height <= maximum;
     }

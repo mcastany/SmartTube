@@ -89,12 +89,21 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
                 });
     }
 
+    public boolean checkingNow() { return checking; }
+
+    private void checked(boolean success) {
+        android.content.SharedPreferences.Editor prefs = updatePrefs(getContext()).edit().putBoolean("check_failed", !success);
+        if (success) prefs.putLong("last_check", System.currentTimeMillis());
+        prefs.remove("check_started").apply();
+    }
+
     public boolean autoDownloadEnabled() {
         return mUpdateChecker.isUpdateCheckEnabled();
     }
 
     public void autoDownload(boolean enabled) {
         mUpdateChecker.setUpdateCheckEnabled(enabled);
+        if (touch(getContext())) updatePrefs(getContext()).edit().putBoolean("automatic", enabled).apply();
         if (enabled) start(false);
     }
 
@@ -114,8 +123,10 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
                 return;
             }
             checking = true;
+            updatePrefs(getContext()).edit().putLong("check_started", System.currentTimeMillis()).apply();
             if (forceCheck) MessageHelpers.showMessage(getContext(), R.string.touch_checking);
-            urls = new String[]{"https://github.com/" + repo + "/releases/latest/download/smarttube-touch.json"};
+            String manifest = "https://github.com/" + repo + "/releases/latest/download/smarttube-touch.json";
+            urls = new String[]{forceCheck ? manifest + "?check=" + System.currentTimeMillis() : manifest};
         }
         mIsForceCheck = forceCheck;
 
@@ -135,6 +146,7 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
             return;
         }
         if (touch(getContext())) {
+            checked(true);
             android.content.pm.PackageInfo archive = getContext().getPackageManager().getPackageArchiveInfo(apkPath, 0);
             if (archive != null && changelog != null && !changelog.isEmpty()) {
                 updatePrefs(getContext()).edit().putInt("notes_build", archive.versionCode)
@@ -158,6 +170,13 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
     @Override
     public void onUpdateError(Exception error) {
         checking = false;
+        if (touch(getContext())) {
+            if (AppUpdateCheckerListener.UPDATE_CHECK_DISABLED.equals(error.getMessage())) {
+                updatePrefs(getContext()).edit().remove("check_started").apply();
+            } else {
+                checked(AppUpdateCheckerListener.LATEST_VERSION.equals(error.getMessage()));
+            }
+        }
         if (touch(getContext()) && AppUpdateCheckerListener.LATEST_VERSION.equals(error.getMessage())) {
             updatePrefs(getContext()).edit().remove(UPDATE_READY).apply();
         }

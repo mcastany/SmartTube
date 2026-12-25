@@ -6,6 +6,7 @@ import java.net.HttpURLConnection;
 final class MediaTransfer {
     interface Progress {
         void report(long bytes, long total) throws IOException;
+        default void restarting() {}
     }
 
     private MediaTransfer() {}
@@ -30,6 +31,7 @@ final class MediaTransfer {
             int code = conn.getResponseCode();
             String etag = conn.getHeaderField("ETag");
             if (code == 200) {
+                if (file.length() > 0) progress.restarting();
                 offset = 0;
                 if (expected <= 0) expected = conn.getContentLength();
                 if (validator.exists() && !validator.delete()) throw new IOException("Stale download validator");

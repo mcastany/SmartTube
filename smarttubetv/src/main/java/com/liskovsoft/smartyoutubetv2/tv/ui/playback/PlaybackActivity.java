@@ -115,7 +115,6 @@ public class PlaybackActivity extends LeanbackActivity {
     }
 
     private boolean expanded;
-    private android.widget.Button related;
 
     private void updateTabletLayout() {
         android.view.View surface = findViewById(R.id.surface_root);
@@ -126,7 +125,6 @@ public class PlaybackActivity extends LeanbackActivity {
         android.view.View root = surface.getRootView();
         boolean portrait = root.getHeight() > root.getWidth() && !isInPipMode();
         transport.setTranslationY(portrait ? 0 : -root.getHeight() * .16f);
-        related.setVisibility(portrait ? android.view.View.VISIBLE : android.view.View.GONE);
         boolean split = portrait && mPlaybackFragment.isSuggestionsShown();
         int height = split ? Math.min(root.getWidth() * 9 / 16, root.getHeight() / 2) : -1;
         android.widget.FrameLayout.LayoutParams frame = (android.widget.FrameLayout.LayoutParams) surface.getLayoutParams();
@@ -146,7 +144,7 @@ public class PlaybackActivity extends LeanbackActivity {
         }
     }
 
-    private void refreshTransport() {
+    void refreshTransport() {
         if (mPlaybackFragment != null) updateTabletLayout();
         boolean visible = showPageBack() && !isInPipMode() && !mPlaybackFragment.isSuggestionsShown()
                 && mPlaybackFragment.getVideo() != null;
@@ -457,7 +455,7 @@ public class PlaybackActivity extends LeanbackActivity {
             startX = event.getX();
             startY = event.getY();
             int width = getWindow().getDecorView().getWidth();
-            minimizeGesture = canFloat() && !mPlaybackFragment.isSuggestionsShown()
+            minimizeGesture = canFloat() && !mPlaybackFragment.isOverlayShown()
                     && startX > width * .32f && startX < width * .68f
                     && startY < getWindow().getDecorView().getHeight() * .68f;
         }
@@ -501,54 +499,61 @@ public class PlaybackActivity extends LeanbackActivity {
         mini.setTextSize(22);
         mini.setContentDescription(getString(R.string.tablet_minimize));
         mini.setOnClickListener(v -> minimize());
-        related = textAction(bar, "↓", 48);
-        related.setTextSize(22);
-        related.setContentDescription(getString(R.string.tablet_related));
-        related.setOnClickListener(v -> {
-            mPlaybackFragment.showSuggestions(!mPlaybackFragment.isSuggestionsShown());
-            refreshTransport();
-        });
+        android.widget.Button panel = textAction(bar, getString(R.string.pad_up_next), 100);
+        panel.setOnClickListener(v -> PlayerPanel.open(this, mPlaybackFragment));
+        android.widget.Button captions = textAction(bar, "CC", 48);
+        captions.setContentDescription(getString(R.string.subtitle_category_title));
+        captions.setOnClickListener(v -> mPlaybackFragment.chooseCaptions());
+        android.widget.Button speed = textAction(bar, "1×", 62);
+        speed.setContentDescription(getString(R.string.video_speed));
+        speed.setOnClickListener(v -> mPlaybackFragment.chooseSpeed());
         android.widget.Button more = textAction(bar, "⋮", 48);
         more.setTextSize(24);
         more.setContentDescription(getString(R.string.context_menu));
-        more.setOnClickListener(v -> {
-            expanded = !expanded;
-            more.setText(expanded ? "×" : "⋮");
-            refreshTransport();
+        more.setOnClickListener(v -> showPlayerMenu());
+        bar.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            if (mPlaybackFragment == null || !mPlaybackFragment.isEngineInitialized()) return;
+            String value = new java.text.DecimalFormat("0.##").format(mPlaybackFragment.getSpeed()) + "×";
+            if (!value.contentEquals(speed.getText())) speed.setText(value);
+            if (mini.getVisibility() == android.view.View.VISIBLE) {
+                int width = bar.getRootView().getWidth();
+                speed.setVisibility(width >= dp(520) ? android.view.View.VISIBLE : android.view.View.GONE);
+                captions.setVisibility(width >= dp(450) ? android.view.View.VISIBLE : android.view.View.GONE);
+                panel.getLayoutParams().width = width < dp(400) ? dp(48) : dp(106);
+                String title = width < dp(400) ? "☷" : getString(R.string.pad_up_next);
+                if (!title.contentEquals(panel.getText())) panel.setText(title);
+                panel.setContentDescription(getString(R.string.pad_up_next));
+            }
         });
-        android.widget.Button rotation = textAction(bar, "↻", 48);
-        rotation.setContentDescription(getString(R.string.tablet_lock));
-        rotation.setTextSize(22);
-        rotation.setOnClickListener(v -> {
-            boolean lock = getRequestedOrientation() != android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED;
-            setRequestedOrientation(lock ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
-                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-            rotation.setText(lock ? "⊗" : "↻");
-            rotation.setContentDescription(getString(lock ? R.string.tablet_unlock : R.string.tablet_lock));
-        });
-        android.widget.Button timer = textAction(bar, "◷", 48);
-        timer.setTextSize(24);
-        timer.setContentDescription(getString(R.string.player_sleep_timer));
-        timer.setOnClickListener(v -> {
-            com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter dialog =
-                    com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter.instance(this);
-            dialog.appendCategory(com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil.createSleepTimerCategory(this));
-            dialog.showDialog(getString(R.string.player_sleep_timer));
-        });
-        android.widget.Button save = textAction(bar, getString(R.string.tablet_save), 140);
-        icon(save, com.liskovsoft.smartyoutubetv2.tv.R.drawable.tablet_download);
-        save.getLayoutParams().width = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
-        getWindow().getDecorView().addOnLayoutChangeListener((v, l, t, right, bottom, ol, ot, or, ob) -> {
-            boolean compact = right - l < dp(600);
-            save.setText(compact ? "" : getString(R.string.tablet_save));
-            save.setCompoundDrawablePadding(compact ? 0 : dp(8));
-            rotation.setVisibility(right - l < dp(468) ? android.view.View.GONE : android.view.View.VISIBLE);
-        });
-        save.setOnClickListener(v -> {
-            if (mPlaybackFragment != null)
-                com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.save(this, mPlaybackFragment.getVideo());
-        });
+    }
 
+    private void showPlayerMenu() {
+        boolean locked = getRequestedOrientation() == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED;
+        String[] actions = {getString(R.string.tablet_save), getString(R.string.video_speed),
+                getString(R.string.subtitle_category_title), getString(R.string.player_sleep_timer),
+                getString(locked ? R.string.tablet_unlock : R.string.tablet_lock),
+                getString(expanded ? R.string.pad_hide_extra : R.string.pad_show_extra)};
+        new android.app.AlertDialog.Builder(this).setItems(actions,(dialog,index) -> {
+            if (mPlaybackFragment == null || !mPlaybackFragment.isEngineInitialized()) return;
+            switch (index) {
+                case 0:
+                    com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.save(this, mPlaybackFragment.getVideo());
+                    break;
+                case 1: mPlaybackFragment.chooseSpeed(); break;
+                case 2: mPlaybackFragment.chooseCaptions(); break;
+                case 3:
+                    com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter timer =
+                            com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter.instance(this);
+                    timer.appendCategory(com.liskovsoft.smartyoutubetv2.common.utils.AppDialogUtil.createSleepTimerCategory(this));
+                    timer.showDialog(getString(R.string.player_sleep_timer));
+                    break;
+                case 4:
+                    setRequestedOrientation(locked ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED);
+                    break;
+                case 5: expanded = !expanded; refreshTransport(); break;
+            }
+        }).show();
     }
 
     @Override

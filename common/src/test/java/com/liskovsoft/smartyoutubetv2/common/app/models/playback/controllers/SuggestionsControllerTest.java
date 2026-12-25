@@ -46,6 +46,26 @@ public class SuggestionsControllerTest {
         assertEquals("mixNext", controller.getNext().videoId);
     }
 
+    @Test
+    public void restoringPlaylistWithEarlierVideoKeepsCurrentPosition() {
+        Playlist queue = Playlist.instance();
+        Video prior = video("prior", null);
+        Video current = video("playing", null);
+        Video next = video("next", null);
+        queue.setCurrent(prior);
+        queue.setCurrent(current);
+        queue.add(video("discarded", null));
+
+        queue.replaceUpcoming(java.util.Arrays.asList(Video.fromString(prior.toString()), current, next));
+        assertEquals(current, queue.getCurrent());
+        assertEquals("prior", queue.getNext().videoId);
+        assertEquals(2, queue.getAllAfterCurrent().size());
+        assertEquals(next, queue.getAllAfterCurrent().get(1));
+        queue.replaceUpcoming(java.util.Collections.emptyList());
+        assertEquals(current, queue.getCurrent());
+        assertEquals(null, queue.getNext());
+    }
+
     private static Video video(String videoId, String playlistId) {
         Video video = new Video();
         video.videoId = videoId;

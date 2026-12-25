@@ -39,14 +39,14 @@ public class CategoryEmptyError implements ErrorFragmentData {
     @Override
     public String getMessage() {
         if (retryHome) return mContext.getString(R.string.tablet_offline);
-        return OfflineVideos.disconnected(mContext) ? "You’re offline" :
+        return OfflineVideos.disconnected(mContext) ? mContext.getString(R.string.tablet_offline) :
                 mContext.getString(R.string.msg_cant_load_content);
     }
 
     @Override
     public String getActionText() {
         if (retryHome) return mContext.getString(R.string.tablet_retry);
-        if (OfflineVideos.disconnected(mContext)) return "Open Downloads";
+        if (OfflineVideos.disconnected(mContext)) return mContext.getString(R.string.pad_open_downloads);
         return mError != null && Helpers.startsWith(mError.getMessage(), "AuthError") ? mContext.getString(R.string.action_signin) : null;
     }
 }

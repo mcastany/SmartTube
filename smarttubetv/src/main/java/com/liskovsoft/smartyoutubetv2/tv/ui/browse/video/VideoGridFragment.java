@@ -53,6 +53,19 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
     private static final String TAG = VideoGridFragment.class.getSimpleName();
     private static final int RESTORE_MAX_SIZE = 10_000;
     private VideoGroupObjectAdapter mGridAdapter;
+    private SectionFilter filter;
+
+    public void filterVideos() {
+        if (mGridAdapter == null || !isAdded()) return;
+        if (filter == null) filter = new SectionFilter(mGridAdapter, this::setAdapter);
+        filter.show(requireActivity());
+    }
+
+    public boolean noMatches() { return filter != null && filter.emptyResults(); }
+
+    public boolean filtered() {
+        return filter != null && filter.active();
+    }
     private final List<VideoGroup> mPendingUpdates = new ArrayList<>();
     private UriBackgroundManager mBackgroundManager;
     private VideoGroupPresenter mMainPresenter;
@@ -165,6 +178,11 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
 
     @Override
     public void update(VideoGroup group) {
+        updateSource(group);
+        if (filter != null) filter.refresh();
+    }
+
+    private void updateSource(VideoGroup group) {
         int action = group.getAction();
 
         // Attempt to fix: IllegalStateException: Cannot call this method while RecyclerView is computing a layout or scrolling
@@ -252,6 +270,7 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
             freeze(true);
 
             mGridAdapter.clear();
+            if (filter != null) filter.refresh();
         }
     }
 

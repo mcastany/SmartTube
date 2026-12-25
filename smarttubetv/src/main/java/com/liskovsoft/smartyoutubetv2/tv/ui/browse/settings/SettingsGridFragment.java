@@ -55,8 +55,11 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
             android.view.ViewGroup root = (android.view.ViewGroup) getView();
             emptyLibrary = getLayoutInflater().inflate(R.layout.tablet_empty_downloads, root, false);
             root.addView(emptyLibrary);
-            emptyLibrary.findViewById(R.id.find_videos).setOnClickListener(v ->
-                    com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter.instance(requireContext()).startSearch(null));
+            emptyLibrary.findViewById(R.id.find_videos).setOnClickListener(v -> {
+                if (getActivity() instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity)
+                    ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity) getActivity()).findVideos();
+                else com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter.instance(requireContext()).startSearch(null);
+            });
         }
         getBrowseGrid().setVisibility(android.view.View.GONE);
         emptyLibrary.setVisibility(android.view.View.VISIBLE);
@@ -94,6 +97,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
                         if (old instanceof OfflineVideos.Card && item instanceof OfflineVideos.Card
                                 && ((OfflineVideos.Card) old).sameVideo((OfflineVideos.Card) item)
                                 && ((OfflineVideos.Card) old).watched == ((OfflineVideos.Card) item).watched
+                                && ((OfflineVideos.Card) old).kept == ((OfflineVideos.Card) item).kept
                                 && ((OfflineVideos.Card) old).active == ((OfflineVideos.Card) item).active
                                 && ((OfflineVideos.Card) old).status.equals(((OfflineVideos.Card) item).status)) continue;
                         mSettingsAdapter.replace(i, item);
@@ -250,6 +254,11 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
         clear();
 
         if (group != null) {
+            if (!downloads && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) {
+                mSettingsAdapter.add(new SettingsItem(getString(R.string.pad_settings),
+                        () -> com.liskovsoft.smartyoutubetv2.tv.ui.browse.TabletOptions.openUnlocked(requireActivity()),
+                        R.drawable.settings_main_ui));
+            }
             for (SettingsItem item : group.getItems()) {
                 mSettingsAdapter.add(item);
             }

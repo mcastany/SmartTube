@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.common.app.presenters;
 
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.R;
 import android.media.MediaMetadataRetriever;
 import android.text.format.DateUtils;
 import com.liskovsoft.mediaserviceinterfaces.data.*;
@@ -110,12 +111,35 @@ final class OfflineMetadata {
         finally { try { reader.release(); } catch (Exception ignored) {} }
     }
 
-    String details() {
+    private String label(Context context, String key) {
+        switch (key) {
+            case "Duration": return context.getString(R.string.pad_info_duration);
+            case "Channel": return context.getString(R.string.pad_info_channel);
+            case "Category": return context.getString(R.string.pad_info_category);
+            case "Description": return context.getString(R.string.pad_info_description);
+            case "Video ID": return context.getString(R.string.pad_info_video_id);
+            case "Channel ID": return context.getString(R.string.pad_info_channel_id);
+            case "Source": return context.getString(R.string.pad_info_source);
+            case "Badge": return context.getString(R.string.pad_info_badge);
+            case "Uploaded": return context.getString(R.string.pad_info_uploaded);
+            case "Views": return context.getString(R.string.pad_info_views);
+            case "Paid content": return context.getString(R.string.pad_info_paid_content);
+            case "Published": return context.getString(R.string.pad_info_published);
+            case "Likes": return context.getString(R.string.pad_info_likes);
+            case "Dislikes": return context.getString(R.string.pad_info_dislikes);
+            case "Subscribers": return context.getString(R.string.pad_info_subscribers);
+            case "Subtitle": return context.getString(R.string.pad_info_subtitle);
+            case "Chapters": return context.getString(R.string.pad_info_chapters);
+            default: return key;
+        }
+    }
+
+    String details(Context context) {
         StringBuilder text = new StringBuilder();
         Iterator<String> keys = data.keys();
         while (keys.hasNext()) {
             String key = keys.next();
-            if (!key.equals("Title")) text.append(key).append("\n").append(data.optString(key)).append("\n\n");
+            if (!key.equals("Title")) text.append(label(context,key)).append("\n").append(data.optString(key)).append("\n\n");
         }
         return text.toString().trim();
     }
