@@ -259,37 +259,9 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
         clear();
 
         if (group != null) {
-            if (!downloads && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) {
-                mSettingsAdapter.add(new SettingsItem(getString(R.string.pad_settings),
-                        () -> com.liskovsoft.smartyoutubetv2.tv.ui.browse.TabletOptions.openUnlocked(requireActivity()),
-                        R.drawable.settings_main_ui));
-            }
-            if (downloads || !com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) {
-                for (SettingsItem item : group.getItems()) mSettingsAdapter.add(item);
-            } else {
-                java.util.List<SettingsItem> advanced = new java.util.ArrayList<>();
-                java.util.List<SettingsItem> regular = new java.util.ArrayList<>();
-                for (SettingsItem item : group.getItems()) {
-                    if (item.imageResId == R.drawable.settings_cast || item.imageResId == R.drawable.settings_afr)
-                        advanced.add(item);
-                    else regular.add(item);
-                }
-                java.util.Collections.sort(regular, (a,b) -> Integer.compare(priority(a),priority(b)));
-                mSettingsAdapter.addAll(1,regular);
-                if (!advanced.isEmpty()) mSettingsAdapter.add(new SettingsItem(getString(R.string.pad_advanced), () -> {
-                    String[] names = new String[advanced.size()];
-                    for (int n=0;n<names.length;n++) names[n] = advanced.get(n).title;
-                    new android.app.AlertDialog.Builder(requireActivity()).setTitle(R.string.pad_advanced)
-                            .setItems(names,(dialog,n) -> advanced.get(n).onClick.run()).show();
-                }, R.drawable.settings_app));
-            }
+            for (SettingsItem item : group.getItems()) mSettingsAdapter.add(item);
         }
         updateEmptyLibrary();
-    }
-
-    private int priority(SettingsItem item) {
-        return item.imageResId == R.drawable.settings_player ? 0 : item.imageResId == R.drawable.settings_main_ui ? 1 :
-                item.imageResId == R.drawable.settings_account ? 2 : 3;
     }
 
     private MainUIData getMainUIData() {

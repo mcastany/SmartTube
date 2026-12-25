@@ -181,6 +181,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
                 }
         );
 
+        mSectionFragmentFactory.tablet = com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext());
         getMainFragmentRegistry().registerFragment(PageRow.class, mSectionFragmentFactory);
     }
 

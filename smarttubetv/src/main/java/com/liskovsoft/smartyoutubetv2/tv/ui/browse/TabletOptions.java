@@ -27,29 +27,7 @@ import java.util.List;
 public final class TabletOptions {
     private static final int EXPORT = 5310, IMPORT = 5311;
     private static final int[] DAYS = {0, 1, 7, 30};
-    static void show(Activity host) {
-        String password = com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(host).getSettingsPassword();
-        if (password == null) {
-            open(host);
-            return;
-        }
-        com.liskovsoft.smartyoutubetv2.common.utils.SimpleEditDialog.showPassword(
-                host, host.getString(R.string.enter_settings_password), null, value -> {
-                    if (!com.liskovsoft.smartyoutubetv2.common.utils.Utils.passwordMatch(password, value)) return false;
-                    open(host);
-                    return true;
-                });
-    }
-
-    public static void openUnlocked(Activity host) {
-        TabletSettings.show(host, false, index -> select(host,index));
-    }
-
-    private static void open(Activity host) {
-        TabletSettings.show(host, true, index -> select(host, index));
-    }
-
-    private static void select(Activity host, int index) {
+    static void select(Activity host, int index) {
         MainUIData ui = MainUIData.instance(host);
         AppUpdatePresenter updater = AppUpdatePresenter.instance(host);
             switch (index) {
@@ -57,7 +35,6 @@ public final class TabletOptions {
                 case 1:
                     TabletSettings.preview(host, ui);
                     break;
-                case 2: downloads(host); break;
                 case 3: case 4:
                     boolean save = index == 3;
                     Intent intent = new Intent(save ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
@@ -107,34 +84,7 @@ public final class TabletOptions {
                 .show(host, R.string.tablet_order, presenter::orderHome, () -> presenter.orderHome(Collections.emptyList()));
     }
 
-    static void downloads(Activity host) {
-        android.widget.ListView list = new android.widget.ListView(host);
-        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(host, android.R.layout.simple_list_item_1);
-        list.setAdapter(adapter);
-        Runnable refresh = () -> {
-            adapter.clear();
-            adapter.addAll(downloadLabels(host));
-        };
-        refresh.run();
-        list.setOnItemClickListener((parent, view, index, id) -> downloadControl(host,index,refresh));
-        new AlertDialog.Builder(host).setTitle(R.string.tablet_downloads).setView(list)
-                .setNegativeButton(R.string.tablet_close,null).show();
-    }
-
-    private static String[] downloadLabels(Activity host) {
-        boolean wifi = OfflineVideos.wifiOnly(host);
-        int days = OfflineVideos.retention(host);
-        return new String[]{host.getString(R.string.tablet_wifi) + " · " + (wifi ? host.getString(R.string.tablet_on) : host.getString(R.string.tablet_off)),
-                host.getString(R.string.tablet_cleanup) + " · " + (days == 0 ? host.getString(R.string.tablet_never) : days + "d"), host.getString(R.string.tablet_storage),
-                host.getString(R.string.pad_limit) + " · " + (OfflineVideos.storageLimit(host) == 0 ? host.getString(R.string.pad_unlimited)
-                        : android.text.format.Formatter.formatFileSize(host, OfflineVideos.storageLimit(host)))};
-    }
-
-    static void downloadControl(Activity host, int index) {
-        downloadControl(host,index,() -> {});
-    }
-
-    private static void downloadControl(Activity host, int index, Runnable refresh) {
+    static void downloadControl(Activity host, int index, Runnable refresh) {
             if (index == 0) {
                 new AlertDialog.Builder(host).setTitle(R.string.tablet_wifi)
                         .setSingleChoiceItems(new String[]{host.getString(R.string.tablet_off),host.getString(R.string.tablet_on)},

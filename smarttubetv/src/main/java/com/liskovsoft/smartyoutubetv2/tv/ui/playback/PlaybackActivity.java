@@ -84,6 +84,41 @@ public class PlaybackActivity extends LeanbackActivity {
 
     private String queueOwner;
     private boolean toolbarGesture;
+    private com.liskovsoft.smartyoutubetv2.common.app.models.data.Video swipeShort;
+    private boolean verticalShort;
+
+    private boolean handleShort(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            verticalShort = false;
+            swipeShort = mPlaybackFragment != null && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this)
+                    && mPlaybackFragment.canSwipeShort((int)startX,(int)startY) ? mPlaybackFragment.getVideo() : null;
+            if (swipeShort != null) minimizeGesture = false;
+            return false;
+        }
+        if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() > 1) swipeShort = null;
+        if (swipeShort == null) return verticalShort;
+        float dx = Math.abs(event.getX()-startX);
+        float dy = event.getY()-startY;
+        if (!verticalShort) {
+            int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+            if (Math.max(dx, Math.abs(dy)) <= slop) return false;
+            if (Math.abs(dy) < dx * 1.25f) { swipeShort = null; return false; }
+            verticalShort = true;
+            MotionEvent cancel = MotionEvent.obtain(event);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            sendPlayerTouch(cancel);
+            cancel.recycle();
+        }
+        if (action == MotionEvent.ACTION_UP) {
+            if (Math.abs(dy) >= dp(48) && Math.abs(dy) > dx && mPlaybackFragment.getVideo() == swipeShort) {
+                VideoLoaderController loader = PlaybackPresenter.instance(this).getController(VideoLoaderController.class);
+                if (loader != null) loader.stepShort(dy < 0);
+            }
+            swipeShort = null;
+        }
+        return true;
+    }
     private android.widget.FrameLayout shield;
 
     private void lockTouch() {
@@ -501,6 +536,7 @@ public class PlaybackActivity extends LeanbackActivity {
                     && startX > width * .32f && startX < width * .68f
                     && startY < getWindow().getDecorView().getHeight() * .68f;
         }
+        if (handleShort(event)) return true;
         if (event.getPointerCount() > 1 || Math.abs(event.getX() - startX) > dp(60)) minimizeGesture = false;
         if (minimizeGesture && event.getActionMasked() == MotionEvent.ACTION_MOVE && event.getY() - startY > dp(90)) {
             minimizeGesture = false;

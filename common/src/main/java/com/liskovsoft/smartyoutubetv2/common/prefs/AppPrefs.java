@@ -57,6 +57,14 @@ public class AppPrefs extends SharedPreferencesBase implements AccountChangeList
         return sInstance;
     }
 
+    public boolean autoAdvanceShorts() {
+        return !"false".equals(getProfileData("touch_auto_shorts"));
+    }
+
+    public void autoAdvanceShorts(boolean enabled) {
+        setProfileData("touch_auto_shorts",String.valueOf(enabled));
+    }
+
     public boolean isMultiProfilesEnabled() {
         return getBoolean(MULTI_PROFILES, false);
     }

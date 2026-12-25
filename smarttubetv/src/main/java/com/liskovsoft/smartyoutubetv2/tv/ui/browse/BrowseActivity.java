@@ -57,6 +57,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     }
 
     @Override public void showSearch() {
+        closeShelf();
         FragmentManager manager = getSupportFragmentManager();
         if (manager.isStateSaved() || isFinishing() || isDestroyed() || browse() == null) return;
         SearchTagsFragment fragment = search();
@@ -103,18 +104,68 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
 
     private void discardSearch() {
         if (isDestroyed() || isFinishing()) return;
+        closeShelf();
         leaveSearch(true);
         searchPresenter = null;
     }
 
+    private ShelfGrid shelf;
+    private View shelfSource;
+    private boolean shelfBack;
+
+    public void showShelf(String title,com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter items) {
+        if (items.size() == 0 || shelf != null) return;
+        FrameLayout pages = findViewById(R.id.tablet_pages);
+        if (pages == null) return;
+        shelfSource = searching() ? search().getView() : browse().getView();
+        if (shelfSource != null) shelfSource.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        shelf = new ShelfGrid(this,title,items,searching() ? embeddedSearch() : BrowsePresenter.instance(this),this::closeShelf);
+        pages.addView(shelf,-1,-1);
+        shelf.requestFocus();
+    }
+
+    private boolean closeShelf() {
+        if (shelf == null) return false;
+        ((FrameLayout)shelf.getParent()).removeView(shelf);
+        if (shelfSource != null) shelfSource.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        shelfSource = null;
+        shelf = null;
+        return true;
+    }
+
     private boolean closingDrawer;
+    private boolean settingsBack;
+
+    private TabletSettingsFragment settingsPane() {
+        if (searching() || browse() == null || browse().isShowingHeaders()) return null;
+        androidx.fragment.app.Fragment page = browse().getMainFragment();
+        return page instanceof TabletSettingsFragment ? (TabletSettingsFragment)page : null;
+    }
 
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
         if (TabletUi.enabled(this)) {
             int key = event.getKeyCode();
             if (key == android.view.KeyEvent.KEYCODE_BACK || key == android.view.KeyEvent.KEYCODE_ESCAPE) {
                 if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)
+                    shelfBack = shelf != null;
+                if (shelfBack) {
+                    if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                        shelfBack = false;
+                        if (!event.isCanceled()) closeShelf();
+                    }
+                    return true;
+                }
+                if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)
                     closingDrawer = !searching() && browse() != null && browse().isShowingHeaders();
+                if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)
+                    settingsBack = settingsPane() != null && settingsPane().canBack();
+                if (settingsBack) {
+                    if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                        settingsBack = false;
+                        if (!event.isCanceled() && settingsPane() != null) settingsPane().back();
+                    }
+                    return true;
+                }
                 if (closingDrawer) {
                     if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
                         closingDrawer = false;
@@ -128,7 +179,10 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
                     case android.view.KeyEvent.KEYCODE_F: findVideos(); return true;
                     case android.view.KeyEvent.KEYCODE_H: navigate(MediaGroup.TYPE_HOME); return true;
                     case android.view.KeyEvent.KEYCODE_D: navigate(OfflineVideos.SECTION); return true;
-                    case android.view.KeyEvent.KEYCODE_COMMA: TabletOptions.show(this); return true;
+                    case android.view.KeyEvent.KEYCODE_COMMA:
+                        if (settingsPane() != null) settingsPane().focusSearch();
+                        else navigate(MediaGroup.TYPE_SETTINGS);
+                        return true;
                     case android.view.KeyEvent.KEYCODE_R:
                         if (!searching() && browse() != null && browse().isSection(MediaGroup.TYPE_HOME)) {
                             BrowsePresenter.instance(this).refresh(false);
@@ -148,7 +202,9 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     }
 
     @Override public void onBackPressed() {
+        if (closeShelf()) return;
         if (TabletUi.enabled(this) && !searching() && closeDrawer()) return;
+        if (settingsPane() != null && settingsPane().canBack()) { settingsPane().back(); return; }
         if (searching()) leaveSearch(false);
         else super.onBackPressed();
     }
@@ -335,16 +391,15 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         android.widget.TextView action = title.findViewById(R.id.tablet_section_action);
         boolean downloads = f.isSection(OfflineVideos.SECTION);
         boolean home = f.isSection(MediaGroup.TYPE_HOME);
-        boolean settings = f.isSection(MediaGroup.TYPE_SETTINGS);
         boolean local = f.isSection(MediaGroup.TYPE_USER_PLAYLISTS);
         boolean filter = (f.isSection(MediaGroup.TYPE_SUBSCRIPTIONS) || f.isSection(MediaGroup.TYPE_HISTORY))
                 && f.getMainFragment() instanceof VideoGridFragment;
-        int actionId = local ? MediaGroup.TYPE_USER_PLAYLISTS : filter ? MediaGroup.TYPE_SUBSCRIPTIONS : settings ? MediaGroup.TYPE_SETTINGS : downloads ? OfflineVideos.SECTION : MediaGroup.TYPE_HOME;
+        int actionId = local ? MediaGroup.TYPE_USER_PLAYLISTS : filter ? MediaGroup.TYPE_SUBSCRIPTIONS : downloads ? OfflineVideos.SECTION : MediaGroup.TYPE_HOME;
         if (action != null) {
             boolean hasDownloads = downloads && f.getMainFragment() instanceof
                     com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment &&
                     ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment) f.getMainFragment()).hasDownloads();
-            boolean visible = (home || local || hasDownloads || settings || filter) && !f.isShowingHeaders() && !title.findViewById(R.id.pip_title).isShown();
+            boolean visible = (home || local || hasDownloads || filter) && !f.isShowingHeaders() && !title.findViewById(R.id.pip_title).isShown();
             action.setVisibility(visible ? View.VISIBLE : View.GONE);
             if (visible && filter) {
                 VideoGridFragment grid = (VideoGridFragment) f.getMainFragment();
@@ -354,13 +409,11 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
             }
             if (visible && !Integer.valueOf(actionId).equals(action.getTag())) {
                 action.setTag(actionId);
-                if (!filter) action.setText(local ? getString(R.string.pad_local) : settings ? getString(R.string.pad_search_settings) : downloads ? getString(R.string.tablet_manage_short) : "");
+                if (!filter) action.setText(local ? getString(R.string.pad_local) : downloads ? getString(R.string.tablet_manage_short) : "");
                 action.setSingleLine(true);
                 action.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 action.setTextSize(17);
-                boolean iconSearch = settings && getResources().getConfiguration().fontScale > 1.5f;
-                if (iconSearch) action.setText("");
-                action.setCompoundDrawablesRelativeWithIntrinsicBounds(iconSearch ? android.R.drawable.ic_menu_search : !home ? 0 : R.drawable.tablet_refresh, 0, 0, 0);
+                action.setCompoundDrawablesRelativeWithIntrinsicBounds(!home ? 0 : R.drawable.tablet_refresh, 0, 0, 0);
                 int padding = dp(!home ? 14 : 12);
                 action.setPaddingRelative(padding, 0, padding, 0);
                 android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
@@ -368,11 +421,11 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
                 surface.setColor(!home ? 0xff28282c : 0x00000000);
                 action.setBackground(new android.graphics.drawable.RippleDrawable(
                         android.content.res.ColorStateList.valueOf(0x33ffffff), surface, null));
-                if (!filter) action.setContentDescription(local ? getString(R.string.pad_lists) : settings ? getString(R.string.pad_search_settings) : getString(downloads ? R.string.tablet_manage : R.string.refresh_section));
+                if (!filter) action.setContentDescription(local ? getString(R.string.pad_lists) : getString(downloads ? R.string.tablet_manage : R.string.refresh_section));
                 action.setOnClickListener(v -> {
                     if (filter && f.getMainFragment() instanceof VideoGridFragment) ((VideoGridFragment) f.getMainFragment()).filterVideos();
                     else if (local) com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlayerPanel.library(this);
-                    else if (settings) TabletOptions.show(this);
+
                     else if (downloads) DownloadLibrary.show(this, false);
                     else {
                         v.animate().rotationBy(360).setDuration(450).start();
@@ -409,6 +462,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     }
 
     @Override protected void navigate(int section) {
+        closeShelf();
         BrowseFragment f = browse();
         if (section == SEARCH) {
             SearchPresenter.instance(this).startSearch(null);
@@ -438,7 +492,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
                     || com.liskovsoft.smartyoutubetv2.tv.ui.playback.FloatingVideo.contains(this, event);
         }
         if (!com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this)) return super.dispatchTouchEvent(event);
-        if (searching()) {
+        if (searching() || shelf != null) {
             if (navigationGesture) return super.dispatchTouchEvent(event);
             View root = getWindow().getDecorView();
             return sidebar.handle(event, root, null, false, root.getLayoutDirection() != View.LAYOUT_DIRECTION_RTL,

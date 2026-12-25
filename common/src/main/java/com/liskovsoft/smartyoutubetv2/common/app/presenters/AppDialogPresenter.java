@@ -19,6 +19,37 @@ import java.util.Set;
 public class AppDialogPresenter extends BasePresenter<AppDialogView> {
     @SuppressLint("StaticFieldLeak")
     private static AppDialogPresenter sInstance;
+
+    /** A settings page owns its own presenter. Only synchronous option construction
+     * and selection use it, so unrelated dialogs keep their normal lifecycle. */
+    public interface PageHost {
+        void show(CharSequence title, List<OptionCategory> options, Runnable finish);
+        void back();
+    }
+
+    private static final ThreadLocal<AppDialogPresenter> pageScope = new ThreadLocal<>();
+    private PageHost pageHost;
+
+    public AppDialogPresenter(Context context, PageHost host) {
+        this(context);
+        pageHost = host;
+    }
+
+    public void inPage(Runnable action) {
+        AppDialogPresenter previous = pageScope.get();
+        pageScope.set(this);
+        try {
+            action.run();
+        } finally {
+            if (previous == null) pageScope.remove();
+            else pageScope.set(previous);
+        }
+    }
+
+    public void releasePage() {
+        pageHost = null;
+        clear();
+    }
     private final Handler mHandler;
     private final Runnable mCloseDialog = this::closeDialog;
     private final Set<Runnable> mOnStart = new HashSet<>();
@@ -45,6 +76,8 @@ public class AppDialogPresenter extends BasePresenter<AppDialogView> {
     }
 
     public static AppDialogPresenter instance(Context context) {
+        AppDialogPresenter page = pageScope.get();
+        if (page != null) return page;
         if (sInstance == null) {
             sInstance = new AppDialogPresenter(context);
         }
@@ -124,6 +157,15 @@ public class AppDialogPresenter extends BasePresenter<AppDialogView> {
     public void showDialog(CharSequence dialogTitle, Runnable onFinish) {
         mTitle = dialogTitle;
         mOnFinish.add(onFinish);
+        if (pageHost != null) {
+            List<OptionCategory> options = mCategories;
+            Set<Runnable> finish = new HashSet<>(mOnFinish);
+            mOnFinish.clear();
+            resetData();
+            pageHost.show(dialogTitle, options, () -> Utils.runMyCallbacks(finish));
+            Utils.runMyCallbacks(mOnStart);
+            return;
+        }
         
         backupData(); // overlapped dialog fix
         resetData(); // prepare to new call
@@ -138,12 +180,14 @@ public class AppDialogPresenter extends BasePresenter<AppDialogView> {
     }
 
     public void closeDialog() {
+        if (pageHost != null) { pageHost.back(); return; }
         if (getView() != null) {
             getView().finish();
         }
     }
 
     public void goBack() {
+        if (pageHost != null) { pageHost.back(); return; }
         if (getView() != null) {
             getView().goBack();
         }

@@ -406,6 +406,12 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     private TabletGestures tabletGestures;
 
+    boolean canSwipeShort(int x, int y) {
+        Video video = getVideo();
+        return video != null && (video.isShorts || video.belongsToShorts()) && getView() != null
+                && (!isOverlayShown() || (!isSuggestionsShown() && !hitsControl(getView(),x,y)));
+    }
+
     void resetTabletGestures() {
         if (tabletGestures != null) tabletGestures.reset();
         tabletGestures = null;

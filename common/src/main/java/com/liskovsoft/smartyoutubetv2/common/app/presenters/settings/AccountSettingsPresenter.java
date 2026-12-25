@@ -53,13 +53,19 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
     }
 
     public void show() {
-        mMediaServiceManager.loadAccounts(this::fetchImagesAndShowDialog);
+        showWhenReady(Runnable::run);
     }
 
-    private void fetchImagesAndShowDialog(List<Account> accounts) {
+    public interface Delivery { void accept(Runnable action); }
+
+    public void showWhenReady(Delivery deliver) {
+        mMediaServiceManager.loadAccounts(accounts -> fetchImagesAndShowDialog(accounts, deliver));
+    }
+
+    private void fetchImagesAndShowDialog(List<Account> accounts, Delivery deliver) {
         GlideIconFetcher.fetchDrawables(getContext(),
                 Helpers.map(accounts, Account::getAvatarImageUrl),
-                icons -> createAndShowDialog(accounts, icons));
+                icons -> deliver.accept(() -> createAndShowDialog(accounts, icons)));
     }
 
     private void createAndShowDialog(List<Account> accounts, List<Drawable> icons) {

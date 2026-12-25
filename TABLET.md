@@ -11,9 +11,9 @@ sh gradlew :smarttubetv:assembleStfdroidDebug
 - Guests can start on Home, search, explore or sign in. In compact Search, use the keyboard search action to submit the query.
 - **Up next** opens the queue in the player and the floating window. Add recommendations, then drag or use the arrow buttons to reorder them. Swipe an entry away to remove it. Undo restores the latest removal. Save applies edits. Saved playlists include the playing video. Local playlists and hidden Continue watching items are separate for guests and each account, even when appearance settings are shared. They are stored on this installation. The local identifier uses the account ID, email and channel name. A renamed channel can appear as a new profile. Loading one replaces upcoming entries while preserving playback.
 - **Chapters** appears in Up next when the video has chapter data. Speed and captions are in the player toolbar. The sleep timer is under More.
-- Filter the videos loaded in Subscriptions or History by title, channel, watch status, live status or Shorts. Reset clears temporary filters. The Continue watching menu can resume, restart or hide a video. Restore hidden entries in Tablet settings.
+- Filter the videos loaded in Subscriptions or History by title, channel, watch status, live status or Shorts. Reset clears temporary filters. The Continue watching menu can resume, restart or hide a video. Restore hidden entries in Settings → Privacy.
 - Background transfers use Android WorkManager. Allow notifications to pause or cancel from the notification. Android can delay jobs when connectivity, storage or power is constrained. A server that rejects resuming causes a fresh transfer.
-- **Downloads → Manage** searches titles and channels and shows storage usage. Set a limit or change automatic cleanup under **Settings → Tablet → Download preferences**. Estimates vary by encoding. The library, offline playback positions and cleanup settings are shared across profiles. Keep permanently protects a file from automatic cleanup. Cleanup runs when Browse restores the library.
+- **Downloads → Manage** searches titles and channels and shows storage usage. Set a limit or change automatic cleanup under **Settings → Downloads**. Estimates vary by encoding. The library, offline playback positions and cleanup settings are shared across profiles. Keep permanently protects a file from automatic cleanup. Cleanup runs when Browse restores the library.
 - Offline playback supports double-tap seeking, speed, system picture-in-picture on supported devices and one compatible VTT or TTML caption track when available. Caption selection prefers the device language.
 - **Find settings** searches tablet controls and settings categories. Updates shows the installed version, latest successful check and pending or failed checks. A manual check requests a fresh GitHub manifest.
 
@@ -21,7 +21,7 @@ Search opens inside Browse. Switch sections and return to keep your query and re
 
 Video grids and horizontal rows size cards to fit the available width after padding and gaps. Horizontal rows still scroll. On an Android 15 tablet emulator, sample Subscriptions cards fit in two columns in portrait and three to five columns across landscape layouts.
 
-- Open **Settings → Tablet** to arrange loaded Home rows, choose an OLED color scheme, set download rules, or check for updates. Drag rows or use the arrow buttons, then choose Save. Cancel leaves your previous order in place. New, unrecognized row titles follow the saved order.
+- Open **Settings → Appearance** to arrange loaded Home rows or choose an OLED color scheme. Download rules are in Downloads and update checks are in About. Drag rows or use the arrow buttons, then choose Save. Cancel leaves your previous order in place. New, unrecognized row titles follow the saved order.
 - **Continue watching** shows up to 24 recent local videos from 10 seconds in to just under 95% complete. It uses saved playback positions. Live streams, Shorts, private playback and disabled history are excluded from new entries.
 - Refreshing Home keeps a single Continue Watching row. Closing the profile menu preserves unchanged Continue Watching cards and their scroll position. Use the refresh button next to the Home title to reload. Home keeps cached content while offline. If Home cannot load, reconnect and tap **Retry**. There is no automatic Home retry loop.
 - Minimize to browse during playback. Drag to a corner, pinch to resize, tap or double-tap to expand, or flick outward past a side edge to close. Previous, play/pause and next are along the bottom of the floating window.
@@ -59,8 +59,14 @@ Tested the ARM64 debug build on an Android 15 tablet emulator. The [original aud
 - In the player, open More for a timestamp bookmark, touch lock or stop after this video. Back unlocks. Open Chapters to search and jump. Transcript search uses the preferred available WebVTT or TTML track and depends on caption availability.
 - In History or Subscriptions choose Filter → Search more to keep loading pages. Cancel stops further pages. Filters last for the current browsing session.
 - Downloads → Manage filters by status and offers pause all, retry failed and a view of watched, unprotected videos. Select a queued video to prioritize it. Notifications are optional.
-- Settings → Tablet offers compact, standard and comfortable video cards. Search settings for storage, Wi-Fi, retention, speed or subtitles.
+- Settings → Appearance offers compact, standard and comfortable video cards. Search settings for storage, Wi-Fi, retention, speed or subtitles.
 - Keyboard shortcuts use Ctrl with F for Search, H for Home, D for Downloads, comma for Settings and R to refresh Home. During playback Ctrl+J and Ctrl+L seek ten seconds and Ctrl+K pauses or resumes.
+
+## Tablet navigation
+
+- Settings displays categories and controls side by side in landscape when at least 720 dp of content width is available. In portrait or narrow windows, tap a category to enter its page and use Back to return. Find settings opens a matching control and highlights it. Remote control, key mapping and frame rate tools are in Advanced.
+- Tap **See all** above a video row to browse its cards in a scrollable grid. Use Back to return to the row.
+- Swipe up on a Short for the next clip or down for the previous one. **Settings → Playback → Auto-advance Shorts** is enabled by default. Turn it off to repeat the current Short. Open recommendations, player buttons and the seek bar keep their own touch controls.
 
 ## Current touch styling
 

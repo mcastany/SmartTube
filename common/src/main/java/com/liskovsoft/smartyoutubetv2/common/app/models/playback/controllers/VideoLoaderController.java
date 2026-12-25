@@ -34,6 +34,56 @@ public class VideoLoaderController extends BasePlayerController {
     private final Playlist mPlaylist;
     private Video mPendingVideo;
     private Video stopAfter;
+    private Disposable shortsPage;
+
+    static Video adjacentShort(Video current, boolean forward) {
+        VideoGroup group = current.getGroup();
+        if (group == null || group.isEmpty()) return null;
+        int index = group.indexOf(current);
+        if (index < 0) return null;
+        int step = forward ? 1 : -1;
+        for (int i = index + step; i >= 0 && i < group.getVideos().size(); i += step) {
+            Video candidate = group.getVideos().get(i);
+            if (candidate.hasVideo() && !candidate.isUpcoming && !candidate.equals(current)
+                    && (candidate.isShorts || current.belongsToShorts())) return candidate;
+        }
+        return null;
+    }
+
+    public void stepShort(boolean forward) {
+        Video current = getVideo();
+        if (getPlayer() == null || current == null || !(current.isShorts || current.belongsToShorts())
+                || getGeneralData().isChildModeEnabled()) return;
+        Video target = adjacentShort(current,forward);
+        if (target != null) {
+            getPlayer().showOverlay(false);
+            openVideoInt(target);
+            return;
+        }
+        VideoGroup group = current.getGroup();
+        if (forward && group != null && !android.text.TextUtils.isEmpty(group.getNextPageKey())
+                && group.getMediaGroup() != null) {
+            if (shortsPage != null && !shortsPage.isDisposed()) return;
+            shortsPage = YouTubeServiceManager.instance().getContentService().continueGroupObserve(group.getMediaGroup())
+                    .firstElement().subscribe(page -> {
+                        if (getVideo() != current || getPlayer() == null) return;
+                        VideoGroup.from(group,page);
+                        Video next = adjacentShort(current,true);
+                        if (next != null) openVideoInt(next);
+                        else MessageHelpers.showMessage(getContext(),R.string.pad_last_short);
+                    },error -> MessageHelpers.showMessage(getContext(),R.string.pad_search_error),
+                    () -> MessageHelpers.showMessage(getContext(),R.string.pad_last_short));
+            return;
+        }
+        if (!forward && group != null) {
+            MessageHelpers.showMessage(getContext(),R.string.pad_first_short);
+            return;
+        }
+        Video fallback = forward ? mSuggestionsController.getNext() : mSuggestionsController.getPrevious();
+        if (fallback != null && fallback.isShorts && fallback.hasVideo() && !fallback.isUpcoming && !current.equals(fallback))
+            openVideoInt(fallback);
+        else MessageHelpers.showMessage(getContext(),forward ? R.string.pad_last_short : R.string.pad_first_short);
+    }
 
     public boolean stoppingAfterCurrent() {
         return stopAfter != null && getPlayer() != null && stopAfter == getPlayer().getVideo();
@@ -186,6 +236,23 @@ public class VideoLoaderController extends BasePlayerController {
         if (stoppingAfterCurrent()) {
             stopAfter = null;
             getPlayer().setPlayWhenReady(false);
+            return;
+        }
+
+        Video current = getVideo();
+        if (current != null && (current.isShorts || current.belongsToShorts()) && !current.finishOnEnded
+                && !isEmbedPlayer() && !getGeneralData().isChildModeEnabled() && !getAppDialogPresenter().isDialogShown()
+                && "app.smarttube.fdroid".equals(getContext().getPackageName())
+                && getContext().getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
+                && (getContext().getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)
+                    != android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
+            if (isActionsRunning()) return;
+            if (com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(getContext()).autoAdvanceShorts()) {
+                stepShort(true);
+            } else {
+                getPlayer().setPositionMs(0);
+                getPlayer().setPlayWhenReady(true);
+            }
             return;
         }
 
@@ -400,7 +467,7 @@ public class VideoLoaderController extends BasePlayerController {
 
     private void disposeActions() {
         MediaServiceManager.instance().disposeActions();
-        RxHelper.disposeActions(mFormatInfoAction);
+        RxHelper.disposeActions(mFormatInfoAction,shortsPage);
         Utils.removeCallbacks(mReloadVideo, mLoadNext, mRestartEngine, mMetadataSync);
     }
 

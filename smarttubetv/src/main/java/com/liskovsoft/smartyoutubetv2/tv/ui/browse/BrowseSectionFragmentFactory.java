@@ -25,6 +25,7 @@ public class BrowseSectionFragmentFactory extends BrowseSupportFragment.Fragment
     private static final String TAG = BrowseSectionFragmentFactory.class.getSimpleName();
     private final OnSectionSelectedListener mSectionSelectedListener;
     private Fragment mCurrentFragment;
+    boolean tablet;
     private int mFragmentType = BrowseSection.TYPE_GRID;
     private int mSelectedItemIndex = -1;
     private Video mSelectedItem;
@@ -71,7 +72,8 @@ public class BrowseSectionFragmentFactory extends BrowseSupportFragment.Fragment
                 fragment = new ShortsGridFragment();
                 break;
             case BrowseSection.TYPE_SETTINGS_GRID:
-                fragment = new SettingsGridFragment();
+                fragment = tablet && header.getId() == com.liskovsoft.mediaserviceinterfaces.data.MediaGroup.TYPE_SETTINGS
+                        ? new TabletSettingsFragment() : new SettingsGridFragment();
                 break;
             case BrowseSection.TYPE_MULTI_GRID:
                 fragment = new MultiVideoGridFragment();
