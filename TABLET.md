@@ -6,7 +6,7 @@ This local branch builds the stfdroid flavor as app.smarttube.fdroid. It can coe
 sh gradlew :smarttubetv:assembleStfdroidDebug
 ```
 
-## SmartTube 32.99.7 tablet controls
+## SmartTube 32.99.8 tablet controls
 
 Search opens inside Browse. Switch sections and return to keep your query and results during the session. Back from Search restores the previous section and scroll position. Changing accounts clears Search.
 
@@ -14,7 +14,7 @@ Video grids and horizontal rows size cards to fit the available width after padd
 
 - Open **Settings → Tablet** to arrange loaded Home rows, choose an OLED color scheme, set download rules, or check for updates. Tap rows in reverse order of preference to move them to the top, then choose OK. New, unrecognized row titles follow the saved order.
 - **Continue watching** shows up to 24 recent local videos from 10 seconds in to just under 95% complete. It uses saved playback positions. Live streams, Shorts, private playback and disabled history are excluded from new entries.
-- Closing the profile menu preserves unchanged Continue Watching cards and their scroll position. Use the refresh button next to the Home title to reload. Home keeps cached content while offline. If Home cannot load, reconnect and tap **Retry**. There is no automatic Home retry loop.
+- Refreshing Home keeps a single Continue Watching row. Closing the profile menu preserves unchanged Continue Watching cards and their scroll position. Use the refresh button next to the Home title to reload. Home keeps cached content while offline. If Home cannot load, reconnect and tap **Retry**. There is no automatic Home retry loop.
 - The player toolbar includes the sleep timer. Minimize to browse during playback. Drag to a corner, pinch to resize, tap or double-tap to expand, or flick outward past a side edge to close. Previous, play/pause and next are along the bottom of the floating window.
 - Downloads offer a maximum resolution of 360p, 480p, 720p or 1080p. Use the menu on a finite playlist to load its pages and confirm the queue. Live videos, unavailable formats and existing files may be skipped. Wi-Fi only applies to offline video downloads.
 - Watched cleanup defaults to **Never**. After enabling it, completed offline videos are eligible for removal after 1, 7 or 30 days when Browse resumes. This affects the shared download library. Pausing an unfinished replay clears the completion date.

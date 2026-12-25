@@ -782,6 +782,23 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         if (isHomeSection() && getView() != null) updateCurrentSection();
     }
 
+    private boolean addHomeRow(VideoGroup group) {
+        // The feed can supply its own Continue Watching shelf. Share the local row's
+        // identity so later playback progress replaces the fallback in place.
+        String resumeTitle = getContext().getString(R.string.tablet_continue);
+        if (TabletPolicy.isContinueWatching(group.getTitle(), resumeTitle)) {
+            if (hasResume) return false;
+            for (VideoGroup existing : touchHome) {
+                if (existing.getId() == RESUME_ROW) return false;
+            }
+            group.setTitle(resumeTitle);
+            group.setId(RESUME_ROW);
+        }
+        touchHome.add(group);
+        appendHome(group);
+        return true;
+    }
+
     private void appendHome(VideoGroup group) {
         int index = 0;
         int target = rank(group.getTitle());
@@ -791,7 +808,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             if (rank(existing.getTitle()) <= target) index++;
         }
         group.setPosition(index);
-        group.setAction(VideoGroup.ACTION_APPEND);
+        group.setAction(group.getId() == RESUME_ROW ? VideoGroup.ACTION_REPLACE : VideoGroup.ACTION_APPEND);
         getView().updateSection(group);
     }
 
@@ -823,6 +840,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         resumeSnapshot = snapshot;
         readOrder();
         hasResume = !videos.isEmpty();
+        if (hasResume) Helpers.removeIf(touchHome, group -> group.getId() == RESUME_ROW);
         int index = 0;
         int target = rank(getContext().getString(R.string.tablet_continue));
         for (VideoGroup existing : touchHome) if (rank(existing.getTitle()) < target) index++;
@@ -914,8 +932,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                                 }
 
                                 if (keepHome) {
-                                    touchHome.add(videoGroup);
-                                    appendHome(videoGroup);
+                                    if (!addHomeRow(videoGroup)) continue;
                                 } else {
                                     getView().updateSection(videoGroup);
                                 }

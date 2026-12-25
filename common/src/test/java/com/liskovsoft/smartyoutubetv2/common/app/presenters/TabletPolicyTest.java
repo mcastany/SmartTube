@@ -4,6 +4,14 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TabletPolicyTest {
+    @Test public void recognizesResumeShelfWithoutHidingOtherRecommendations() {
+        assertTrue(TabletPolicy.isContinueWatching(" Continue Watching ", "Seguir viendo"));
+        assertTrue(TabletPolicy.isContinueWatching("Seguir viendo", "Continue watching"));
+        assertTrue(TabletPolicy.isContinueWatching("Fortsetzen", "Fortsetzen"));
+        assertFalse(TabletPolicy.isContinueWatching("Continue watching sports", "Continue watching"));
+        assertFalse(TabletPolicy.isContinueWatching(null, "Continue watching"));
+    }
+
     @Test public void resumeNeedsAValidPositionAndDuration() {
         assertFalse(TabletPolicy.unfinished(9000, 100000));
         assertFalse(TabletPolicy.unfinished(12000, -1));

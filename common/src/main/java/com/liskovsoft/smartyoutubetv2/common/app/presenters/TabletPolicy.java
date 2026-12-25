@@ -4,6 +4,13 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters;
 final class TabletPolicy {
     private TabletPolicy() {}
 
+    static boolean isContinueWatching(String title, String localizedTitle) {
+        if (title == null) return false;
+        String name = title.trim();
+        return name.equalsIgnoreCase(localizedTitle) || name.equalsIgnoreCase("Continue watching")
+                || name.equalsIgnoreCase("Seguir viendo");
+    }
+
     static boolean unfinished(long positionMs, long durationMs) {
         return durationMs > 0 && positionMs >= 10_000 && positionMs < durationMs * .95;
     }

@@ -172,8 +172,8 @@ android {
             if (project.findProperty("touchLocalSigning") == "true") {
                 signingConfig signingConfigs.debug
             }
-            versionCode = (project.findProperty("touchVersionCode") ?: "2496").toInteger()
-            versionName = project.findProperty("touchVersionName") ?: "32.99.7"
+            versionCode = (project.findProperty("touchVersionCode") ?: "2497").toInteger()
+            versionName = project.findProperty("touchVersionName") ?: "32.99.8"
             def repo = project.findProperty("touchRepository") ?: "mcastany/SmartTube"
             if (repo) {
                 if (!(repo ==~ /[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}/)) {
