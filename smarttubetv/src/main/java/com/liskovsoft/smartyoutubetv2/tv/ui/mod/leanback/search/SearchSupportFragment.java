@@ -408,6 +408,24 @@ public class SearchSupportFragment extends Fragment {
             lp.setMarginStart(0);
             lp.addRule(android.widget.RelativeLayout.START_OF, mSearchSettingsOrbView.getId());
             field.setLayoutParams(lp);
+            android.widget.ImageButton clear = new android.widget.ImageButton(requireContext());
+            clear.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
+            clear.setContentDescription(getString(com.liskovsoft.smartyoutubetv2.tv.R.string.pad_clear_query));
+            clear.setBackgroundColor(0);
+            clear.setOnClickListener(v -> { mSearchTextEditor.setText(""); openTouchKeyboard(); });
+            int size = Math.round(48 * getResources().getDisplayMetrics().density);
+            android.widget.RelativeLayout.LayoutParams button = new android.widget.RelativeLayout.LayoutParams(size,-1);
+            button.addRule(android.widget.RelativeLayout.ALIGN_PARENT_END);
+            ((ViewGroup)field).addView(clear,button);
+            ((ViewGroup.MarginLayoutParams)mSearchTextEditor.getLayoutParams()).setMarginEnd(size);
+            clear.setVisibility(mSearchTextEditor.length() == 0 ? View.GONE : View.VISIBLE);
+            mSearchTextEditor.addTextChangedListener(new TextWatcher() {
+                public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+                public void onTextChanged(CharSequence s,int start,int before,int count) {}
+                public void afterTextChanged(android.text.Editable s) {
+                    clear.setVisibility(s.length() == 0 ? View.GONE : View.VISIBLE);
+                }
+            });
             mSearchBar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
                 boolean narrow = r - l < 560 * v.getResources().getDisplayMetrics().density;
                 mSearchOrbView.setVisibility(narrow ? View.GONE : View.VISIBLE);

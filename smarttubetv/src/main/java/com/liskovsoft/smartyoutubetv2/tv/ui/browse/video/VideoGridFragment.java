@@ -89,6 +89,16 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
         mVideoGridScale = MainUIData.instance(getActivity()).getVideoGridScale();
 
         setupAdapter();
+        if (mMainPresenter instanceof BrowsePresenter && ((BrowsePresenter)mMainPresenter).getCurrentSection() != null
+                && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(getActivity())) {
+            int id = ((BrowsePresenter)mMainPresenter).getCurrentSection().getId();
+            if (id == com.liskovsoft.mediaserviceinterfaces.data.MediaGroup.TYPE_SUBSCRIPTIONS ||
+                    id == com.liskovsoft.mediaserviceinterfaces.data.MediaGroup.TYPE_HISTORY) {
+                filter = new SectionFilter(mGridAdapter,this::setAdapter);
+                filter.restore(getActivity(),com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(getActivity())
+                        .tabletAccountKey("section" + id));
+            }
+        }
         setupEventListeners();
         applyPendingUpdates();
 
@@ -99,6 +109,11 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
 
     protected VideoGroupPresenter getMainPresenter() {
         return BrowsePresenter.instance(getContext());
+    }
+
+    @Override public void onDestroyView() {
+        if (filter != null) filter.cancel();
+        super.onDestroyView();
     }
 
     private void setupEventListeners() {
@@ -329,6 +344,7 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
         }
 
         private void checkScrollEnd(Video item) {
+            if (filter != null && filter.searching()) return;
             int size = mGridAdapter.size();
             int index = mGridAdapter.indexOf(item);
 

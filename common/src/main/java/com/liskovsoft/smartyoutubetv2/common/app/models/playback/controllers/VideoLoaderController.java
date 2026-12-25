@@ -33,6 +33,15 @@ public class VideoLoaderController extends BasePlayerController {
     private static final int MIN_SHUFFLE_SIZE = 30;
     private final Playlist mPlaylist;
     private Video mPendingVideo;
+    private Video stopAfter;
+
+    public boolean stoppingAfterCurrent() {
+        return stopAfter != null && getPlayer() != null && stopAfter == getPlayer().getVideo();
+    }
+
+    public void toggleStopAfter() {
+        stopAfter = stoppingAfterCurrent() || getPlayer() == null ? null : getPlayer().getVideo();
+    }
     private SuggestionsController mSuggestionsController;
     private ErrorFixerController mErrorFixerController;
     private Disposable mFormatInfoAction;
@@ -171,6 +180,12 @@ public class VideoLoaderController extends BasePlayerController {
     @Override
     public void onPlayEnd() {
         if (getPlayer() == null) {
+            return;
+        }
+
+        if (stoppingAfterCurrent()) {
+            stopAfter = null;
+            getPlayer().setPlayWhenReady(false);
             return;
         }
 
@@ -362,6 +377,7 @@ public class VideoLoaderController extends BasePlayerController {
     }
 
     private void openVideoInt(Video item) {
+        if (item != stopAfter) stopAfter = null;
         if (item == null) {
             return;
         }

@@ -108,16 +108,41 @@ public final class TabletOptions {
     }
 
     static void downloads(Activity host) {
+        android.widget.ListView list = new android.widget.ListView(host);
+        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(host, android.R.layout.simple_list_item_1);
+        list.setAdapter(adapter);
+        Runnable refresh = () -> {
+            adapter.clear();
+            adapter.addAll(downloadLabels(host));
+        };
+        refresh.run();
+        list.setOnItemClickListener((parent, view, index, id) -> downloadControl(host,index,refresh));
+        new AlertDialog.Builder(host).setTitle(R.string.tablet_downloads).setView(list)
+                .setNegativeButton(R.string.tablet_close,null).show();
+    }
+
+    private static String[] downloadLabels(Activity host) {
         boolean wifi = OfflineVideos.wifiOnly(host);
         int days = OfflineVideos.retention(host);
-        String[] labels = {host.getString(R.string.tablet_wifi) + " · " + (wifi ? host.getString(R.string.tablet_on) : host.getString(R.string.tablet_off)),
+        return new String[]{host.getString(R.string.tablet_wifi) + " · " + (wifi ? host.getString(R.string.tablet_on) : host.getString(R.string.tablet_off)),
                 host.getString(R.string.tablet_cleanup) + " · " + (days == 0 ? host.getString(R.string.tablet_never) : days + "d"), host.getString(R.string.tablet_storage),
                 host.getString(R.string.pad_limit) + " · " + (OfflineVideos.storageLimit(host) == 0 ? host.getString(R.string.pad_unlimited)
                         : android.text.format.Formatter.formatFileSize(host, OfflineVideos.storageLimit(host)))};
-        new AlertDialog.Builder(host).setTitle(R.string.tablet_downloads).setItems(labels, (dialog, index) -> {
+    }
+
+    static void downloadControl(Activity host, int index) {
+        downloadControl(host,index,() -> {});
+    }
+
+    private static void downloadControl(Activity host, int index, Runnable refresh) {
             if (index == 0) {
-                OfflineVideos.setWifiOnly(host, !wifi);
-                downloads(host);
+                new AlertDialog.Builder(host).setTitle(R.string.tablet_wifi)
+                        .setSingleChoiceItems(new String[]{host.getString(R.string.tablet_off),host.getString(R.string.tablet_on)},
+                                OfflineVideos.wifiOnly(host) ? 1 : 0, (dialog,i) -> {
+                                    OfflineVideos.setWifiOnly(host, i == 1);
+                                    refresh.run();
+                                    dialog.dismiss();
+                                }).setNegativeButton(android.R.string.cancel,null).show();
             } else if (index == 1) {
                 new AlertDialog.Builder(host).setTitle(host.getString(R.string.tablet_cleanup_message))
                         .setItems(new String[]{host.getString(R.string.tablet_never), host.getString(R.string.tablet_day1), host.getString(R.string.tablet_day7), host.getString(R.string.tablet_day30)}, (d, i) -> {
@@ -128,7 +153,7 @@ public final class TabletOptions {
                                     .setNegativeButton(android.R.string.cancel,null)
                                     .setPositiveButton(R.string.pad_save,(d2,w) -> {
                                         OfflineVideos.setRetention(host,DAYS[i]);
-                                        downloads(host);
+                                        refresh.run();
                                     }).show();
                         }).show();
             } else if (index == 3) {
@@ -137,10 +162,9 @@ public final class TabletOptions {
                 for (int i=0;i<limits.length;i++) choices[i] = limits[i]==0 ? host.getString(R.string.pad_unlimited) : limits[i] + " GB";
                 new AlertDialog.Builder(host).setTitle(R.string.pad_limit).setItems(choices,(d,i) -> {
                     OfflineVideos.storageLimit(host, limits[i]*1_000_000_000L);
-                    downloads(host);
+                    refresh.run();
                 }).show();
             } else DownloadLibrary.show(host, false);
-        }).show();
     }
 
     static void afterUpdate(Activity host) {

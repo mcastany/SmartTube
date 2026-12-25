@@ -169,7 +169,8 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
         columnWidth = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
         grid.addOnLayoutChangeListener((v, l, t, right, b, oldL, oldT, oldR, oldB) -> {
             if (view.getWidth() == 0) return;
-            int tile = downloads ? android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            boolean list = !downloads && SettingsCardPresenter.useList(requireContext());
+            int tile = list ? Math.max(1, view.getWidth() - grid.getPaddingLeft() - grid.getPaddingRight()) : downloads ? android.view.ViewGroup.LayoutParams.WRAP_CONTENT
                     : grid.getResources().getDimensionPixelSize(R.dimen.settings_card_width);
             if (columnWidth != tile) {
                 columnWidth = tile;
@@ -179,7 +180,11 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
             // The navigation rail and grid insets reduce the space available for complete tiles.
             int width = view.getWidth() - grid.getPaddingLeft() - grid.getPaddingRight();
             int gap = grid.getHorizontalSpacing();
-            int columns = Math.max(1, (width + gap) / (tile + gap));
+            int columns = list ? 1 : Math.max(1, (width + gap) / (tile + gap));
+            if (grid.getTag(R.id.settings_title) == null) {
+                grid.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+                grid.setTag(R.id.settings_title, Boolean.TRUE);
+            }
             if (columns != getGridPresenter().getNumberOfColumns()) {
                 getGridPresenter().setNumberOfColumns(columns);
                 grid.setNumColumns(columns);
@@ -259,11 +264,32 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
                         () -> com.liskovsoft.smartyoutubetv2.tv.ui.browse.TabletOptions.openUnlocked(requireActivity()),
                         R.drawable.settings_main_ui));
             }
-            for (SettingsItem item : group.getItems()) {
-                mSettingsAdapter.add(item);
+            if (downloads || !com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) {
+                for (SettingsItem item : group.getItems()) mSettingsAdapter.add(item);
+            } else {
+                java.util.List<SettingsItem> advanced = new java.util.ArrayList<>();
+                java.util.List<SettingsItem> regular = new java.util.ArrayList<>();
+                for (SettingsItem item : group.getItems()) {
+                    if (item.imageResId == R.drawable.settings_cast || item.imageResId == R.drawable.settings_afr)
+                        advanced.add(item);
+                    else regular.add(item);
+                }
+                java.util.Collections.sort(regular, (a,b) -> Integer.compare(priority(a),priority(b)));
+                mSettingsAdapter.addAll(1,regular);
+                if (!advanced.isEmpty()) mSettingsAdapter.add(new SettingsItem(getString(R.string.pad_advanced), () -> {
+                    String[] names = new String[advanced.size()];
+                    for (int n=0;n<names.length;n++) names[n] = advanced.get(n).title;
+                    new android.app.AlertDialog.Builder(requireActivity()).setTitle(R.string.pad_advanced)
+                            .setItems(names,(dialog,n) -> advanced.get(n).onClick.run()).show();
+                }, R.drawable.settings_app));
             }
         }
         updateEmptyLibrary();
+    }
+
+    private int priority(SettingsItem item) {
+        return item.imageResId == R.drawable.settings_player ? 0 : item.imageResId == R.drawable.settings_main_ui ? 1 :
+                item.imageResId == R.drawable.settings_account ? 2 : 3;
     }
 
     private MainUIData getMainUIData() {

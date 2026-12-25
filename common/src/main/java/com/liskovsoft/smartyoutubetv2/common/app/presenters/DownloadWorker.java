@@ -23,6 +23,7 @@ import com.liskovsoft.smartyoutubetv2.common.R;
 /** WorkManager persists scheduling. OfflineVideos owns the queue state and partial files. */
 public final class DownloadWorker extends Worker {
     private static final String CHANNEL = "offline_video";
+    static final java.util.concurrent.atomic.AtomicReference<String> priority = new java.util.concurrent.atomic.AtomicReference<>();
     private static final Object TRANSFER = new Object();
     private long updated;
     private String id;
@@ -43,6 +44,16 @@ public final class DownloadWorker extends Worker {
         if (id == null || !id.matches("[A-Za-z0-9_-]+")) return Result.failure();
         synchronized (TRANSFER) {
             if (isStopped()) return Result.retry();
+            String first = priority.getAndSet(null);
+            if (first != null && !first.equals(id) && "Queued".equals(OfflineVideos.progress(first))) {
+                // The selected job retains its original WorkRequest for recovery if interrupted.
+                String scheduled = id;
+                id = first;
+                OfflineVideos.transfer(getApplicationContext(),first,this);
+                id = scheduled;
+                updated = 0;
+                if (isStopped()) return Result.retry();
+            }
             return OfflineVideos.transfer(getApplicationContext(),id,this) ? Result.success() : Result.retry();
         }
     }

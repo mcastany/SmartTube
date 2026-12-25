@@ -1,6 +1,9 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.search.tags;
 
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity;
+import com.liskovsoft.smartyoutubetv2.tv.R;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos;
+import android.widget.*;
 import android.os.Bundle;
 import android.speech.SpeechRecognizer;
 import android.text.TextUtils;
@@ -39,6 +42,67 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
     private SearchPresenter mSearchPresenter;
     private Map<Integer, VideoGroupObjectAdapter> mSearchGroupAdapters;
     private String mSearchQuery;
+    private LinearLayout feedback;
+
+    @Override public boolean isTabletSearch() {
+        return getActivity() != null && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(getActivity());
+    }
+
+    @Override public void searchStatus(String query, boolean loading, boolean error) {
+        if (!isTabletSearch() || getView() == null) return;
+        if (feedback == null || feedback.getParent() != getView()) {
+            feedback = new LinearLayout(requireContext());
+            feedback.setOrientation(LinearLayout.VERTICAL);
+            feedback.setGravity(android.view.Gravity.CENTER);
+            feedback.setAccessibilityLiveRegion(1);
+            ((FrameLayout)getView()).addView(feedback,new FrameLayout.LayoutParams(-1,-2,android.view.Gravity.CENTER));
+        }
+        feedback.removeAllViews();
+        if (!mSearchGroupAdapters.isEmpty()) return;
+        boolean initial = TextUtils.isEmpty(query);
+        boolean offline = error && OfflineVideos.disconnected(requireContext());
+        TextView message = new TextView(requireContext());
+        message.setText(initial ? R.string.pad_prompt : loading ? R.string.pad_searching :
+                offline ? R.string.tablet_offline : error ? R.string.pad_search_error : R.string.pad_no_results);
+        if (loading) {
+            message.setPadding(0,Math.round(112*getResources().getDisplayMetrics().density),0,0);
+        }
+        message.setTextSize(18);
+        message.setGravity(android.view.Gravity.CENTER);
+        feedback.addView(message);
+        if (error) {
+            Button retry = new Button(requireContext());
+            retry.setText(R.string.tablet_retry);
+            retry.setOnClickListener(v -> mSearchPresenter.onSearch(query));
+            styleAction(retry,true);
+            Button local = new Button(requireContext());
+            local.setText(R.string.pad_search_library);
+            local.setOnClickListener(v -> com.liskovsoft.smartyoutubetv2.tv.ui.browse.DownloadLibrary.show(requireActivity(),false,query));
+            styleAction(local,false);
+        }
+    }
+
+    private void styleAction(Button button,boolean primary) {
+        float density = getResources().getDisplayMetrics().density;
+        int pad = Math.round(24*density);
+        button.setPadding(pad,0,pad,0);
+        button.setMinWidth(Math.round(180*density));
+        button.setAllCaps(false);
+        button.setTextColor(primary ? 0xff241210 : 0xffffffff);
+        android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
+        shape.setCornerRadius(pad);
+        shape.setColor(primary ? 0xffff8279 : 0xff28282c);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33ffffff),shape,null));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2,-2);
+        params.topMargin = Math.round(12*density);
+        feedback.addView(button,params);
+    }
+
+    @Override public void onDestroyView() {
+        feedback = null;
+        super.onDestroyView();
+    }
     private String mNewQuery;
     private VideoCardPresenter mCardPresenter;
     private ShortsCardPresenter mShortsPresenter;
@@ -88,6 +152,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
     public void onActivityCreated(@Nullable Bundle savedInstanceState) {
         super.onActivityCreated(savedInstanceState);
 
+        searchStatus("",false,false);
         mSearchPresenter.onViewInitialized();
 
         // Restore state after crash
@@ -120,6 +185,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         freeze(true);
 
         update(group);
+        if (feedback != null && !mSearchGroupAdapters.isEmpty()) feedback.removeAllViews();
 
         freeze(false);
     }
@@ -187,6 +253,14 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
 
     @Override
     public boolean onQueryTextChange(String newQuery) {
+        if (isTabletSearch()) {
+            if (TextUtils.isEmpty(newQuery)) {
+                mSearchPresenter.disposeActions();
+                clearSearch();
+                showProgressBar(false);
+                searchStatus("",false,false);
+            } else if (feedback != null) feedback.removeAllViews();
+        }
         loadSearchTags(newQuery);
 
         // Commit on voice input.

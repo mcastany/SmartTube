@@ -187,41 +187,16 @@ public class BackupAndRestoreManager implements MotherActivity.OnPermissions {
             FileHelpers.delete(target);
         }
 
-        if (mSharedPrefsDir.isDirectory() && !FileHelpers.isEmpty(mSharedPrefsDir)) {
-            File destination = new File(target, mSharedPrefsDir.getName());
-            FileHelpers.copy(mSharedPrefsDir, destination, file -> Helpers.endsWithAny(file.getName(), Utils.BACKUP_PREFS), null);
-
-            // Don't store unique id
-            FileHelpers.delete(new File(destination, HiddenPrefs.SHARED_PREFERENCES_NAME + ".xml"));
-        }
-
-        if (mFilesDir.isDirectory() && !FileHelpers.isEmpty(mFilesDir)) {
-            File destination = new File(target, mFilesDir.getName());
-            FileHelpers.copy(mFilesDir, destination, null, dir -> Helpers.equalsAny(dir.getName(), Utils.BACKUP_DIRS));
-        }
+        PortableSettings.copy(new File(mFilesDir,"app_prefs"),new File(target,"files/app_prefs"),false);
     }
 
     private void restoreData(String backupName) {
-        Log.d(TAG, "App just updated. Restoring data...");
-
         File currentBackup = getBackupCheck(backupName);
-        File sharedPrefsBackupDir = new File(currentBackup, SHARED_PREFS_SUBDIR);
-        File filesBackupDir = new File(currentBackup, FILES_SUBDIR);
-
-        if (FileHelpers.isEmpty(sharedPrefsBackupDir)) {
-            Log.d(TAG, "Oops. Backup folder is empty.");
-            MessageHelpers.showLongMessage(mContext, "Oops. Backup folder is empty.");
+        if (currentBackup == null || !PortableSettings.copy(new File(currentBackup,"files/app_prefs"),
+                new File(mFilesDir,"app_prefs"),true)) {
+            MessageHelpers.showLongMessage(mContext,R.string.pad_bad_backup);
             return;
         }
-
-        if (mSharedPrefsDir.isDirectory()) {
-            // remove old data
-            FileHelpers.delete(mSharedPrefsDir);
-        }
-
-        FileHelpers.copy(sharedPrefsBackupDir, mSharedPrefsDir);
-        FileHelpers.copy(filesBackupDir, mFilesDir);
-        fixFileNames(mSharedPrefsDir);
 
         MessageHelpers.showMessage(mContext, R.string.msg_done);
 
@@ -406,7 +381,8 @@ public class BackupAndRestoreManager implements MotherActivity.OnPermissions {
         if (files != null) {
             for (File file : files) {
                 if (file.getName().endsWith(".zip")) {
-                    mHelper.unpackTempZip(file);
+                    try { mHelper.unpackTempZip(file); }
+                    catch (IllegalArgumentException invalid) { MessageHelpers.showLongMessage(mContext,R.string.pad_bad_backup); }
                     // More than one zip file
                     //break;
                 }

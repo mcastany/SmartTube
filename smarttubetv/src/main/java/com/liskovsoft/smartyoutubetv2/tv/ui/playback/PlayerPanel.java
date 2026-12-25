@@ -17,7 +17,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-final class PlayerPanel {
+public final class PlayerPanel {
     private static final String KEY = "tablet_local_playlists";
 
     private static List<Video> upcoming() {
@@ -35,21 +35,7 @@ final class PlayerPanel {
         List<Runnable> actions = new ArrayList<>();
         if (!chapters.isEmpty()) {
             labels.add(host.getString(R.string.chapters) + " · " + chapters.size());
-            actions.add(() -> {
-                String[] sections = new String[chapters.size()];
-                int current = 0;
-                for (int i=0;i<sections.length;i++) {
-                    Video chapter = chapters.get(i);
-                    sections[i] = chapter.badge + "   " + chapter.title;
-                    if (chapter.startTimeMs <= player.getPositionMs()) current = i;
-                }
-                new AlertDialog.Builder(host).setTitle(R.string.chapters)
-                        .setSingleChoiceItems(sections, current, (d,i) -> {
-                            if (player.isEngineInitialized() && playing == player.getVideo())
-                                player.setPositionMs(chapters.get(i).startTimeMs);
-                            d.dismiss();
-                        }).show();
-            });
+            actions.add(() -> timeline(host,player));
         }
         if (host == player.getActivity()) {
             labels.add(host.getString(R.string.tablet_related));
@@ -59,7 +45,7 @@ final class PlayerPanel {
             labels.add(host.getString(R.string.pad_edit_queue) + " · " + queue.size());
             actions.add(() -> new OrderEditor<>(host,queue,v -> v.getTitle(),true)
                     .show(host,R.string.pad_edit_queue, draft -> {
-                        if (player.getVideo() != playing || !upcoming().equals(queue)) {
+                        if (!owner.equals(AppPrefs.instance(host).tabletAccountKey(KEY)) || player.getVideo() != playing || !upcoming().equals(queue)) {
                             Toast.makeText(host,R.string.pad_queue_changed,Toast.LENGTH_SHORT).show();
                             return;
                         }
@@ -67,7 +53,7 @@ final class PlayerPanel {
                     },null));
         }
         if (playing != null && playing.hasVideo()) {
-            labels.add(host.getString(R.string.pad_save_queue));
+            labels.add(host.getString(queue.isEmpty() ? R.string.pad_save_current : R.string.pad_save_queue));
             actions.add(() -> {
                 List<Video> copy = new ArrayList<>(queue);
                 copy.add(0,playing);
@@ -85,16 +71,21 @@ final class PlayerPanel {
             if (choices.size() == 50) break;
         }
         if (!choices.isEmpty()) {
-            labels.add(host.getString(R.string.pad_add_queue));
-            actions.add(() -> {
+            labels.add(0,host.getString(R.string.pad_add_queue));
+            actions.add(0,() -> {
                 String[] names = new String[choices.size()];
                 boolean[] selected = new boolean[names.length];
-                for (int i = 0; i < names.length; i++) names[i] = choices.get(i).getTitle();
+                for (int i = 0; i < names.length; i++) names[i] = describe(choices.get(i));
                 new AlertDialog.Builder(host).setTitle(R.string.pad_add_queue)
-                        .setMultiChoiceItems(names,selected,(d,i,on) -> selected[i] = on)
+                        .setMultiChoiceItems(names,selected,(d,i,on) -> {
+                            selected[i] = on;
+                            int count = 0;
+                            for (boolean checked : selected) if (checked) count++;
+                            ((AlertDialog)d).setTitle(host.getString(R.string.pad_add_queue) + " · " + count);
+                        })
                         .setNegativeButton(android.R.string.cancel,null)
                         .setPositiveButton(R.string.pad_save,(d,i) -> {
-                            if (playing != player.getVideo() || !upcoming().equals(queue)) {
+                            if (!owner.equals(AppPrefs.instance(host).tabletAccountKey(KEY)) || playing != player.getVideo() || !upcoming().equals(queue)) {
                                 Toast.makeText(host,R.string.pad_queue_changed,Toast.LENGTH_SHORT).show();
                                 return;
                             }
@@ -110,15 +101,332 @@ final class PlayerPanel {
             labels.add(number++ + "   " + video.getTitle());
             actions.add(() -> PlaybackPresenter.instance(host).openVideo(video));
         }
-        new AlertDialog.Builder(host).setTitle(queue.isEmpty() ? R.string.pad_no_queue : R.string.pad_up_next)
+        String heading = host.getString(queue.isEmpty() ? R.string.pad_no_queue : R.string.pad_up_next);
+        if (playing != null) heading = host.getString(R.string.pad_now) + " · " + playing.getTitle() + "\n" + heading;
+        android.widget.TextView summary = new android.widget.TextView(host);
+        int pad = Math.round(18*host.getResources().getDisplayMetrics().density);
+        summary.setPadding(pad,pad,pad,pad/2);
+        summary.setTextSize(17);
+        summary.setText(heading);
+        new AlertDialog.Builder(host).setCustomTitle(summary)
                 .setItems(labels.toArray(new String[0]),(d,i) -> actions.get(i).run())
                 .setNegativeButton(android.R.string.cancel,null).show();
     }
 
     private static void replace(Activity host, PlaybackFragment player, List<Video> items) {
         Playlist.instance().replaceUpcoming(items);
+        rememberQueue(host,player);
+        if (!items.isEmpty()) Toast.makeText(host,host.getString(R.string.pad_up_next) + " · " + items.get(0).getTitle(),Toast.LENGTH_SHORT).show();
         SuggestionsController suggestions = PlaybackPresenter.instance(host).getController(SuggestionsController.class);
         if (suggestions != null) player.setNextTitle(suggestions.getNext());
+    }
+
+    static void rememberQueue(Activity host,PlaybackFragment player) {
+        if (player == null || !player.isEngineInitialized() || player.getVideo() == null) return;
+        com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController state =
+                PlaybackPresenter.instance(host).getController(com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController.class);
+        if (state == null || state.isPrivateSession()) return;
+        AppPrefs prefs = AppPrefs.instance(host);
+        String key = prefs.tabletAccountKey("resume_queue");
+        JSONArray queue = new JSONArray();
+        List<Video> next = upcoming();
+        if (!next.isEmpty()) {
+            queue.put(player.getVideo().toString());
+            for (Video video : next) queue.put(video.toString());
+        }
+        prefs.setData(key,queue.toString());
+    }
+
+    static int queueSize() {
+        List<Video> next = Playlist.instance().getAllAfterCurrent();
+        return next == null ? 0 : next.size();
+    }
+
+    static void timeline(Activity host, PlaybackFragment player) {
+        Video video = player.getVideo();
+        if (video == null) return;
+        List<Video> chapters = player.chapters();
+        List<String> titles = new ArrayList<>();
+        List<Long> times = new ArrayList<>();
+        for (Video chapter : chapters) {
+            titles.add(chapter.title);
+            times.add(chapter.startTimeMs);
+        }
+        if (times.isEmpty()) {
+            com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo source =
+                    com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.captionSource(video.videoId);
+            if (source != null) loadTranscript(host,player,video,source);
+            else Toast.makeText(host,R.string.pad_no_transcript,Toast.LENGTH_SHORT).show();
+        } else showTimes(host,player,video,titles,times,false);
+    }
+
+    private static final java.util.WeakHashMap<Activity,TimelinePosition> lastTimeline = new java.util.WeakHashMap<>();
+    private static final class TimelinePosition {
+        String videoId,query;
+        boolean transcript;
+        int index,offset;
+    }
+
+    private static void showTimes(Activity host,PlaybackFragment player,Video video,List<String> titles,List<Long> times,boolean transcript) {
+        EditText query = new EditText(host);
+        query.setSingleLine();
+        query.setHint(transcript ? R.string.pad_transcript : R.string.chapters);
+        List<Long> matches = new ArrayList<>();
+        android.widget.ArrayAdapter<String> rows = new android.widget.ArrayAdapter<>(host,android.R.layout.simple_list_item_single_choice);
+        AlertDialog.Builder builder = new AlertDialog.Builder(host).setCustomTitle(query)
+                .setSingleChoiceItems(rows,-1,(d,i) -> {
+                    if (player.isEngineInitialized() && player.getVideo() == video) player.setPositionMs(matches.get(i));
+                    d.dismiss();
+                }).setNegativeButton(android.R.string.cancel,null);
+        com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo source =
+                com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.captionSource(video.videoId);
+        if (!transcript && source != null) builder.setNeutralButton(R.string.pad_transcript,(d,i) ->
+                loadTranscript(host,player,video,source));
+        AlertDialog dialog = builder.show();
+        query.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            public void onTextChanged(CharSequence s,int start,int before,int count) {}
+            public void afterTextChanged(android.text.Editable s) {
+                String term = s.toString().trim().toLowerCase(java.util.Locale.ROOT);
+                matches.clear();
+                rows.setNotifyOnChange(false);
+                rows.clear();
+                int current = -1;
+                long position = player.getPositionMs();
+                for (int i=0;i<times.size();i++) {
+                    if (times.get(i) <= position) current = -1;
+                    String line = android.text.format.DateUtils.formatElapsedTime(times.get(i)/1000) + "   " + titles.get(i);
+                    if (!line.toLowerCase(java.util.Locale.ROOT).contains(term)) continue;
+                    if (times.get(i) <= position) current = matches.size();
+                    rows.add(line);
+                    matches.add(times.get(i));
+                }
+                rows.notifyDataSetChanged();
+                dialog.getListView().clearChoices();
+                if (current >= 0) dialog.getListView().setItemChecked(current,true);
+                dialog.getListView().setSelection(Math.max(0,current));
+            }
+        });
+        TimelinePosition last = lastTimeline.get(host);
+        boolean resume = last != null && last.transcript == transcript && video.videoId != null && video.videoId.equals(last.videoId);
+        query.setText(resume ? last.query : "");
+        if (resume) dialog.getListView().setSelectionFromTop(last.index,last.offset);
+        dialog.setOnDismissListener(d -> {
+            android.widget.ListView list = dialog.getListView();
+            TimelinePosition position = new TimelinePosition();
+            position.videoId = video.videoId;
+            position.query = query.getText().toString();
+            position.transcript = transcript;
+            position.index = list.getFirstVisiblePosition();
+            position.offset = list.getChildCount() == 0 ? 0 : list.getChildAt(0).getTop();
+            lastTimeline.put(host,position);
+        });
+    }
+
+    private static void loadTranscript(Activity host,PlaybackFragment player,Video video,
+            com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo source) {
+        AlertDialog progress = new AlertDialog.Builder(host).setMessage(R.string.pad_searching)
+                .setNegativeButton(android.R.string.cancel,null).show();
+        new Thread(() -> {
+            List<String> lines = new ArrayList<>();
+            List<Long> times = new ArrayList<>();
+            java.io.File target = new java.io.File(host.getCacheDir(),java.util.UUID.randomUUID().toString());
+            java.io.File vtt = new java.io.File(target + ".vtt"), ttml = new java.io.File(target + ".ttml");
+            try {
+                com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineCaptions.save(source,target);
+                java.io.File file = vtt.exists() ? vtt : ttml;
+                byte[] bytes = new byte[(int)file.length()];
+                try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(file))) {
+                    in.readFully(bytes);
+                }
+                com.google.android.exoplayer2.text.Subtitle subs = com.google.android.exoplayer2.text.TranscriptDecoder.parse(bytes,vtt.exists());
+                for (int i=0;i<subs.getEventTimeCount() && i<12000;i++) {
+                    long us = subs.getEventTime(i);
+                    for (com.google.android.exoplayer2.text.Cue cue : subs.getCues(us)) {
+                        if (cue.text == null) continue;
+                        String line = cue.text.toString().trim();
+                        if (line.isEmpty() || !lines.isEmpty() && lines.get(lines.size()-1).equals(line)) continue;
+                        lines.add(line);
+                        times.add(us/1000);
+                    }
+                }
+            } catch (Exception ignored) {
+                lines.clear();
+            } finally {
+                vtt.delete();
+                ttml.delete();
+            }
+            host.runOnUiThread(() -> {
+                if (host.isFinishing() || host.isDestroyed() || !progress.isShowing()) return;
+                progress.dismiss();
+                if (!player.isEngineInitialized() || player.getVideo() != video) return;
+                if (lines.isEmpty()) Toast.makeText(host,R.string.pad_no_transcript,Toast.LENGTH_SHORT).show();
+                else showTimes(host,player,video,lines,times,true);
+            });
+        },"Transcript").start();
+    }
+
+    static void bookmark(Activity host, PlaybackFragment player) {
+        Video video = player.getVideo();
+        if (video == null || !video.hasVideo() || video.isLive) return;
+        long ms = player.getPositionMs();
+        String key = AppPrefs.instance(host).tabletAccountKey("moments");
+        EditText note = new EditText(host);
+        note.setHint(R.string.pad_note);
+        new AlertDialog.Builder(host).setTitle(android.text.format.DateUtils.formatElapsedTime(ms/1000))
+                .setView(note).setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(R.string.pad_save,(d,i) -> {
+                    if (!key.equals(AppPrefs.instance(host).tabletAccountKey("moments"))) return;
+                    JSONObject data = read(host,key);
+                    try {
+                        data.put(video.videoId + ":" + ms,new JSONObject().put("video",video.toString())
+                                .put("ms",ms).put("note",note.getText().toString().trim()));
+                        AppPrefs.instance(host).setData(key,data.toString());
+                        Toast.makeText(host,R.string.saved_to_playlists,Toast.LENGTH_SHORT).show();
+                    } catch (JSONException ignored) {}
+                }).show();
+    }
+
+    public static void library(Activity host) {
+        AppPrefs prefs = AppPrefs.instance(host);
+        String owner = prefs.tabletAccountKey(KEY);
+        String marks = prefs.tabletAccountKey("moments");
+        List<String> labels = new ArrayList<>();
+        List<Video> covers = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        String saved = prefs.getData(prefs.tabletAccountKey("resume_queue"));
+        if (saved != null) {
+            try {
+                JSONArray queue = new JSONArray(saved);
+                List<Video> videos = new ArrayList<>();
+                for (int i=0;i<queue.length();i++) {
+                    Video item = Video.fromString(queue.optString(i));
+                    if (item != null && item.hasVideo()) videos.add(item);
+                }
+                if (!videos.isEmpty()) {
+                    labels.add(host.getString(R.string.pad_resume_queue) + " · " + videos.size());
+                    covers.add(videos.get(0));
+                    actions.add(() -> playList(host,videos));
+                }
+            } catch (JSONException ignored) {}
+        }
+        JSONObject data = read(host,owner);
+        for (java.util.Iterator<String> it=data.keys();it.hasNext();) {
+            String name = it.next();
+            JSONArray rows = data.optJSONArray(name);
+            List<Video> videos = new ArrayList<>();
+            for (int i=0;rows != null && i<rows.length();i++) {
+                Video video = Video.fromString(rows.optString(i));
+                if (video != null && video.hasVideo()) videos.add(video);
+            }
+            if (videos.isEmpty()) continue;
+            covers.add(videos.get(0));
+            labels.add(name + " · " + videos.size());
+            actions.add(() -> manage(host,owner,name,videos));
+        }
+        JSONObject moments = read(host,marks);
+        for (java.util.Iterator<String> it=moments.keys();it.hasNext();) {
+            String id = it.next();
+            JSONObject entry = moments.optJSONObject(id);
+            if (entry == null) continue;
+            Video video = Video.fromString(entry.optString("video"));
+            if (video == null || !video.hasVideo()) continue;
+            long time = entry.optLong("ms");
+            covers.add(video);
+            String label = host.getString(R.string.pad_moments) + " · " + android.text.format.DateUtils.formatElapsedTime(time/1000)
+                    + "  " + entry.optString("note") + "\n" + video.getTitle();
+            labels.add(label);
+            actions.add(() -> new AlertDialog.Builder(host).setTitle(label)
+                    .setPositiveButton(R.string.tablet_play,(d,i) -> {
+                        if (marks.equals(prefs.tabletAccountKey("moments")))
+                            PlaybackPresenter.instance(host).openVideo(video.videoId,false,time,false);
+                    }).setNeutralButton(R.string.tablet_delete,(d,i) -> {
+                        if (!marks.equals(prefs.tabletAccountKey("moments"))) return;
+                        JSONObject current = read(host,marks);
+                        current.remove(id);
+                        prefs.setData(marks,current.toString());
+                        library(host);
+                    }).setNegativeButton(android.R.string.cancel,null).show());
+        }
+        AlertDialog.Builder dialog = new AlertDialog.Builder(host).setTitle(host.getString(R.string.pad_lists)
+                + " · " + host.getString(owner.startsWith("tablet_guest_") ? R.string.tablet_guest : R.string.pad_library_profile))
+                .setNegativeButton(android.R.string.cancel,null);
+        if (labels.isEmpty()) dialog.setMessage(R.string.pad_empty_lists);
+        else dialog.setAdapter(new android.widget.ArrayAdapter<String>(host,android.R.layout.simple_list_item_1,labels) {
+            @Override public android.view.View getView(int index, android.view.View recycled, android.view.ViewGroup parent) {
+                android.widget.LinearLayout row = new android.widget.LinearLayout(host);
+                int unit = Math.round(8*host.getResources().getDisplayMetrics().density);
+                row.setPadding(unit*2,unit,unit*2,unit);
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                android.widget.ImageView image = new android.widget.ImageView(host);
+                row.addView(image,unit*12,unit*7);
+                com.bumptech.glide.Glide.with(host).load(covers.get(index).getCardImageUrl()).into(image);
+                row.addView(super.getView(index,null,row),-1,-2);
+                return row;
+            }
+        },(d,i) -> { if (owner.equals(prefs.tabletAccountKey(KEY))) actions.get(i).run(); });
+        dialog.show();
+    }
+
+    private static void playList(Activity host,List<Video> videos) {
+        if (com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.disconnected(host)) {
+            com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.playSaved(host,videos);
+            return;
+        }
+        Playlist queue = Playlist.instance();
+        queue.setCurrent(videos.get(0));
+        queue.replaceUpcoming(videos.subList(1,videos.size()));
+        PlaybackPresenter.instance(host).openVideo(videos.get(0));
+    }
+
+    private static void manage(Activity host,String owner,String name,List<Video> videos) {
+        String[] options = {host.getString(R.string.pad_all_videos),host.getString(R.string.pad_edit_list),
+                host.getString(R.string.pad_rename_list),host.getString(R.string.tablet_delete)};
+        new AlertDialog.Builder(host).setTitle(name).setItems(options,(dialog,index) -> {
+            if (!owner.equals(AppPrefs.instance(host).tabletAccountKey(KEY))) return;
+            if (index == 0) {
+                playList(host,videos);
+            } else if (index == 1) {
+                new OrderEditor<>(host,videos,PlayerPanel::describe,true).show(host,R.string.pad_edit_list,
+                        draft -> { if (!draft.isEmpty()) writeList(host,owner,name,name,draft); },null);
+            } else if (index == 2) {
+                EditText title = new EditText(host);
+                title.setSingleLine();
+                title.setText(name);
+                AlertDialog edit = new AlertDialog.Builder(host).setView(title).setTitle(R.string.pad_rename_list)
+                        .setPositiveButton(R.string.pad_save,null).setNegativeButton(android.R.string.cancel,null).show();
+                edit.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                    String next = title.getText().toString().trim();
+                    if (next.isEmpty() || (!name.equals(next) && read(host,owner).has(next))) {
+                        title.setError(host.getString(R.string.pad_exists));
+                        return;
+                    }
+                    edit.dismiss();
+                    writeList(host,owner,name,next,videos);
+                });
+            } else new AlertDialog.Builder(host).setMessage(R.string.pad_delete_list)
+                    .setNegativeButton(android.R.string.cancel,null)
+                    .setPositiveButton(R.string.tablet_delete,(d,i) -> writeList(host,owner,name,null,videos)).show();
+        }).show();
+    }
+
+    private static void writeList(Activity host,String owner,String name,String next,List<Video> videos) {
+        if (!owner.equals(AppPrefs.instance(host).tabletAccountKey(KEY))) return;
+        JSONObject data = read(host,owner);
+        data.remove(name);
+        if (next != null) {
+            JSONArray rows = new JSONArray();
+            for (Video video : videos) rows.put(video.toString());
+            try { data.put(next,rows); } catch (JSONException ignored) { return; }
+        }
+        AppPrefs.instance(host).setData(owner,data.toString());
+        library(host);
+    }
+
+    private static String describe(Video video) {
+        String channel = video.getAuthor();
+        return video.getTitle() + (channel == null ? "" : "\n" + channel)
+                + (video.getDurationMs() <= 0 ? "" : " · " + android.text.format.DateUtils.formatElapsedTime(video.getDurationMs()/1000));
     }
 
     private static JSONObject read(Activity host, String owner) {
@@ -134,6 +442,13 @@ final class PlayerPanel {
         name.setHint(R.string.pad_list_name);
         AlertDialog dialog = new AlertDialog.Builder(host).setTitle(R.string.pad_save_queue).setView(name)
                 .setPositiveButton(R.string.pad_save,null).setNegativeButton(android.R.string.cancel,null).show();
+        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        name.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        name.setOnEditorActionListener((v,action,event) -> {
+            if (action != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            return true;
+        });
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String title = name.getText().toString().trim();
             if (!owner.equals(AppPrefs.instance(host).tabletAccountKey(KEY))) {

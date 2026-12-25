@@ -94,6 +94,14 @@ public final class OfflinePlayer extends Activity {
                     completed = true;
                     getSharedPreferences("offline",0).edit().remove(name+".position")
                             .putLong(name+".completed",System.currentTimeMillis()).apply();
+                    java.util.ArrayList<String> remaining = getIntent().getStringArrayListExtra("queue");
+                    while (remaining != null && !remaining.isEmpty()) {
+                        String next = remaining.remove(0);
+                        if (!next.matches("[a-zA-Z0-9_-]+[.]mp4") || !new File(OfflineVideos.folder(OfflinePlayer.this),next).isFile()) continue;
+                        startActivity(new android.content.Intent(OfflinePlayer.this,OfflinePlayer.class)
+                                .putExtra("file",next).putStringArrayListExtra("queue",remaining));
+                        break;
+                    }
                     finish();
                 }
             }

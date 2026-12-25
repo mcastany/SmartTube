@@ -6,9 +6,9 @@ import java.io.*;
 import java.net.*;
 import java.util.Locale;
 
-final class OfflineCaptions {
+public final class OfflineCaptions {
     private OfflineCaptions() {}
-    static void save(MediaItemFormatInfo media, File target) {
+    public static void save(MediaItemFormatInfo media, File target) {
         HttpURLConnection conn = null;
         File part = new File(target + ".captions.part");
         try {

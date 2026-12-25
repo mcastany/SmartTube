@@ -130,10 +130,11 @@ public class GDriveBackupManager {
 
     private void startBackup(String backupDir) {
         // First, copy to the backup dir
-        File source = new File(FileHelpers.getExternalMediaDirectory(mContext), "data");
+        File source = new File(mContext.getCacheDir(), "portable-settings");
         new BackupAndRestoreManager(mContext).backupToDir(source);
         File zipFile = new File(mContext.getCacheDir(), BACKUP_NAME);
         ZipHelper.zipFolder(source, zipFile, null);
+        FileHelpers.delete(source);
 
         Observable<Void> uploadFile = DriveService.uploadFile(zipFile, Uri.parse(String.format("%s/%s", backupDir, BACKUP_NAME)));
 
@@ -170,24 +171,7 @@ public class GDriveBackupManager {
                     if (names == null)
                         return;
 
-                    // remove old data
-                    for (String dataDir : mDataDirs) {
-                        FileHelpers.delete(dataDir);
-                    }
-
-                    for (String name : names) {
-                        if (name == null)
-                            continue;
-
-                        MessageHelpers.showLongMessage(mContext, mContext.getString(R.string.app_restore) + "\n" + name);
-
-                        DriveService.getFile(Uri.parse(String.format("%s/%s", backupDir, name)))
-                                .blockingSubscribe(inputStream -> FileHelpers.copy(inputStream, new File(mSharedPrefs, fixAltPackageName(name))));
-                    }
-
-                    // NOTE: Don't restart the app, just kill. The reboot will broke the files.
-                    // To apply settings we need to kill the app
-                    new Handler(mContext.getMainLooper()).postDelayed(() -> Runtime.getRuntime().exit(0), 1_000);
+                    MessageHelpers.showLongMessage(mContext,R.string.pad_bad_backup);
                 }, error -> {
                     if (onError != null)
                         onError.run();
@@ -201,22 +185,7 @@ public class GDriveBackupManager {
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(inputStream -> {
-                    File zipFile = new File(mContext.getCacheDir(), BACKUP_NAME);
-                    FileHelpers.copy(inputStream, zipFile);
-
-                    File sharedPrefs = new File(mSharedPrefs);
-
-                    // remove old data
-                    for (String dataDir : mDataDirs) {
-                        FileHelpers.delete(dataDir);
-                    }
-
-                    if (ZipHelper.hasDirectories(zipFile)) { // the new format, dirs: /files /share_prefs
-                        ZipHelper.unzipToFolder(zipFile, new File(mRootDir));
-                    } else { // the old format: only xml files
-                        ZipHelper.unzipToFolder(zipFile, sharedPrefs);
-                    }
-                    fixFileNames(sharedPrefs);
+                    PortableSettings.restoreCloud(inputStream,mContext.getCacheDir(),new File(mFilesDir));
 
                     // NOTE: Don't restart the app, just kill. The reboot will broke the files.
                     // To apply settings we need to kill the app

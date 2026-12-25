@@ -23,6 +23,15 @@ public final class OfflineVideos {
     public static final int SECTION = 190004213;
     private static volatile MediaItemFormatInfo current;
 
+    public static MediaItemFormatInfo captionSource(String id) {
+        MediaItemFormatInfo source = current;
+        if (id == null || source == null || !id.equals(source.getVideoId()) || source.getSubtitles() == null) return null;
+        for (com.liskovsoft.mediaserviceinterfaces.data.MediaSubtitle track : source.getSubtitles()) {
+            if (track != null && track.getBaseUrl() != null && track.getBaseUrl().startsWith("https://")) return source;
+        }
+        return null;
+    }
+
     private static final Map<String, Job> jobs = new LinkedHashMap<>();
     private static final java.util.concurrent.atomic.AtomicLong changes = new java.util.concurrent.atomic.AtomicLong();
 
@@ -249,6 +258,24 @@ public final class OfflineVideos {
             paused = job != null && job.paused;
         }
 
+        public int category() {
+            if (job == null) return 5;
+            if (paused) return 3;
+            if ("Waiting for network".equals(status) || "Queued".equals(status)) return 2;
+            return active ? 1 : 4;
+        }
+
+        public boolean canPrioritize() {
+            return active && "Queued".equals(status);
+        }
+
+        public void prioritize() {
+            synchronized (jobs) {
+                if (jobs.get(file.getName()) == job && "Queued".equals(job.status))
+                    DownloadWorker.priority.set(file.getName().replace(".mp4",""));
+            }
+        }
+
         public boolean sameVideo(Card other) {
             return file.equals(other.file) && job == other.job;
         }
@@ -362,6 +389,17 @@ public final class OfflineVideos {
         resumeWaiting(context);
     }
 
+    public static void playSaved(Context context, List<Video> videos) {
+        ArrayList<String> files = new ArrayList<>();
+        for (Video video : videos) {
+            String name = video.videoId + ".mp4";
+            if (name.matches("[a-zA-Z0-9_-]+[.]mp4") && new File(folder(context),name).isFile()) files.add(name);
+        }
+        if (files.isEmpty()) { message(context,context.getString(R.string.tablet_empty)); return; }
+        Intent intent = new Intent(context,OfflinePlayer.class).putExtra("file",files.remove(0));
+        context.startActivity(intent.putStringArrayListExtra("queue",files));
+    }
+
     public static void resumeWaiting(Context context) {
         synchronized (jobs) {
             for (Map.Entry<String, ?> entry : pending(context).getAll().entrySet()) {
@@ -402,6 +440,25 @@ public final class OfflineVideos {
         chooseQuality(activity, video, false);
     }
 
+    private static String space(Context context) {
+        long limit = storageLimit(context);
+        long free = folder(context).getUsableSpace();
+        return context.getString(R.string.tablet_space, android.text.format.Formatter.formatFileSize(context,used(context)),
+                android.text.format.Formatter.formatFileSize(context,free)) + (limit <= 0 ? "" :
+                "\n" + context.getString(R.string.pad_budget,android.text.format.Formatter.formatFileSize(context,limit),
+                        android.text.format.Formatter.formatFileSize(context,Math.max(0,limit-used(context)))));
+    }
+
+    private static void notifications(Context activity) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED && !prefs(activity).getBoolean("askedNotifications",false)) {
+            prefs(activity).edit().putBoolean("askedNotifications",true).apply();
+            new android.app.AlertDialog.Builder(activity).setMessage(R.string.pad_notify)
+                    .setNegativeButton(android.R.string.cancel,null)
+                    .setPositiveButton(android.R.string.ok,(d,i) -> ((android.app.Activity) activity).requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 5342)).show();
+        }
+    }
+
     public static void chooseQuality(Context activity, Video video, boolean playlist) {
         if (!(activity instanceof android.app.Activity) || ((android.app.Activity) activity).isFinishing()) {
             message(activity, activity.getString(R.string.tablet_open_video));
@@ -417,16 +474,14 @@ public final class OfflineVideos {
                         : "   · " + activity.getString(R.string.pad_unknown_size);
             }
         }
-        if (android.os.Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-                != android.content.pm.PackageManager.PERMISSION_GRANTED && !prefs(activity).getBoolean("askedNotifications",false)) {
-            prefs(activity).edit().putBoolean("askedNotifications",true).apply();
-            ((android.app.Activity) activity).requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 5342);
-        }
         new android.app.AlertDialog.Builder(activity)
-                .setTitle(playlist ? activity.getString(R.string.tablet_list_quality) : activity.getString(R.string.tablet_quality))
+                .setTitle(activity.getString(playlist ? R.string.tablet_list_quality : R.string.tablet_quality) + "\n" + space(activity))
                 .setItems(labels, (dialog, index) -> {
                     if (playlist) loadPlaylist((android.app.Activity) activity, video, heights[index]);
-                    else enqueue(activity.getApplicationContext(), video, heights[index], true);
+                    else {
+                        enqueue(activity.getApplicationContext(), video, heights[index], true);
+                        notifications(activity);
+                    }
                 }).setNegativeButton(android.R.string.cancel, null).show();
     }
 
@@ -502,12 +557,10 @@ public final class OfflineVideos {
                     return;
                 }
                 long estimate = 0;
+                int unknown = 0;
                 for (Video item : videos.values()) {
                     long bytes = TabletPolicy.estimateBytes(item.getDurationMs() / 1000, height);
-                    if (bytes == 0) {
-                        estimate = 0;
-                        break;
-                    }
+                    if (bytes <= 0) { unknown++; continue; }
                     estimate += bytes;
                 }
                 String size = estimate > 0 ? "≈ " + android.text.format.Formatter.formatFileSize(context, estimate)
@@ -515,11 +568,14 @@ public final class OfflineVideos {
                 new android.app.AlertDialog.Builder(activity)
                         .setTitle(context.getString(R.string.tablet_bulk, videos.size()))
                         .setMessage(context.getString(R.string.tablet_bulk_size, height, android.text.format.Formatter.formatFileSize(
-                                context, folder(context).getUsableSpace())) + "\n" + size)
+                                context, folder(context).getUsableSpace())) + "\n" + size
+                                + (unknown == 0 ? "" : " · " + context.getString(R.string.pad_unknown_count,unknown))
+                                + "\n" + space(activity))
                         .setNegativeButton(android.R.string.cancel, null)
                         .setPositiveButton(R.string.tablet_download_one, (dialog, which) -> {
                             for (Video video : videos.values()) enqueue(context, video, height, false);
                             message(context, context.getString(R.string.tablet_list_queued));
+                            notifications(activity);
                         }).show();
             });
         }, "Playlist reader").start();

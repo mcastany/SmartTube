@@ -203,6 +203,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         mPlaybackPresenter.onButtonLongClicked(R.id.lb_control_closed_captioning, getButtonState(R.id.lb_control_closed_captioning));
     }
 
+    boolean bufferingNow() { return mExoPlayerController.isBuffering(); }
+
     List<Video> chapters() {
         return panelItems(true);
     }

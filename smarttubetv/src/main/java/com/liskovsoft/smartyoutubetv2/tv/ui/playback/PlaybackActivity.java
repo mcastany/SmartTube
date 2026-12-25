@@ -1,5 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoLoaderController;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import android.annotation.TargetApi;
 import android.app.PictureInPictureParams;
 import android.os.Build;
@@ -42,6 +44,7 @@ public class PlaybackActivity extends LeanbackActivity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.fragment_playback);
+        queueOwner = com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(this).tabletAccountKey("resume_queue");
         Fragment fragment =
                 getSupportFragmentManager().findFragmentByTag(getString(R.string.playback_tag));
         if (fragment instanceof PlaybackFragment) {
@@ -59,6 +62,19 @@ public class PlaybackActivity extends LeanbackActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (shield != null && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_UP) unlockTouch();
+            return true;
+        }
+        if (shield == null && event.isCtrlPressed() && event.getAction() == KeyEvent.ACTION_DOWN &&
+                mPlaybackFragment != null && mPlaybackFragment.isEngineInitialized() &&
+                com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this)) {
+            switch (event.getKeyCode()) {
+                case KeyEvent.KEYCODE_K: mPlaybackFragment.setPlayWhenReady(!mPlaybackFragment.getPlayWhenReady()); return true;
+                case KeyEvent.KEYCODE_J: mPlaybackFragment.setPositionMs(Math.max(0,mPlaybackFragment.getPositionMs()-10000)); return true;
+                case KeyEvent.KEYCODE_L: mPlaybackFragment.setPositionMs(mPlaybackFragment.getPositionMs()+10000); return true;
+            }
+        }
         if (mPlaybackFragment != null) {
             mPlaybackFragment.onDispatchKeyEvent(event);
         }
@@ -66,7 +82,28 @@ public class PlaybackActivity extends LeanbackActivity {
         return super.dispatchKeyEvent(event);
     }
 
+    private String queueOwner;
     private boolean toolbarGesture;
+    private android.widget.FrameLayout shield;
+
+    private void lockTouch() {
+        shield = new android.widget.FrameLayout(this);
+        shield.setClickable(true);
+        android.widget.Button unlock = new android.widget.Button(this);
+        unlock.setText(R.string.pad_unlock_touch);
+        unlock.setOnClickListener(v -> unlockTouch());
+        shield.addView(unlock,new android.widget.FrameLayout.LayoutParams(-2,-2,
+                android.view.Gravity.TOP | android.view.Gravity.END));
+        addContentView(shield,new android.view.ViewGroup.LayoutParams(-1,-1));
+        unlock.requestFocus();
+        mPlaybackFragment.showControls(false);
+    }
+
+    private void unlockTouch() {
+        if (shield == null) return;
+        ((android.view.ViewGroup)shield.getParent()).removeView(shield);
+        shield = null;
+    }
     private boolean minimizeGesture, minimized;
     private float startX, startY;
 
@@ -86,6 +123,7 @@ public class PlaybackActivity extends LeanbackActivity {
     }
 
     @Override public void onBackPressed() {
+        if (shield != null) { unlockTouch(); return; }
         if (!minimize()) super.onBackPressed();
     }
 
@@ -302,6 +340,9 @@ public class PlaybackActivity extends LeanbackActivity {
 
     @Override
     protected void onPause() {
+        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this) && queueOwner != null &&
+                queueOwner.equals(com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(this).tabletAccountKey("resume_queue")))
+            PlayerPanel.rememberQueue(this,mPlaybackFragment);
         if (mPlaybackFragment != null) mPlaybackFragment.resetTabletGestures();
         boolean hasDialogBug = AppDialogPresenter.instance(this).isDialogShown() && Build.VERSION.SDK_INT <= 23;
         boolean isScreenOff = getPlayerData().getBackgroundMode() != PlayerData.BACKGROUND_MODE_DEFAULT && Utils.isHardScreenOff(this);
@@ -447,6 +488,7 @@ public class PlaybackActivity extends LeanbackActivity {
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        if (shield != null) return super.dispatchTouchEvent(event);
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) toolbarGesture = hitsTouchBar(event) || hitsTransport(event);
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) minimized = false;
         if (minimized) return true;
@@ -501,6 +543,8 @@ public class PlaybackActivity extends LeanbackActivity {
         mini.setOnClickListener(v -> minimize());
         android.widget.Button panel = textAction(bar, getString(R.string.pad_up_next), 100);
         panel.setOnClickListener(v -> PlayerPanel.open(this, mPlaybackFragment));
+        android.widget.Button chapters = textAction(bar,getString(R.string.chapters),112);
+        chapters.setOnClickListener(v -> PlayerPanel.timeline(this,mPlaybackFragment));
         android.widget.Button captions = textAction(bar, "CC", 48);
         captions.setContentDescription(getString(R.string.subtitle_category_title));
         captions.setOnClickListener(v -> mPlaybackFragment.chooseCaptions());
@@ -517,23 +561,63 @@ public class PlaybackActivity extends LeanbackActivity {
             if (!value.contentEquals(speed.getText())) speed.setText(value);
             if (mini.getVisibility() == android.view.View.VISIBLE) {
                 int width = bar.getRootView().getWidth();
-                speed.setVisibility(width >= dp(520) ? android.view.View.VISIBLE : android.view.View.GONE);
-                captions.setVisibility(width >= dp(450) ? android.view.View.VISIBLE : android.view.View.GONE);
-                panel.getLayoutParams().width = width < dp(400) ? dp(48) : dp(106);
-                String title = width < dp(400) ? "☷" : getString(R.string.pad_up_next);
+                float scale = Math.max(1,getResources().getConfiguration().fontScale);
+                boolean showChapters = width >= dp(470) && !mPlaybackFragment.chapters().isEmpty();
+                chapters.setVisibility(showChapters ? 0 : 8);
+                int budget = width - (showChapters ? dp(112) : 0);
+                speed.setVisibility(budget >= dp(560) && scale < 1.4f ? android.view.View.VISIBLE : android.view.View.GONE);
+                captions.setVisibility(budget >= dp(490) && scale < 1.6f ? android.view.View.VISIBLE : android.view.View.GONE);
+                int count = PlayerPanel.queueSize();
+                String suffix = count == 0 ? "" : " " + count;
+                String label = getString(R.string.pad_up_next) + suffix;
+                boolean compact = budget < dp(455) || panel.getPaint().measureText(label) > dp(106);
+                panel.getLayoutParams().width = compact ? dp(72) : dp(128);
+                int icon = compact ? android.R.drawable.ic_menu_sort_by_size : 0;
+                if (!Integer.valueOf(icon).equals(panel.getTag())) {
+                    panel.setTag(icon);
+                    panel.setCompoundDrawablesRelativeWithIntrinsicBounds(icon,0,0,0);
+                }
+                String title = compact ? suffix : label;
+                String chapterLabel = getString(R.string.chapters);
+                if (showChapters) {
+                    for (com.liskovsoft.smartyoutubetv2.common.app.models.data.Video chapter : mPlaybackFragment.chapters()) {
+                        if (chapter.startTimeMs <= mPlaybackFragment.getPositionMs() && chapter.title != null)
+                            chapterLabel = chapter.title;
+                    }
+                    chapters.setContentDescription(getString(R.string.chapters) + " · " + chapterLabel);
+                    chapters.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                }
+                if (!chapterLabel.contentEquals(chapters.getText())) chapters.setText(chapterLabel);
+
                 if (!title.contentEquals(panel.getText())) panel.setText(title);
-                panel.setContentDescription(getString(R.string.pad_up_next));
+                panel.setContentDescription(label);
             }
         });
     }
 
     private void showPlayerMenu() {
         boolean locked = getRequestedOrientation() == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED;
+        VideoLoaderController loader = PlaybackPresenter.instance(this).getController(VideoLoaderController.class);
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.Video playing = mPlaybackFragment.getVideo();
+        boolean canBookmark = playing != null && playing.hasVideo() && !playing.isLive;
+        boolean chapters = !mPlaybackFragment.chapters().isEmpty();
+        boolean transcript = playing != null && com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.captionSource(playing.videoId) != null;
         String[] actions = {getString(R.string.tablet_save), getString(R.string.video_speed),
                 getString(R.string.subtitle_category_title), getString(R.string.player_sleep_timer),
                 getString(locked ? R.string.tablet_unlock : R.string.tablet_lock),
-                getString(expanded ? R.string.pad_hide_extra : R.string.pad_show_extra)};
-        new android.app.AlertDialog.Builder(this).setItems(actions,(dialog,index) -> {
+                getString(expanded ? R.string.pad_hide_extra : R.string.pad_show_extra),
+                getString(R.string.pad_lock_touch),getString(R.string.pad_mark),
+                getString(loader != null && loader.stoppingAfterCurrent() ? R.string.pad_keep_playing : R.string.pad_until_end),
+                chapters ? getString(R.string.chapters) : getString(R.string.pad_transcript)};
+        java.util.List<Integer> ids = new java.util.ArrayList<>();
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        for (int i=0;i<actions.length;i++) {
+            if (i == 9 && !chapters && !transcript || i == 7 && !canBookmark || i == 8 && loader == null) continue;
+            ids.add(i);
+            labels.add(actions[i]);
+        }
+        new android.app.AlertDialog.Builder(this).setItems(labels.toArray(new String[0]),(dialog,row) -> {
+            int index = ids.get(row);
             if (mPlaybackFragment == null || !mPlaybackFragment.isEngineInitialized()) return;
             switch (index) {
                 case 0:
@@ -552,6 +636,10 @@ public class PlaybackActivity extends LeanbackActivity {
                             : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED);
                     break;
                 case 5: expanded = !expanded; refreshTransport(); break;
+                case 6: lockTouch(); break;
+                case 7: PlayerPanel.bookmark(this,mPlaybackFragment); break;
+                case 8: if (loader != null) loader.toggleStopAfter(); break;
+                case 9: PlayerPanel.timeline(this,mPlaybackFragment); break;
             }
         }).show();
     }

@@ -27,7 +27,6 @@ public class BackupReceiverActivity extends Activity {
         // READ_EXTERNAL_STORAGE.
         if (PermissionHelpers.hasStoragePermissions(this) || AppInfoHelpers.getRealSdkVersion(this) > 29) {
             restoreData();
-            finish();
         } else {
             mPendingHandler = this::restoreData;
             PermissionHelpers.verifyStoragePermissions(this);
@@ -38,7 +37,8 @@ public class BackupReceiverActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
 
-        mRestoreHelper.handleIncomingZip(intent);
+        setIntent(intent);
+        restoreData();
     }
 
     @Override
@@ -48,6 +48,7 @@ public class BackupReceiverActivity extends Activity {
                 if (mPendingHandler != null) {
                     mPendingHandler.run();
                     mPendingHandler = null;
+                    return;
                 }
             }
             finish();
@@ -55,6 +56,15 @@ public class BackupReceiverActivity extends Activity {
     }
 
     private void restoreData() {
-        mRestoreHelper.handleIncomingZip(getIntent());
+        Intent incoming = getIntent();
+        new android.app.AlertDialog.Builder(this)
+                .setMessage(com.liskovsoft.smartyoutubetv2.common.R.string.pad_import)
+                .setNegativeButton(android.R.string.cancel,(d,i) -> finish())
+                .setOnCancelListener(d -> finish())
+                .setPositiveButton(android.R.string.ok,(d,i) -> {
+                    if (getIntent() != incoming) return;
+                    mRestoreHelper.handleIncomingZip(incoming);
+                    finish();
+                }).show();
     }
 }

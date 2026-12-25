@@ -77,15 +77,50 @@ final class TabletSettings {
                 for (int index : sections[i]) {
                     if (all || labels[index].toLowerCase(Locale.ROOT).contains(query)) {
                         add(section, labels[index], unit, () -> {
-                            if (index != 5 && index != 7) dialog.dismiss();
+                            if (index == 3 || index == 4) dialog.dismiss();
                             select.run(index);
                         });
                     }
                 }
+                if (i == 0) {
+                    String density = host.getString(R.string.pad_card_size);
+                    String[] choices = {host.getString(R.string.pad_compact),host.getString(R.string.pad_default_cards),
+                            host.getString(R.string.pad_roomy)};
+                    if (all || (density + " " + java.util.Arrays.toString(choices)).toLowerCase(Locale.ROOT).contains(query)) {
+                        float scale = ui.getVideoGridScale();
+                        int checked = scale < 0.95f ? 0 : scale > 1.05f ? 2 : 1;
+                        add(section,density + " · " + choices[checked],unit,() ->
+                                new android.app.AlertDialog.Builder(host).setTitle(density)
+                                        .setSingleChoiceItems(choices,checked,(d,n) -> {
+                                            ui.setVideoGridScale(new float[]{0.82f,1f,1.22f}[n]);
+                                            d.dismiss();
+                                            dialog.dismiss();
+                                            host.recreate();
+                                        }).show());
+                    }
+                }
                 if (groups[i] == R.string.pad_all) {
+                    if (!query.isEmpty()) {
+                        int[] controls = {R.string.tablet_wifi, R.string.tablet_cleanup, R.string.tablet_storage,
+                                R.string.pad_limit, R.string.video_speed, R.string.subtitle_category_title};
+                        int[] aliases = {R.string.pad_wifi_terms,R.string.pad_cleanup_terms,R.string.pad_storage_terms,
+                                R.string.pad_limit_terms,R.string.pad_speed_terms,R.string.pad_sub_terms};
+                        for (int j=0; j<controls.length; j++) {
+                            int choice = j;
+                            String title = host.getString(controls[j]);
+                            String terms = title + " " + host.getString(aliases[j]);
+                            if (!terms.toLowerCase(Locale.ROOT).contains(query)) continue;
+                            String path = host.getString(j < 4 ? R.string.tablet_downloads : R.string.settings_player);
+                            add(section, path + "  ›  " + title, unit, () -> {
+                                if (choice < 4) TabletOptions.downloadControl(host,choice);
+                                else if (choice == 4) com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.PlayerSettingsPresenter.instance(host).showSpeed();
+                                else com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.SubtitleSettingsPresenter.instance(host).show();
+                            });
+                        }
+                    }
                     for (SettingsItem entry : legacy) {
-                        if (all || entry.title.toLowerCase(Locale.ROOT).contains(query))
-                            add(section, entry.title, unit, () -> {dialog.dismiss(); entry.onClick.run();});
+                        if (all || (entry.title.toLowerCase(Locale.ROOT).contains(query) && !entry.title.equals(host.getString(R.string.subtitle_category_title))))
+                            add(section, entry.title, unit, entry.onClick);
                     }
                 }
                 if (section.getChildCount() == 0) continue;

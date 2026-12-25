@@ -27,7 +27,7 @@ Video grids and horizontal rows size cards to fit the available width after padd
 - Minimize to browse during playback. Drag to a corner, pinch to resize, tap or double-tap to expand, or flick outward past a side edge to close. Previous, play/pause and next are along the bottom of the floating window.
 - Downloads offer a maximum resolution of 360p, 480p, 720p or 1080p. Use the menu on a finite playlist to load its pages and confirm the queue. Live videos, unavailable formats and existing files may be skipped. Wi-Fi only applies to offline video downloads.
 - Watched cleanup defaults to **Never**. After enabling it, completed offline videos are eligible for removal after 1, 7 or 30 days when Browse resumes. This affects the shared download library. Pausing an unfinished replay clears the completion date.
-- Export and import use the Android document picker. The JSON file contains the color scheme, saved Home row order, Wi-Fi rule and retention period. It excludes accounts, watch history, app update sources and media files. Use Backup/Restore for the existing full backup options.
+- Export and import use the Android document picker. The JSON file contains the color scheme, saved Home row order, Wi-Fi rule and retention period. It excludes accounts, watch history, app update sources and media files. Backup/Restore transfers portable settings, local playlists and bookmarks. It keeps passwords, login sessions, device links and update sources on the destination. Legacy XML-only backups cannot be restored. Keep older backup files private.
 - Automatic update downloads still require Android installation approval. New release notes appear once after an upgrade.
 
 ### Tablet previews
@@ -52,6 +52,15 @@ Tested the ARM64 debug build on an Android 15 tablet emulator. The [original aud
 - [Portrait player](docs/tablet/play5.jpg) and [landscape player](docs/tablet/wide5.jpg) show the same stream across rotation. Check that the time labels stay clear of both action rows.
 - [Downloads after offline startup](docs/tablet/offline5.jpg) still shows the local thumbnail and metadata. [Playback after relaunch](docs/tablet/offlineplay5.jpg) resumed at 5:45.
 - Rotate Downloads from portrait to landscape and back. Check that a tap plays the card and the overflow button opens the action menu without starting playback.
+
+## SmartTube 33.1.0
+
+- Playlists → Local lists saved queues and bookmarks for the active account or guest. Choose a list to play, edit, rename or delete it. Offline playback skips videos without a downloaded file. A saved queue snapshot can be reopened here. Private playback does not create one.
+- In the player, open More for a timestamp bookmark, touch lock or stop after this video. Back unlocks. Open Chapters to search and jump. Transcript search uses the preferred available WebVTT or TTML track and depends on caption availability.
+- In History or Subscriptions choose Filter → Search more to keep loading pages. Cancel stops further pages. Filters last for the current browsing session.
+- Downloads → Manage filters by status and offers pause all, retry failed and a view of watched, unprotected videos. Select a queued video to prioritize it. Notifications are optional.
+- Settings → Tablet offers compact, standard and comfortable video cards. Search settings for storage, Wi-Fi, retention, speed or subtitles.
+- Keyboard shortcuts use Ctrl with F for Search, H for Home, D for Downloads, comma for Settings and R to refresh Home. During playback Ctrl+J and Ctrl+L seek ten seconds and Ctrl+K pauses or resumes.
 
 ## Current touch styling
 

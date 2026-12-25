@@ -63,6 +63,30 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
     }
 
     @Override public View onCreateView(android.view.LayoutInflater inflater, android.view.ViewGroup container, Bundle state) {
+        if (mDialogData instanceof CategoryEmptyError && getActivity() instanceof BrowseActivity
+                && TabletUi.enabled(requireContext()) && getString(R.string.tablet_retry).equals(mDialogData.getActionText())) {
+            BrowseActivity host = (BrowseActivity)getActivity();
+            int unit = Math.round(8 * getResources().getDisplayMetrics().density);
+            ScrollView scroll = new ScrollView(host);
+            scroll.setFillViewport(true);
+            LinearLayout body = new LinearLayout(host);
+            body.setGravity(Gravity.CENTER);
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setPadding(unit*3,unit*9,unit*3,unit*3);
+            scroll.addView(body);
+            TextView detail = new TextView(host);
+            detail.setText(mDialogData.getMessage());
+            detail.setGravity(Gravity.CENTER);
+            detail.setTextSize(18);
+            detail.setPadding(0,0,0,unit*2);
+            body.addView(detail);
+            action(body,getString(R.string.tablet_retry),mDialogData::onAction,true,unit);
+            if (com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.used(host) > 0) {
+                action(body,getString(R.string.pad_open_downloads),() -> BrowsePresenter.instance(host)
+                        .selectSection(com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.SECTION),false,unit);
+            }
+            return scroll;
+        }
         if (mDialogData instanceof SignInError && getActivity() instanceof BrowseActivity && TabletUi.enabled(requireContext())) {
             BrowsePresenter presenter = BrowsePresenter.instance(requireContext());
             boolean home = presenter.isHomeSection();
@@ -85,7 +109,7 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
         scroll.addView(body);
         TextView title = new TextView(host);
         title.setGravity(Gravity.CENTER);
-        title.setText(home ? R.string.pad_discover : playlists ? R.string.header_playlists : R.string.header_subscriptions);
+        title.setText(home ? R.string.pad_discover : playlists ? R.string.header_playlists : R.string.pad_follow);
         title.setTextSize(24);
         title.setTextColor(0xffffffff);
         body.addView(title);
@@ -100,6 +124,9 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
             action(body, getString(R.string.pad_find), host::findVideos, true, unit);
             action(body, getString(R.string.pad_explore), host::explore, false, unit);
         }
+        else if (playlists) action(body, getString(R.string.pad_lists),
+                () -> com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlayerPanel.library(host), false, unit);
+        else action(body, getString(R.string.pad_channels), host::findVideos, false, unit);
         action(body, mDialogData.getActionText(), mDialogData::onAction, !home, unit);
         return scroll;
     }

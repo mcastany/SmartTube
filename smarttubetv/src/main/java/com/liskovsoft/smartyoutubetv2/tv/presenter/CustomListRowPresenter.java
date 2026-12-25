@@ -43,6 +43,32 @@ public class CustomListRowPresenter extends ListRowPresenter {
         });
     }
 
+    @Override protected void onBindRowViewHolder(RowPresenter.ViewHolder holder,Object item) {
+        super.onBindRowViewHolder(holder,item);
+        if (!(item instanceof ListRow) || holder.getHeaderViewHolder() == null) return;
+        android.view.View header = holder.getHeaderViewHolder().view;
+        android.content.Context context = header.getContext();
+        if (!(context instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity) || !TabletUi.enabled(context)) return;
+        ListRow row = (ListRow)item;
+        ObjectAdapter adapter = row.getAdapter();
+        if (!(adapter instanceof VideoGroupObjectAdapter) || row.getHeaderItem() == null) return;
+        String title = row.getHeaderItem().getName();
+        android.widget.TextView label = header.findViewById(androidx.leanback.R.id.row_header);
+        if (label == null && header instanceof android.widget.TextView) label = (android.widget.TextView)header;
+        if (label == null) return;
+        label.setText(title + "    ›  " + context.getString(com.liskovsoft.smartyoutubetv2.tv.R.string.pad_all_row));
+        header.setOnClickListener(v -> {
+            java.util.List<com.liskovsoft.smartyoutubetv2.common.app.models.data.Video> videos =
+                    new java.util.ArrayList<>(((VideoGroupObjectAdapter)adapter).getAll());
+            if (videos.isEmpty()) return;
+            String[] names = new String[videos.size()];
+            for (int i=0;i<names.length;i++) names[i] = videos.get(i).getTitle();
+            new android.app.AlertDialog.Builder(context).setTitle(title).setItems(names,(dialog,index) ->
+                    com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter.instance(context)
+                            .onVideoItemClicked(videos.get(index))).setNegativeButton(android.R.string.cancel,null).show();
+        });
+    }
+
     public CustomListRowPresenter() {
         this(false);
     }

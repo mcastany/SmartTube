@@ -183,7 +183,7 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
     }
 
     private void loadSearchResult(String searchText) {
-        Log.d(TAG, "Start search for '%s'", searchText);
+
 
         disposeActions();
         getView().showProgressBar(true);
@@ -191,12 +191,18 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
         ContentService contentService = getContentService();
 
         getView().clearSearch();
+        getView().searchStatus(searchText, true, false);
+        if (OfflineVideos.disconnected(getContext()) && getView().isTabletSearch()) {
+            getView().showProgressBar(false);
+            getView().searchStatus(searchText, false, true);
+            return;
+        }
 
         mLoadAction = contentService.getSearchObserve(searchText,
                 mUploadDateOptions | mDurationOptions | mTypeOptions | mFeatureOptions | mSortingOptions)
                 .subscribe(
                         mediaGroups -> {
-                            Log.d(TAG, "Receiving results for '%s'", searchText);
+
                             for (MediaGroup mediaGroup : mediaGroups) {
                                 VideoGroup group = VideoGroup.from(mediaGroup);
                                 startPlayFirstVideo(group);
@@ -208,11 +214,13 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
                             Log.e(TAG, "loadSearchData error: %s", error.getMessage());
                             if (getView() != null) {
                                 getView().showProgressBar(false);
+                                getView().searchStatus(searchText, false, true);
                             }
                         },
                         () -> {
                             if (getView() != null) {
                                 getView().showProgressBar(false);
+                                getView().searchStatus(searchText, false, false);
                             }
                         }
                 );

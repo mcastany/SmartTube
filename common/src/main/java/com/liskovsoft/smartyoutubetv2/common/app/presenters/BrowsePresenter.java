@@ -131,6 +131,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             return;
         }
 
+        if (touchBrowse()) initSectionMapping(); // Rebuild localized titles after recreation.
         updateSections();
 
         // Move default focus
@@ -724,6 +725,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     private static final String HOME_ORDER = "touch_home_order";
     private final List<String> homeOrder = new ArrayList<>();
+    private final java.util.Set<String> resumeIds = new java.util.HashSet<>();
     private boolean hasResume;
     private boolean homeError;
 
@@ -796,6 +798,13 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             if (group.isEmpty()) return false;
             group.setTitle(resumeTitle);
             group.setId(RESUME_ROW);
+            for (Video item : group.getVideos()) resumeIds.add(item.videoId);
+        }
+        if (group.getId() != RESUME_ROW && !resumeIds.isEmpty() && group.getVideos() != null
+                && group.getVideos().size() > 5 && group.getPosition() <= 0 && !group.getVideos().get(0).hasPlaylist()) {
+            // Stable partition keeps sparse rows and every video accessible.
+            java.util.Collections.sort(group.getVideos(), (a, b) ->
+                    Boolean.compare(resumeIds.contains(a.videoId), resumeIds.contains(b.videoId)));
         }
         touchHome.add(group);
         appendHome(group);
@@ -880,6 +889,8 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         if (!rebuildingHome && snapshot.equals(resumeSnapshot)) return;
         resumeSnapshot = snapshot;
         readOrder();
+        resumeIds.clear();
+        for (Video item : videos) resumeIds.add(item.videoId);
         hasResume = !videos.isEmpty();
         if (hasResume) Helpers.removeIf(touchHome, group -> group.getId() == RESUME_ROW);
         int index = 0;
@@ -1038,6 +1049,20 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                         }, () -> handleLoadError(null));
 
         mActions.add(updateAction);
+    }
+
+    public Disposable searchPage(VideoGroup source, io.reactivex.functions.Consumer<VideoGroup> loaded,
+                                 io.reactivex.functions.Consumer<Throwable> failed, io.reactivex.functions.Action end) {
+        Disposable action = getContentService().continueGroupObserve(source.getMediaGroup()).firstElement()
+                .subscribe(page -> {
+                    VideoGroup group = VideoGroup.from(source,page);
+                    if (getView() == null || group == null || group.isEmpty()) { end.run(); return; }
+                    getView().updateSection(group);
+                    mBrowseProcessor.process(group);
+                    loaded.accept(group);
+                },failed,end);
+        mActions.add(action);
+        return action;
     }
 
     private void continueGroup(VideoGroup group) {
@@ -1419,7 +1444,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
         // A later batch can fail after Home is already usable. Keep those rows and their scroll offsets.
         if (touchBrowse() && isHomeSection() && !touchHome.isEmpty() && !getView().isEmpty()) return;
-        if (touchBrowse() && isHomeSection() && (getView().isEmpty() || error != null) && networkFailure(error)) {
+        if (touchBrowse() && (isHomeSection() || getView().isEmpty()) && (getView().isEmpty() || error != null) && networkFailure(error)) {
             offlineHome();
             return;
         }

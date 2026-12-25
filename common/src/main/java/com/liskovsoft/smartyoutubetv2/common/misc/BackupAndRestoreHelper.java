@@ -41,7 +41,7 @@ public class BackupAndRestoreHelper implements OnResult {
 
     public void exportAppMediaFolder() {
         File mediaDir = FileHelpers.getExternalMediaDirectory(mContext);
-        File dataDir = new File(mediaDir, "data");
+        File dataDir = new File(new File(mediaDir,"data"), mContext.getPackageName());
         if (!dataDir.exists() || FileHelpers.isEmpty(dataDir) || VERSION.SDK_INT < 29) return;
 
         String backupZipName = getSavedBackupZipName();
@@ -161,6 +161,7 @@ public class BackupAndRestoreHelper implements OnResult {
             zipUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
         }
 
+        if (zipUri == null || !"content".equals(zipUri.getScheme())) return;
         unpackTempZip(
                 zipUri,
                 () -> BackupSettingsPresenter.instance(mContext).showLocalRestoreDialogApi30(),
@@ -177,6 +178,7 @@ public class BackupAndRestoreHelper implements OnResult {
         File mediaDir = FileHelpers.getExternalMediaDirectory(mContext);
         File dataDir = new File(mediaDir, "data");
 
+        ZipHelper2.validate(tempZip);
         // Remove old data
         if (dataDir.exists()) FileHelpers.delete(dataDir);
 
@@ -220,11 +222,11 @@ public class BackupAndRestoreHelper implements OnResult {
         File mediaDir = FileHelpers.getExternalMediaDirectory(mContext);
 
         // Copy ZIP from URI to the temporary file
-        String backupZipName = getSavedBackupZipName();
-        File tempZip = new File(mediaDir, backupZipName);
-        copyUriToFile(zipUri, tempZip);
-
-        unpackTempZip(tempZip);
+        File tempZip = new File(mContext.getCacheDir(), "incoming-" + java.util.UUID.randomUUID() + ".zip");
+        try {
+            copyUriToFile(zipUri, tempZip);
+            unpackTempZip(tempZip);
+        } finally { tempZip.delete(); }
     }
 
     private void copyUriToDir(Uri uri, File targetDir) {
@@ -253,19 +255,14 @@ public class BackupAndRestoreHelper implements OnResult {
     }
 
     private void copyUriToFile(Uri uri, File outFile) {
-        try {
-            InputStream in = mContext.getContentResolver().openInputStream(uri);
-            OutputStream out = new FileOutputStream(outFile);
-
+        try (InputStream in = mContext.getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(outFile)) {
             byte[] buffer = new byte[8192];
-            int len;
+            int len, total = 0;
             while ((len = in.read(buffer)) != -1) {
-                out.write(buffer, 0, len);
+                if ((total += len) > 32*1024*1024) throw new java.io.IOException("Backup too large");
+                out.write(buffer,0,len);
             }
-
-            in.close();
-            out.close();
-
         } catch (Exception e) {
             e.printStackTrace();
             throw new IllegalStateException("Failed to copyUriToFile", e);
@@ -318,7 +315,7 @@ public class BackupAndRestoreHelper implements OnResult {
 
     private String getSavedBackupZipName() {
         String oldBackupZipName = getGeneralData().getBackupZipName();
-        if (oldBackupZipName == null || !oldBackupZipName.endsWith(".zip")) {
+        if (oldBackupZipName == null || !oldBackupZipName.equals(new File(oldBackupZipName).getName()) || !oldBackupZipName.endsWith(".zip")) {
             oldBackupZipName = createBackupZipNameWithTimestamp();
             getGeneralData().setBackupZipName(oldBackupZipName);
         }

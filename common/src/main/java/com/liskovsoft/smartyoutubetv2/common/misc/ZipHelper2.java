@@ -68,6 +68,33 @@ public class ZipHelper2 {
         } catch (Exception e) { e.printStackTrace(); }
     }
 
+    static void validate(File zip) {
+        int count = 0, total = 0;
+        boolean settings = false;
+        try (ZipInputStream input = new ZipInputStream(new FileInputStream(zip))) {
+            byte[] buffer = new byte[8192];
+            ZipEntry entry;
+            while ((entry = input.getNextEntry()) != null) {
+                String name = entry.getName();
+                if (++count > 2048 || name.length() > 512 || name.contains("..") || name.contains("\\")
+                        || name.startsWith("/") || name.contains("//") || name.indexOf(0) >= 0)
+                    throw new IOException("Invalid entry");
+                if (!entry.isDirectory()) {
+                    if (!name.matches("(data/)?[a-zA-Z0-9._-]+/Backup/(files|shared_prefs)/.+"))
+                        throw new IOException("Unexpected backup layout");
+                    settings |= name.contains("/Backup/files/app_prefs/") || name.contains("/Backup/shared_prefs/");
+                }
+                int len;
+                while ((len = input.read(buffer)) != -1) {
+                    if ((total += len) > 64*1024*1024) throw new IOException("Backup too large");
+                }
+            }
+            if (!settings) throw new IOException("No settings in backup");
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Invalid SmartTube backup",e);
+        }
+    }
+
     public static boolean hasRootDir(File zipFile, String rootDir) {
         boolean result = false;
 

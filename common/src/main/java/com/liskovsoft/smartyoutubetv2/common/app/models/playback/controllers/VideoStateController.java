@@ -35,6 +35,8 @@ public class VideoStateController extends BasePlayerController {
     private boolean mIsPlayBlocked;
     private int mTickleCount;
     private boolean mIncognito;
+
+    public boolean isPrivateSession() { return mIncognito || getGeneralData().getHistoryState() == GeneralData.HISTORY_DISABLED; }
     private final Runnable mUpdateHistory = this::saveState;
     private long mNewVideoTimeMs;
     @Nullable
