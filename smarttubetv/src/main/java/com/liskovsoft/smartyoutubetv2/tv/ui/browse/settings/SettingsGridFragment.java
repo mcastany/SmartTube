@@ -63,7 +63,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
         }
         getBrowseGrid().setVisibility(android.view.View.GONE);
         emptyLibrary.setVisibility(android.view.View.VISIBLE);
-        boolean offline = OfflineVideos.disconnected(requireContext());
+        boolean offline = OfflineVideos.disconnected(requireContext()) || OfflineVideos.localOnly(requireContext());
         if (wasOffline == null || wasOffline != offline) {
             wasOffline = offline;
             android.widget.TextView message = emptyLibrary.findViewById(R.id.empty_explanation);

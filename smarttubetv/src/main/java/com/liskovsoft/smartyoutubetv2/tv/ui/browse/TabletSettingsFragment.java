@@ -49,7 +49,55 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
     private EditText search;
     private boolean wide, unlocked, selected, returning, indexing;
     private int current, generation, highlight = -1;
-    private String previousQuery;
+    private String previousQuery, restoreChild, accountTarget;
+    private static final String RECENT = "tablet_changed";
+    private String recentKey() {
+        return com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(host).tabletAccountKey(RECENT);
+    }
+
+    private List<String> changes() {
+        List<String> result = new ArrayList<>();
+        String stored = host.getSharedPreferences(RECENT,0).getString(recentKey(),"[]");
+        try {
+            org.json.JSONArray list = new org.json.JSONArray(stored);
+            for (int i=0;i<list.length();i++) result.add(list.getString(i));
+        } catch (org.json.JSONException ignored) { result.clear(); }
+        return result;
+    }
+
+    private void changed(CharSequence title) {
+        if (root == null || pages == null || current >= pages.categories.size() || TextUtils.isEmpty(title)) return;
+        int icon = pages.categories.get(current).imageResId;
+        if (icon == R.drawable.settings_account || icon == android.R.drawable.ic_lock_lock) return;
+        String entry = host.getResources().getResourceEntryName(icon)+"\n"+title;
+        List<String> entries = changes();
+        entries.remove(entry);
+        entries.add(0,entry);
+        while (entries.size()>8) entries.remove(entries.size()-1);
+        host.getSharedPreferences(RECENT,0).edit().putString(recentKey(),new org.json.JSONArray(entries).toString()).apply();
+        index.clear();
+        renderMenu();
+    }
+
+    private void showRecent() {
+        if (index.isEmpty()) buildIndex();
+        boolean any = false;
+        for (String entry : changes()) {
+            for (Hit hit : index) {
+                SettingsItem item = pages.categories.get(hit.category);
+                if (!entry.equals(host.getResources().getResourceEntryName(item.imageResId)+"\n"+hit.title)) continue;
+                if (!any) categories.addView(heading(getString(R.string.pad_recent_settings)));
+                any = true;
+                row(categories,hit.title,item.title,0,false,() -> open(hit.category,hit.position));
+                break;
+            }
+        }
+        if (any) row(categories,getString(R.string.pad_clear_recent),"",0,false,() -> {
+            host.getSharedPreferences(RECENT,0).edit().remove(recentKey()).apply();
+            renderMenu();
+        });
+    }
+    private int restoreChildOffset;
     private AlertDialog picker;
     private final Runnable searchTask = this::renderMenu;
 
@@ -119,9 +167,13 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             if (next != wide) {
                 if (!stack.isEmpty()) stack.peek().offset = scroll.getScrollY();
                 wide = next;
+                if (!wide && search.length() != 0 && selected) {
+                    // Temporarily hide the detail without losing the category or firing its save callback.
+                    selected = false;
+                } else if (wide && !stack.isEmpty()) selected = true;
                 adapt();
                 renderMenu();
-                if (wide && !selected && unlocked && pages != null) open(current,-1);
+                if (wide && !selected && unlocked && pages != null && search.length() == 0) open(current,-1);
                 else renderPage();
             }
         });
@@ -140,6 +192,10 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             current = state.getInt("category");
             returning = state.getBoolean("detail");
             offsets.put(current,state.getInt("offset"));
+            search.setText(state.getString("query",""));
+            previousQuery = state.getString("previousQuery");
+            restoreChild = state.getString("child");
+            restoreChildOffset = state.getInt("childOffset");
         }
         adapt();
         return root;
@@ -160,7 +216,12 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         unlocked = GeneralData.instance(host).getSettingsPassword() == null;
         index.clear();
         renderMenu();
-        if (unlocked && (wide || returning || selected)) open(current,-1);
+        if (unlocked && (wide || returning || selected) && search.length() == 0) {
+            String savedQuery = previousQuery;
+            open(current,-1);
+            previousQuery = savedQuery;
+            returning = false;
+        }
         else renderPage();
     }
 
@@ -217,7 +278,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         } else presenter.inPage(item.onClick);
     }
 
-    private void refresh() {
+    void refresh() {
         if (root != null && selected && unlocked) open(current,-1);
     }
 
@@ -235,6 +296,40 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         page.finish = finish;
         if (stack.isEmpty() && offsets.containsKey(current)) page.offset = offsets.get(current);
         stack.push(page);
+        if (stack.size() == 1 && accountTarget != null) {
+            int position = 0;
+            for (OptionCategory group : page.groups) {
+                if (TextUtils.equals(group.title,accountTarget)) highlight = position;
+                for (OptionItem option : group.options) {
+                    if (TextUtils.equals(option.getTitle(),accountTarget)) highlight = position;
+                    position++;
+                    if (group.type == TYPE_RADIO_LIST) break;
+                }
+            }
+            accountTarget = null;
+        }
+        if (stack.size() == 1 && restoreChild != null) {
+            String titleToRestore = restoreChild;
+            restoreChild = null;
+            for (OptionCategory group : page.groups) {
+                // Only reconstruct navigation-only pages. Never replay a setting or confirmation.
+                if (group.options.size() == 1 && (TextUtils.equals(titleToRestore,getString(R.string.video_speed))
+                        || TextUtils.equals(titleToRestore,getString(R.string.donation))
+                        || TextUtils.equals(titleToRestore,getString(R.string.pad_auto_channels)))
+                        && TextUtils.equals(group.options.get(0).getTitle(),titleToRestore)) {
+                    choose(group.options.get(0),false);
+                    if (stack.size() > 1) {
+                        stack.peek().offset = restoreChildOffset;
+                        return;
+                    }
+                }
+                if (subpage(group) && TextUtils.equals(group.title,titleToRestore)) {
+                    child(group);
+                    stack.peek().offset = restoreChildOffset;
+                    return;
+                }
+            }
+        }
         if (stack.size() == 1 && highlight >= 0) {
             int start = 0;
             for (OptionCategory group : page.groups) {
@@ -264,7 +359,12 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
 
     @Override public void back() {
         if (root == null) return;
-        if (search.length() > 0) { search.setText(""); hideKeyboard(); return; }
+        if (search.length() > 0) {
+            search.setText("");
+            hideKeyboard();
+            if (!wide && !selected && !stack.isEmpty()) leave();
+            return;
+        }
         if (stack.size() > 1) {
             stack.pop().finish.run();
             renderPage();
@@ -291,6 +391,12 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         super.onSaveInstanceState(out);
         out.putInt("category",current);
         out.putBoolean("detail",selected);
+        if (search != null) out.putString("query",search.getText().toString());
+        out.putString("previousQuery",previousQuery);
+        if (stack.size() > 1 && scroll != null) {
+            out.putString("child",stack.peek().title.toString());
+            out.putInt("childOffset",scroll.getScrollY());
+        }
         if (scroll != null) out.putInt("offset",stack.size()>1 ? stack.getLast().offset : scroll.getScrollY());
     }
 
@@ -319,9 +425,14 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             List<Hit> results = new ArrayList<>();
             for (Hit hit : index) if (hit.terms.contains(term)) results.add(hit);
             Collections.sort(results,(a,b) -> score(a,term)-score(b,term));
+            java.util.Set<String> shown = new java.util.HashSet<>();
             for (Hit hit : results) {
+                if (!shown.add(hit.category + "/" + hit.title)) continue;
                 SettingsItem item = pages.categories.get(hit.category);
-                row(categories,hit.title,item.title,0,false,() -> open(hit.category,hit.position));
+                row(categories,hit.title,item.title,0,false,() -> {
+                    accountTarget = item.imageResId == R.drawable.settings_account ? hit.title : null;
+                    open(hit.category,hit.position);
+                });
             }
         }
         for (int i=0;i<pages.categories.size();i++) {
@@ -332,6 +443,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
                         selected && current == i,() -> unlock(() -> open(id,-1)));
             }
         }
+        if (term.isEmpty() && unlocked && !changes().isEmpty()) showRecent();
         if (categories.getChildCount() == 0) categories.addView(heading(getString(R.string.pad_no_match)));
         if (term.isEmpty() && selected) {
             View active = categories.getChildAt(current);
@@ -358,6 +470,18 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             for (current=0;current<pages.categories.size();current++) {
                 SettingsItem category = pages.categories.get(current);
                 if (category.imageResId != R.drawable.settings_account) presenter.inPage(category.onClick);
+                else for (int id : new int[]{R.string.dialog_add_account,R.string.dialog_account_list,
+                        R.string.dialog_remove_account,R.string.protect_account_with_password,
+                        R.string.multi_profiles,R.string.select_account_on_boot}) {
+                    if ((id == R.string.dialog_account_list || id == R.string.dialog_remove_account)
+                            && com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().getSelectedAccount() == null) continue;
+                    Hit hit = new Hit();
+                    hit.title = getString(id);
+                    hit.terms = hit.title.toLowerCase(Locale.ROOT);
+                    hit.category = current;
+                    hit.position = -1;
+                    index.add(hit);
+                }
             }
         } finally {
             indexing = false;
@@ -401,7 +525,15 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
     private void child(OptionCategory group) {
         Page child = new Page();
         child.title = group.title;
-        child.groups = Collections.singletonList(OptionCategory.checkedList(null,group.options));
+        child.groups = pages.sections(group);
+        if (highlight >= 0 && highlight < group.options.size()) {
+            OptionItem target = group.options.get(highlight);
+            int i = 0;
+            for (OptionCategory section : child.groups) for (OptionItem item : section.options) {
+                if (item == target) highlight = i;
+                i++;
+            }
+        }
         child.finish = () -> {};
         stack.push(child);
         renderPage();
@@ -415,6 +547,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             if (!unlocked) row(content,getString(R.string.pad_unlock_settings),"",android.R.drawable.ic_lock_lock,
                     false,() -> unlock(() -> open(current,-1)));
             else if (selected) content.addView(heading(getString(R.string.pad_waiting_account)));
+            else if (wide) content.addView(heading(getString(R.string.pad_pick_setting)));
             return;
         }
         Page page = stack.peek();
@@ -460,7 +593,16 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             for (OptionItem option : group.options) {
                 boolean toggle = group.type == TYPE_SINGLE_SWITCH || group.type == TYPE_CHECKBOX_LIST;
                 LinearLayout line = row(content,option.getTitle(),option.getDescription(),0,false,
-                        () -> choose(option,toggle));
+                        () -> {
+                            choose(option,toggle);
+                            if (toggle) changed(option.getTitle());
+                        });
+                if (TextUtils.equals(option.getTitle(),getString(R.string.tablet_storage))
+                        && !com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.hasLibrary(host)) {
+                    line.setClickable(false);
+                    line.setFocusable(false);
+                    line.removeViewAt(line.getChildCount()-1);
+                }
                 if (toggle) {
                     line.removeViewAt(line.getChildCount()-1);
                     Switch control = new Switch(host);
@@ -483,6 +625,18 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
                 }
                 if (position++ == highlight) target = line;
             }
+        }
+        if (stack.size() == 1) {
+            int icon = pages.categories.get(current).imageResId;
+            int summary = TabletDefaults.summary(icon);
+            if (summary != 0) row(content,getString(R.string.pad_defaults),getString(summary),0,false,() ->
+                    new AlertDialog.Builder(host,R.style.TabletDialog)
+                            .setTitle(R.string.pad_defaults).setMessage(summary).setNegativeButton(android.R.string.cancel,null)
+                            .setPositiveButton(R.string.tablet_reset,(d,i) -> {
+                                TabletDefaults.apply(host,icon);
+                                index.clear();
+                                refresh();
+                            }).show());
         }
         highlight = -1;
         View match = target;
@@ -528,7 +682,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         LinearLayout line = row(content,group.title,value,0,false,() -> {});
         TextView summary = (TextView)((LinearLayout)line.getChildAt(0)).getChildAt(1);
         line.setOnClickListener(v -> {
-            picker = new AlertDialog.Builder(host).setTitle(group.title)
+            picker = new AlertDialog.Builder(host,R.style.TabletDialog).setTitle(group.title)
                     .setSingleChoiceItems(names,selectedIndex[0],(dialog,i) -> {
                         dialog.dismiss();
                         if (selectedIndex[0] == i) return;
@@ -536,6 +690,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
                         page.choices.put(group,i);
                         summary.setText(names[i]);
                         choose(group.options.get(i),false);
+                        changed(group.title);
                     }).setNegativeButton(android.R.string.cancel,null).show();
         });
         return line;

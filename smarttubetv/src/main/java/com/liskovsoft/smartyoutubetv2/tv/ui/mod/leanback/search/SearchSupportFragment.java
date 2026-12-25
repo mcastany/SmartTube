@@ -514,6 +514,8 @@ public class SearchSupportFragment extends Fragment {
         list.setWindowAlignmentOffsetPercent(VerticalGridView.WINDOW_ALIGN_OFFSET_PERCENT_DISABLED);
         list.setWindowAlignment(VerticalGridView.WINDOW_ALIGN_NO_EDGE);
         if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) {
+            mContainerListAlignTop += Math.round(54*getResources().getDisplayMetrics().density);
+            list.setWindowAlignmentOffset(mContainerListAlignTop);
             list.setPaddingRelative(list.getPaddingStart(), mContainerListAlignTop, list.getPaddingEnd(), list.getPaddingBottom());
             list.setClipToPadding(true);
             list.setWindowAlignment(VerticalGridView.WINDOW_ALIGN_BOTH_EDGE);

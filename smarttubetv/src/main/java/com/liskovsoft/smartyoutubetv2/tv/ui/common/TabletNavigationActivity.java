@@ -68,7 +68,11 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         profile.setBackgroundResource(android.R.drawable.list_selector_background);
         // Cycling past the last account selects "None". Only switch on explicit selection.
         profile.setOnClickListener(v -> AccountSettingsPresenter.instance(this).show());
-        profile.setOnLongClickListener(v -> v.performClick());
+        profile.setOnLongClickListener(v -> {
+            if (guest) return v.performClick();
+            com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.AccountSelectionPresenter.instance(this).show(true);
+            return true;
+        });
         bar.addView(profile, new LinearLayout.LayoutParams(dp(48), dp(48)));
         bar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             boolean rail = bar.getOrientation() == LinearLayout.VERTICAL;
@@ -160,6 +164,12 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         Button button = textAction(bar, label, 100);
         button.setContentDescription(label);
         if (android.os.Build.VERSION.SDK_INT >= 26) button.setTooltipText(label);
+        button.setOnTouchListener((view,event) -> {
+            if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP &&
+                    getSharedPreferences("tablet_ui",0).getBoolean("haptics",false))
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            return false;
+        });
         button.setMinWidth(0);
         button.setMinimumWidth(dp(48));
         icon(button, image);

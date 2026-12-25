@@ -27,6 +27,7 @@ final class ShelfGrid extends LinearLayout {
     private final VideoCardPresenter presenter;
     private final VideoGroupPresenter browse;
     private int requested = -1;
+    private final Button retry;
     private final Runnable sync = this::refresh;
     private final ObjectAdapter.DataObserver observer = new ObjectAdapter.DataObserver() {
         @Override public void onChanged() {
@@ -78,24 +79,40 @@ final class ShelfGrid extends LinearLayout {
                 grid.requestLayout();
             });
         });
+        retry = new Button(host);
+        retry.setText(R.string.tablet_retry);
+        retry.setVisibility(GONE);
+        retry.setOnClickListener(v -> {
+            retry.setVisibility(GONE);
+            requested = -1;
+            requestNext();
+        });
         grid.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView view,int dx,int dy) {
-                if (!videos.isEmpty() && requested != videos.size() &&
-                        layout.findLastVisibleItemPosition() >= videos.size()-layout.getSpanCount()*2) {
-                    Video last = videos.get(videos.size()-1);
-                    if (last.getNextPageKey() != null) {
-                        requested = videos.size();
-                        view.post(() -> { if (isAttachedToWindow()) browse.onScrollEnd(last); });
-                    }
-                }
+                if (layout.findLastVisibleItemPosition() >= videos.size()-layout.getSpanCount()*2) requestNext();
             }
         });
         addView(grid,new LinearLayout.LayoutParams(-1,0,1));
+        addView(retry,-1,-2);
+    }
+
+    private void requestNext() {
+        if (videos.isEmpty() || requested == videos.size() || retry.getVisibility() == VISIBLE) return;
+        Video last = videos.get(videos.size()-1);
+        if (android.text.TextUtils.isEmpty(last.getNextPageKey())) return;
+        int size = requested = videos.size();
+        grid.post(() -> {
+            if (!isAttachedToWindow() || requested != size) return;
+            browse.loadShelfPage(last,() -> {
+                if (isAttachedToWindow() && videos.size() == size) retry.setVisibility(VISIBLE);
+            });
+        });
     }
 
     private void refresh() {
         videos.clear();
         videos.addAll(source.getAll());
+        if (requested != videos.size()) retry.setVisibility(GONE);
         if (grid.getAdapter() != null) grid.getAdapter().notifyDataSetChanged();
     }
 

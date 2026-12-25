@@ -195,6 +195,41 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     private PlaybackPresenter mPlaybackPresenter;
 
+    private TabletPlaybackLayer layer() {
+        return getActivity() instanceof PlaybackActivity ? ((PlaybackActivity)getActivity()).touchLayer : null;
+    }
+
+    @Override public boolean showShortEnd() {
+        return layer() != null && layer().prompt(null,null);
+    }
+
+    @Override public boolean showNextCountdown(Video next,Runnable play) {
+        return layer() != null && layer().prompt(next,play);
+    }
+
+    void shortAction(int id) {
+        if (mPlayerGlue != null && mPlaybackPresenter != null)
+            mPlaybackPresenter.onButtonClicked(id,getButtonState(id));
+    }
+
+    void chooseAudio() {
+        List<FormatItem> formats = getAudioFormats();
+        if (formats == null || formats.isEmpty()) return;
+        Video playing = getVideo();
+        CharSequence[] labels = new CharSequence[formats.size()];
+        int selected = -1;
+        for (int i=0;i<formats.size();i++) {
+            FormatItem format = formats.get(i);
+            labels[i] = TextUtils.isEmpty(format.getTitle()) ? getString(R.string.option_disabled) : format.getTitle();
+            if (format.isSelected()) selected = i;
+        }
+        new android.app.AlertDialog.Builder(requireActivity(),R.style.TabletDialog)
+                .setTitle(R.string.title_audio_formats).setSingleChoiceItems(labels,selected,(dialog,i) -> {
+                    dialog.dismiss();
+                    if (isAdded() && getVideo() == playing) setFormat(formats.get(i));
+                }).setNegativeButton(android.R.string.cancel,null).show();
+    }
+
     void chooseSpeed() {
         mPlaybackPresenter.onButtonClicked(R.id.action_video_speed, getButtonState(R.id.action_video_speed));
     }
@@ -413,7 +448,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
 
     void resetTabletGestures() {
-        if (tabletGestures != null) tabletGestures.reset();
+        if (tabletGestures != null) tabletGestures.release();
         tabletGestures = null;
     }
 

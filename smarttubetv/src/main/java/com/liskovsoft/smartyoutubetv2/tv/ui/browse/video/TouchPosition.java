@@ -9,7 +9,44 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Restore touch offsets independently of Leanback's keyboard focus. */
-final class TouchPosition {
+public final class TouchPosition {
+    /** Keep only coordinates between sections. Adapter rows can retain a whole feed and its activity. */
+    public static void remember(View view,List<TouchPosition> saved) {
+        if (view instanceof BaseGridView) {
+            TouchPosition position = capture((BaseGridView)view);
+            if (position != null) {
+                position.anchorRow = null;
+                for (TouchPosition child : position.rows) child.childRow = null;
+            }
+            saved.add(position);
+        } else if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup)view;
+            for (int i=0;i<group.getChildCount();i++) remember(group.getChildAt(i),saved);
+        }
+    }
+
+    public static void apply(View view,java.util.Iterator<TouchPosition> saved) {
+        if (!saved.hasNext()) return;
+        if (view instanceof BaseGridView) {
+            BaseGridView grid = (BaseGridView)view;
+            TouchPosition position = saved.next();
+            if (position == null || position.index < 0) return;
+            grid.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int or,int ob) {
+                    if (grid.getAdapter() == null || grid.getAdapter().getItemCount() == 0) return;
+                    grid.removeOnLayoutChangeListener(this);
+                    grid.post(() -> {
+                        if (grid.isAttachedToWindow() && grid.getScrollState() == RecyclerView.SCROLL_STATE_IDLE)
+                            position.restore(grid);
+                    });
+                }
+            });
+        } else if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup)view;
+            for (int i=0;i<group.getChildCount();i++) apply(group.getChildAt(i),saved);
+        }
+    }
+
     private final int index, offset;
     private final boolean horizontal;
     private final List<TouchPosition> rows = new ArrayList<>();

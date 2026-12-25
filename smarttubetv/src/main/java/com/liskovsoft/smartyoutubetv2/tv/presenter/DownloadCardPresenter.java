@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.tv.presenter;
 import com.liskovsoft.smartyoutubetv2.tv.util.TabletUi;
 import android.app.AlertDialog;
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity;
 import android.util.Pair;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
@@ -32,7 +33,7 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
         view.setMainImageDimensions(size.first, size.second);
         styleTabletCard(view);
         view.setTitleText(card.title);
-        view.setContentText((card.size.isEmpty() ? statusLabel(context, card.status) : card.size) + (card.channel.isEmpty() ? "" : " • " + card.channel));
+        view.setContentText((card.size.isEmpty() ? statusLabel(context, card.status) + (card.estimate.isEmpty() ? "" : " · " + card.estimate) : card.size + (card.tracks.isEmpty() ? "" : " · " + card.tracks)) + (card.channel.isEmpty() ? "" : " • " + card.channel));
         view.setBadgeText(card.kept ? "★ " + card.duration : card.duration);
         view.setBadgeColor(0xe6000000);
         view.setProgress(card.status.endsWith("%")
@@ -44,15 +45,20 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
                 .into(view.getMainImageView());
         view.setOnLongClickListener(v -> {
             String action = card.active ? context.getString(R.string.tablet_cancel) : context.getString(R.string.tablet_delete);
-            String[] options = card.active ? new String[]{context.getString(R.string.tablet_pause), action}
+            String[] options = card.canPrioritize() ? new String[]{context.getString(R.string.tablet_pause), context.getString(R.string.pad_prioritize), action}
+                    : card.active ? new String[]{context.getString(R.string.tablet_pause),action}
                     : card.size.isEmpty() ? new String[]{card.paused ? context.getString(R.string.tablet_resume) : context.getString(R.string.tablet_retry), action}
-                    : new String[]{context.getString(R.string.tablet_details), context.getString(card.kept ? R.string.pad_unkeep : R.string.pad_keep), action};
+                    : new String[]{context.getString(R.string.tablet_details), context.getString(card.kept ? R.string.pad_unkeep : R.string.pad_keep), context.getString(R.string.tablet_selection), action};
             new AlertDialog.Builder(context).setTitle(card.title).setItems(options, (dialog, index) -> {
                 if (index == options.length - 1) {
                     new AlertDialog.Builder(context)
                             .setTitle(card.active ? context.getString(R.string.tablet_cancel_prompt) : context.getString(R.string.tablet_delete_prompt))
                             .setMessage(card.title).setNegativeButton(context.getString(R.string.tablet_keep), null)
                             .setPositiveButton(action, (d, which) -> card.remove(context)).show();
+                } else if (card.active && index == 1) {
+                    card.prioritize();
+                } else if (index == 2 && context instanceof BrowseActivity) {
+                    ((BrowseActivity)context).openLibrary("",true,card.key());
                 } else if (card.active || card.size.isEmpty()) {
                     card.toggle(context);
                 } else if (index == 1) {

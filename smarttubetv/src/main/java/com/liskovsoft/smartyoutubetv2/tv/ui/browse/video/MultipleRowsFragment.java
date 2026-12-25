@@ -66,6 +66,7 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
             grid.setWindowAlignment(androidx.leanback.widget.VerticalGridView.WINDOW_ALIGN_BOTH_EDGE);
             grid.setFocusScrollStrategy(androidx.leanback.widget.VerticalGridView.FOCUS_SCROLL_ITEM);
             grid.setClipToPadding(true);
+            grid.setVerticalSpacing(Math.round(12*grid.getResources().getDisplayMetrics().density));
             grid.setPaddingRelative(grid.getPaddingStart(), offset, grid.getPaddingEnd(), grid.getPaddingBottom());
         }
     }

@@ -172,8 +172,8 @@ android {
             if (project.findProperty("touchLocalSigning") == "true") {
                 signingConfig signingConfigs.debug
             }
-            versionCode = (project.findProperty("touchVersionCode") ?: "2501").toInteger()
-            versionName = project.findProperty("touchVersionName") ?: "33.2.0"
+            versionCode = (project.findProperty("touchVersionCode") ?: "2502").toInteger()
+            versionName = project.findProperty("touchVersionName") ?: "33.3.0"
             def repo = project.findProperty("touchRepository") ?: "mcastany/SmartTube"
             if (repo) {
                 if (!(repo ==~ /[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}/)) {
@@ -266,4 +266,5 @@ dependencies {
     implementation 'org.conscrypt:conscrypt-android:' + conscryptVersion
 
     implementation 'androidx.work:work-runtime:' + workVersion
+    implementation 'com.google.guava:guava:' + guavaVersion
 }

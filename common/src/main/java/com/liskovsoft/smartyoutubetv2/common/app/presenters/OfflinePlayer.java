@@ -28,6 +28,9 @@ public final class OfflinePlayer extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        getTheme().applyStyle(R.style.TabletOverlay,true);
+        getWindow().setStatusBarColor(0xff0c0c10);
+        getWindow().setNavigationBarColor(0xff0c0c10);
         name = getIntent().getStringExtra("file");
         if (name == null || !name.matches("[a-zA-Z0-9_-]+[.]mp4")) { finish(); return; }
         File file = new File(OfflineVideos.folder(this), name);
@@ -99,7 +102,8 @@ public final class OfflinePlayer extends Activity {
                         String next = remaining.remove(0);
                         if (!next.matches("[a-zA-Z0-9_-]+[.]mp4") || !new File(OfflineVideos.folder(OfflinePlayer.this),next).isFile()) continue;
                         startActivity(new android.content.Intent(OfflinePlayer.this,OfflinePlayer.class)
-                                .putExtra("file",next).putStringArrayListExtra("queue",remaining));
+                                .putExtra("file",next).putExtra("speed",player.getPlaybackParameters().speed)
+                                .putStringArrayListExtra("queue",remaining));
                         break;
                     }
                     finish();
@@ -111,7 +115,7 @@ public final class OfflinePlayer extends Activity {
             resume = state.getBoolean("resume",true);
             position = state.getInt("position",position);
             setSpeed(state.getFloat("speed",1f));
-        }
+        } else setSpeed(getIntent().getFloatExtra("speed",1f));
         player.prepare(media);
         if (position > 0) player.seekTo(position);
     }

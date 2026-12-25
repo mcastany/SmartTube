@@ -4,6 +4,8 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos;
 import android.widget.*;
+import android.view.View;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.RecentQueries;
 import android.os.Bundle;
 import android.speech.SpeechRecognizer;
 import android.text.TextUtils;
@@ -42,7 +44,122 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
     private SearchPresenter mSearchPresenter;
     private Map<Integer, VideoGroupObjectAdapter> mSearchGroupAdapters;
     private String mSearchQuery;
-    private LinearLayout feedback;
+    private LinearLayout feedback, filters;
+    private int scope, order;
+    private int dp(int size) { return Math.round(size*getResources().getDisplayMetrics().density); }
+
+    private Button chip(String label,boolean active,Runnable click) {
+        Button b = new Button(requireContext(),null,android.R.attr.borderlessButtonStyle);
+        b.setText(label);
+        b.setSingleLine();
+        b.setAllCaps(false);
+        b.setTextSize(15);
+        b.setSelected(active);
+        b.setTextColor(active ? 0xff221416 : 0xffffffff);
+        b.setPadding(dp(16),0,dp(16),0);
+        android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
+        pill.setColor(active ? 0xffff928a : 0xff25252b);
+        pill.setCornerRadius(dp(22));
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33ffffff),new android.graphics.drawable.InsetDrawable(pill,dp(3)),null));
+        b.setOnClickListener(v -> click.run());
+        return b;
+    }
+
+    private void setupFilters() {
+        if (!isTabletSearch() || !(getView() instanceof FrameLayout)) return;
+        HorizontalScrollView strip = new HorizontalScrollView(requireContext());
+        filters = new LinearLayout(requireContext());
+        strip.addView(filters);
+        strip.setHorizontalScrollBarEnabled(false);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1,dp(48));
+        params.setMarginStart(dp(24));
+        params.setMarginEnd(dp(12));
+        params.topMargin = dp(86);
+        ((FrameLayout)getView()).addView(strip,params);
+        View bar = getView().findViewById(R.id.lb_search_bar);
+        if (bar != null) bar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            if (b > 0 && params.topMargin != b) {
+                params.topMargin = b;
+                strip.setLayoutParams(params);
+            }
+        });
+        drawFilters();
+    }
+
+    private void drawFilters() {
+        if (filters == null) return;
+        filters.removeAllViews();
+        int[] labels = {R.string.pad_search_all,R.string.pad_videos,R.string.header_channels,R.string.header_playlists,
+                R.string.badge_live,R.string.header_shorts,R.string.header_subscriptions};
+        int[] orders = {R.string.sort_by_relevance,R.string.sort_by_date,R.string.sort_by_views,R.string.pad_duration_order};
+        for (int i=0;i<labels.length;i++) {
+            int id = i;
+            Button b = chip(getString(labels[i]),scope == i,() -> {
+                scope = id;
+                if (scope == SearchPresenter.SUBSCRIPTIONS) order = 0;
+                runFilter();
+            });
+            if (id == SearchPresenter.SUBSCRIPTIONS) b.setContentDescription(getString(R.string.pad_sub_scope));
+            filters.addView(b,-2,dp(48));
+        }
+        if (OfflineVideos.hasSavedVideos(requireContext())) {
+            filters.addView(chip(getString(R.string.tablet_downloads),false,() ->
+                    com.liskovsoft.smartyoutubetv2.tv.ui.browse.DownloadLibrary.show(requireActivity(),false,
+                            getSearchBarText() == null ? "" : getSearchBarText())), -2,dp(48));
+        }
+        if (scope != SearchPresenter.SUBSCRIPTIONS) {
+            Button sort = chip(getString(orders[order])+" ▾",order != 0,() -> {});
+            sort.setOnClickListener(anchor -> {
+                PopupMenu menu = new PopupMenu(requireContext(),anchor);
+                for (int i=0;i<orders.length;i++) {
+                    int id = i;
+                    menu.getMenu().add(orders[i]).setOnMenuItemClickListener(item -> {
+                        order = id;
+                        runFilter();
+                        return true;
+                    });
+                }
+                menu.show();
+            });
+            filters.addView(sort,-2,dp(48));
+        }
+    }
+
+    private void runFilter() {
+        mSearchPresenter.filter(scope,order);
+        drawFilters();
+        String query = getSearchBarText();
+        if (!TextUtils.isEmpty(query)) mSearchPresenter.onSearch(query);
+        else openTouchKeyboard();
+    }
+
+    private void recent() {
+        java.util.List<String> values = RecentQueries.list(requireContext());
+        if (values.isEmpty()) return;
+        feedback.removeAllViews();
+        TextView heading = new TextView(requireContext());
+        heading.setText(R.string.pad_search_recent);
+        heading.setTextColor(0xffdedee4);
+        heading.setTextSize(18);
+        feedback.addView(heading);
+        HorizontalScrollView scroll = new HorizontalScrollView(requireContext());
+        LinearLayout row = new LinearLayout(requireContext());
+        scroll.addView(row);
+        feedback.addView(scroll,-1,-2);
+        for (String value : values) {
+            Button entry = chip(value,false,() -> startSearch(value,false));
+            entry.setMaxWidth(dp(270));
+            row.addView(entry,-2,dp(50));
+            Button remove = chip("×",false,() -> {
+                RecentQueries.update(requireContext(),value,true);
+                searchStatus("",false,false);
+            });
+            remove.setMinWidth(0);
+            remove.setContentDescription(getString(R.string.remove_from_search_history)+" "+value);
+            row.addView(remove,dp(50),dp(50));
+        }
+    }
 
     @Override public boolean isTabletSearch() {
         return getActivity() != null && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(getActivity());
@@ -70,11 +187,22 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         message.setTextSize(18);
         message.setGravity(android.view.Gravity.CENTER);
         feedback.addView(message);
+        if (initial) recent();
         if (error) {
             Button retry = new Button(requireContext());
             retry.setText(R.string.tablet_retry);
             retry.setOnClickListener(v -> mSearchPresenter.onSearch(query));
             styleAction(retry,true);
+            if (offline) {
+                message.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (!isAdded() || !message.isAttachedToWindow()) return;
+                        if (OfflineVideos.disconnected(requireContext())) message.postDelayed(this,3000);
+                        else message.setText(R.string.pad_reconnected);
+                    }
+                },2500);
+            }
+            if (!OfflineVideos.hasSavedVideos(requireContext())) return;
             Button local = new Button(requireContext());
             local.setText(R.string.pad_search_library);
             local.setOnClickListener(v -> com.liskovsoft.smartyoutubetv2.tv.ui.browse.DownloadLibrary.show(requireActivity(),false,query));
@@ -101,6 +229,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
 
     @Override public void onDestroyView() {
         feedback = null;
+        filters = null;
         super.onDestroyView();
     }
     private String mNewQuery;
@@ -152,6 +281,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
     public void onActivityCreated(@Nullable Bundle savedInstanceState) {
         super.onActivityCreated(savedInstanceState);
 
+        setupFilters();
         searchStatus("",false,false);
         mSearchPresenter.onViewInitialized();
 
@@ -174,6 +304,8 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         }
 
         mIsFragmentCreated = false;
+        drawFilters();
+        if (isTabletSearch() && TextUtils.isEmpty(getSearchBarText())) searchStatus("",false,false);
     }
 
     @Override
@@ -261,7 +393,9 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
                 searchStatus("",false,false);
             } else if (feedback != null) feedback.removeAllViews();
         }
-        loadSearchTags(newQuery);
+        if (!isTabletSearch() || !TextUtils.isEmpty(newQuery) || RecentQueries.list(requireContext()).isEmpty())
+            loadSearchTags(newQuery);
+        else clearSearchTags();
 
         // Commit on voice input.
         // Note, that voice detection is far from ideal and may results duplicate search loading.
@@ -274,6 +408,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
 
     @Override
     public boolean onQueryTextSubmit(String query) {
+        if (isTabletSearch()) RecentQueries.update(requireContext(),query,false);
         loadSearchResult(query);
         return true;
     }
@@ -374,7 +509,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
             setSearchQuery(searchText, true);
         } else {
             selectAllText();
-            loadSearchTags("");
+            if (!isTabletSearch() || RecentQueries.list(requireContext()).isEmpty()) loadSearchTags("");
             // Show suggested videos on empty search
             loadSearchResult("");
 

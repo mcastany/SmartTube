@@ -87,7 +87,7 @@ public class VideoCardPresenter extends LongClickPresenter {
             }
         };
 
-        cardView.setTitleLinesNum(isCardMultilineTitleEnabled ? 2 : 1);
+        cardView.setTitleLinesNum(TabletUi.enabled(context) ? 3 : isCardMultilineTitleEnabled ? 2 : 1);
         cardView.setContentLinesNum(isCardMultilineSubtitleEnabled ? 2 : 1);
         cardView.enableTextAutoScroll(isCardTextAutoScrollEnabled);
         cardView.setTextScrollSpeed(cardTextScrollSpeed);
@@ -120,7 +120,7 @@ public class VideoCardPresenter extends LongClickPresenter {
     private void addOptions(ComplexImageCardView card) {
         Context context = card.getContext();
         android.widget.RelativeLayout image = card.findViewById(R.id.main_image_wrapper);
-        int size = Math.round(48 * context.getResources().getDisplayMetrics().density);
+        int size = Math.round(52 * context.getResources().getDisplayMetrics().density);
         android.widget.TextView more = new android.widget.TextView(context);
         more.setTag("tablet_more");
         more.setText("⋮");
@@ -153,8 +153,56 @@ public class VideoCardPresenter extends LongClickPresenter {
     private static void renderTransfer(android.widget.TextView label) {
         String id = (String) label.getTag(R.id.main_image_wrapper);
         String status = id != null ? OfflineVideos.progress(id) : null;
-        label.setVisibility(status == null ? android.view.View.GONE : android.view.View.VISIBLE);
-        if (status != null) label.setText("↓ " + OfflineVideos.statusLabel(label.getContext(),status));
+        Video item = (Video)label.getTag(R.id.title_text);
+        Context context = label.getContext();
+        java.util.List<String> badges = new java.util.ArrayList<>();
+        if (status != null) badges.add("↓ " + OfflineVideos.statusLabel(context,status));
+        else if (OfflineVideos.saved(context,id)) badges.add("↓ " + context.getString(R.string.pad_complete));
+        if (item != null && item.percentWatched >= 95) badges.add("✓ " + context.getString(R.string.pad_seen));
+        if (item != null && com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist.instance().containsAfterCurrent(item))
+            badges.add(context.getString(R.string.tablet_queued));
+        label.setVisibility(badges.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
+        label.setMaxLines(1);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        label.setText(android.text.TextUtils.join(" · ",badges));
+    }
+
+    private void quickMenu(android.view.View anchor,ComplexImageCardView card,Video video) {
+        Context context = anchor.getContext();
+        if (!video.hasVideo() || video.isChapter || video.isPlaylistAsChannel() ||
+                com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(context).isChildModeEnabled()) {
+            card.performLongClick();
+            return;
+        }
+        android.widget.PopupMenu popup = new android.widget.PopupMenu(new android.view.ContextThemeWrapper(
+                context,android.R.style.Theme_Material),anchor);
+        android.view.Menu menu = popup.getMenu();
+        if (!video.isLive && !video.isUpcoming && !OfflineVideos.saved(context,video.videoId)
+                && OfflineVideos.progress(video.videoId) == null)
+            menu.add(R.string.tablet_download_one).setOnMenuItemClickListener(i -> {
+                OfflineVideos.save(context,video);
+                return true;
+            });
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist queue =
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist.instance();
+        if (!video.equals(queue.getCurrent()) && MainUIData.instance(context).isMenuItemEnabled(MainUIData.MENU_ITEM_ADD_TO_QUEUE)) {
+            boolean queued = queue.containsAfterCurrent(video);
+            menu.add(queued ? R.string.remove_from_playback_queue : R.string.add_to_playback_queue).setOnMenuItemClickListener(i -> {
+                if (queued) queue.remove(video); else queue.add(video);
+                android.widget.TextView badge = card.findViewWithTag("download_state");
+                if (badge != null) renderTransfer(badge);
+                return true;
+            });
+        }
+        com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager manager =
+                com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance();
+        if (manager.getSelectedAccount() != null)
+            menu.add(R.string.add_video_to_watch_later).setOnMenuItemClickListener(i -> {
+                manager.addToWatchLaterPlaylist(video);
+                return true;
+            });
+        menu.add(R.string.pad_more_actions).setOnMenuItemClickListener(i -> card.performLongClick());
+        popup.show();
     }
 
     protected void styleTabletCard(ComplexImageCardView cardView) {
@@ -214,11 +262,13 @@ public class VideoCardPresenter extends LongClickPresenter {
             android.widget.TextView transfer = cardView.findViewWithTag("download_state");
             if (transfer != null) {
                 transfer.setTag(R.id.main_image_wrapper,video.videoId);
+                transfer.setTag(R.id.title_text,video);
                 renderTransfer(transfer);
             }
             android.view.View more = cardView.findViewWithTag("tablet_more");
             if (more != null) {
                 more.setContentDescription(context.getString(R.string.pad_more_for, video.getTitle()));
+                more.setOnClickListener(v -> quickMenu(v,cardView,video));
                 if (android.os.Build.VERSION.SDK_INT >= 26) more.setTooltipText(context.getString(R.string.context_menu));
             }
             android.view.View metadata = cardView.findViewById(R.id.content_text);

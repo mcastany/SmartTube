@@ -4,6 +4,19 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TabletPolicyTest {
+    @Test public void scheduledDownloadsAllowOvernightAndDaytimeWindows() {
+        java.util.Calendar now = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+        now.clear();
+        now.set(2026,1,1,23,30);
+        assertEquals(0,TabletPolicy.untilWindow(now,21,6));
+        assertEquals(0,TabletPolicy.untilWindow(now,0,0));
+        assertEquals(9*3600000L+1800000,TabletPolicy.untilWindow(now,9,18));
+        now.set(java.util.Calendar.HOUR_OF_DAY,6);
+        assertEquals(14*3600000L+1800000,TabletPolicy.untilWindow(now,21,6));
+        now.set(java.util.Calendar.HOUR_OF_DAY,9);
+        assertEquals(0,TabletPolicy.untilWindow(now,9,18));
+    }
+
     @Test public void recognizesResumeShelfWithoutHidingOtherRecommendations() {
         assertTrue(TabletPolicy.isContinueWatching(" Continue Watching ", "Seguir viendo"));
         assertTrue(TabletPolicy.isContinueWatching("Seguir viendo", "Continue watching"));

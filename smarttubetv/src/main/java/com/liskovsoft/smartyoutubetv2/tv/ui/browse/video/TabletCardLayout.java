@@ -17,6 +17,7 @@ public final class TabletCardLayout {
         int w = res.getDimensionPixelSize(shorts ? R.dimen.shorts_card_width : R.dimen.card_width);
         int h = res.getDimensionPixelSize(shorts ? R.dimen.shorts_card_height : R.dimen.card_height);
         float scale = MainUIData.instance(context).getVideoGridScale();
+        scale *= Math.max(1f, Math.min(1.7f, res.getConfiguration().fontScale));
         columns = Math.max(1, Math.round((available + gap) / (w * scale + gap)));
         width = Math.max(1, (available + gap) / columns - gap);
         height = Math.max(1, Math.round(width * (float) h / w));

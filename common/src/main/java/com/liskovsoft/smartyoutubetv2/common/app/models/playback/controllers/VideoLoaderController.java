@@ -34,7 +34,22 @@ public class VideoLoaderController extends BasePlayerController {
     private final Playlist mPlaylist;
     private Video mPendingVideo;
     private Video stopAfter;
-    private Disposable shortsPage;
+    private Disposable shortsPage, preload;
+    private MediaItemFormatInfo prefetched;
+    private long prefetchedAt;
+
+    private boolean tablet() {
+        return "app.smarttube.fdroid".equals(getContext().getPackageName())
+                && getContext().getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
+                && (getContext().getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)
+                    != android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
+    }
+
+    private void endOfShorts() {
+        if (getPlayer() != null && !getPlayer().showShortEnd())
+            MessageHelpers.showMessage(getContext(),R.string.pad_last_short);
+    }
+
 
     static Video adjacentShort(Video current, boolean forward) {
         VideoGroup group = current.getGroup();
@@ -70,9 +85,9 @@ public class VideoLoaderController extends BasePlayerController {
                         VideoGroup.from(group,page);
                         Video next = adjacentShort(current,true);
                         if (next != null) openVideoInt(next);
-                        else MessageHelpers.showMessage(getContext(),R.string.pad_last_short);
+                        else endOfShorts();
                     },error -> MessageHelpers.showMessage(getContext(),R.string.pad_search_error),
-                    () -> MessageHelpers.showMessage(getContext(),R.string.pad_last_short));
+                    this::endOfShorts);
             return;
         }
         if (!forward && group != null) {
@@ -82,7 +97,8 @@ public class VideoLoaderController extends BasePlayerController {
         Video fallback = forward ? mSuggestionsController.getNext() : mSuggestionsController.getPrevious();
         if (fallback != null && fallback.isShorts && fallback.hasVideo() && !fallback.isUpcoming && !current.equals(fallback))
             openVideoInt(fallback);
-        else MessageHelpers.showMessage(getContext(),forward ? R.string.pad_last_short : R.string.pad_first_short);
+        else if (forward) endOfShorts();
+        else MessageHelpers.showMessage(getContext(),R.string.pad_first_short);
     }
 
     public boolean stoppingAfterCurrent() {
@@ -165,6 +181,7 @@ public class VideoLoaderController extends BasePlayerController {
 
     @Override
     public void onEngineReleased() {
+        prefetched = null;
         disposeActions();
     }
 
@@ -175,6 +192,20 @@ public class VideoLoaderController extends BasePlayerController {
         }
         
         getPlayer().setButtonState(R.id.action_repeat, video.finishOnEnded ? PlayerConstants.PLAYBACK_MODE_CLOSE : getPlayerData().getPlaybackMode());
+        if (video != null && (video.isShorts || video.belongsToShorts()) && tablet() && !isEmbedPlayer()
+                && !getGeneralData().isChildModeEnabled() && !video.finishOnEnded) {
+            Video next = adjacentShort(video,true);
+            if (next != null) {
+                RxHelper.disposeActions(preload);
+                preload = YouTubeServiceManager.instance().getMediaItemService().getFormatInfoObserve(next.videoId)
+                        .firstElement().subscribe(info -> {
+                            if (getVideo() == video && next.videoId.equals(info.getVideoId())) {
+                                prefetched = info;
+                                prefetchedAt = android.os.SystemClock.elapsedRealtime();
+                            }
+                        },error -> prefetched = null);
+            }
+        }
         // Can't set title at this point
         //checkSleepTimer();
     }
@@ -242,10 +273,7 @@ public class VideoLoaderController extends BasePlayerController {
         Video current = getVideo();
         if (current != null && (current.isShorts || current.belongsToShorts()) && !current.finishOnEnded
                 && !isEmbedPlayer() && !getGeneralData().isChildModeEnabled() && !getAppDialogPresenter().isDialogShown()
-                && "app.smarttube.fdroid".equals(getContext().getPackageName())
-                && getContext().getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
-                && (getContext().getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)
-                    != android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
+                && tablet()) {
             if (isActionsRunning()) return;
             if (com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(getContext()).autoAdvanceShorts()) {
                 stepShort(true);
@@ -340,6 +368,14 @@ public class VideoLoaderController extends BasePlayerController {
         ServiceManager service = YouTubeServiceManager.instance();
         service.allowRestrictedVideos(!getGeneralData().isChildModeEnabled());
         MediaItemService mediaItemManager = service.getMediaItemService();
+        MediaItemFormatInfo cached = prefetched;
+        prefetched = null;
+        if (cached != null && video.videoId != null && video.videoId.equals(cached.getVideoId())
+                && !getGeneralData().isChildModeEnabled() && android.os.SystemClock.elapsedRealtime()-prefetchedAt < 120000) {
+            Utils.removeCallbacks(mShowProgressBar);
+            processFormatInfo(cached);
+            return;
+        }
         mFormatInfoAction = mediaItemManager.getFormatInfoObserve(video.videoId)
                 .subscribe(this::processFormatInfo,
                            error -> {
@@ -467,7 +503,7 @@ public class VideoLoaderController extends BasePlayerController {
 
     private void disposeActions() {
         MediaServiceManager.instance().disposeActions();
-        RxHelper.disposeActions(mFormatInfoAction,shortsPage);
+        RxHelper.disposeActions(mFormatInfoAction,shortsPage,preload);
         Utils.removeCallbacks(mReloadVideo, mLoadNext, mRestartEngine, mMetadataSync);
     }
 
@@ -477,6 +513,18 @@ public class VideoLoaderController extends BasePlayerController {
 
     public void reloadVideo() {
         reloadVideo(1_000);
+    }
+
+    private void automaticNext() {
+        Video ended = getVideo();
+        if (ended != null && !ended.isLive && !ended.isShorts && !ended.belongsToShorts() && tablet()
+                && !getGeneralData().isChildModeEnabled() && !isEmbedPlayer()) {
+            Video next = mSuggestionsController.getNext();
+            if (next != null && getPlayer().showNextCountdown(next,() -> {
+                if (getVideo() == ended && !isActionsRunning()) loadNext();
+            })) return;
+        }
+        loadNext();
     }
 
     private void applyPlaybackMode(int playbackMode) {
@@ -505,7 +553,7 @@ public class VideoLoaderController extends BasePlayerController {
                 }
             case PlayerConstants.PLAYBACK_MODE_ALL:
             case PlayerConstants.PLAYBACK_MODE_SHUFFLE:
-                loadNext();
+                automaticNext();
                 break;
             case PlayerConstants.PLAYBACK_MODE_ONE:
                 if (VERSION.SDK_INT <= 19) {
@@ -519,7 +567,7 @@ public class VideoLoaderController extends BasePlayerController {
                 // Close player if suggestions not shown
                 // Except when playing from queue
                 if (mPlaylist.getNext() != null && !getPlayerTweaksData().isQueueRespectsPlaybackMode()) {
-                    loadNext();
+                    automaticNext();
                 } else {
                     AppDialogPresenter dialog = getAppDialogPresenter();
                     if (!getPlayer().isSuggestionsShown() && (!dialog.isDialogShown() || dialog.isOverlay())) {
@@ -532,7 +580,7 @@ public class VideoLoaderController extends BasePlayerController {
                 // Stop player after each video.
                 // Except when playing from queue
                 if (mPlaylist.getNext() != null && !getPlayerTweaksData().isQueueRespectsPlaybackMode()) {
-                    loadNext();
+                    automaticNext();
                 } else {
                     stopPlayback();
                 }
@@ -540,7 +588,7 @@ public class VideoLoaderController extends BasePlayerController {
             case PlayerConstants.PLAYBACK_MODE_LIST:
                 // if video has a playlist load next or restart playlist
                 if (video.hasNextPlaylist() || mPlaylist.getNext() != null) {
-                    loadNext();
+                    automaticNext();
                 } else {
                     //restartPlaylistIfNeeded();
                     stopPlayback();

@@ -30,6 +30,19 @@ final class TabletPolicy {
         return limit <= 0 ? Long.MAX_VALUE : Math.max(0, limit - Math.max(0, used - temporary));
     }
 
+    static long untilWindow(java.util.Calendar now, int start, int end) {
+        if (start == end) return 0;
+        int hour = now.get(java.util.Calendar.HOUR_OF_DAY);
+        if (start < end ? hour >= start && hour < end : hour >= start || hour < end) return 0;
+        java.util.Calendar next = (java.util.Calendar)now.clone();
+        if (hour >= start) next.add(java.util.Calendar.DATE,1);
+        next.set(java.util.Calendar.HOUR_OF_DAY,start);
+        next.set(java.util.Calendar.MINUTE,0);
+        next.set(java.util.Calendar.SECOND,0);
+        next.set(java.util.Calendar.MILLISECOND,0);
+        return Math.max(0,next.getTimeInMillis()-now.getTimeInMillis());
+    }
+
     static boolean fitsQuality(int height, int maximum) {
         return height > 0 && height <= maximum;
     }

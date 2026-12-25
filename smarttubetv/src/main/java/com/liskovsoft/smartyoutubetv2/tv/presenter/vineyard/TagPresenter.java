@@ -39,6 +39,14 @@ public class TagPresenter extends LongClickPresenter {
             }
         };
 
+        if (TabletUi.enabled(parent.getContext())) {
+            int pad = Math.round(12*parent.getResources().getDisplayMetrics().density);
+            cardView.setMinimumHeight(4*pad);
+            cardView.setPadding(pad,pad/2,pad,pad/2);
+            android.widget.TextView label = cardView.findViewById(R.id.text_tag_name);
+            label.setTextSize(16);
+            label.setGravity(android.view.Gravity.CENTER);
+        }
         cardView.setFocusable(true);
         cardView.setFocusableInTouchMode(!TabletUi.enabled(parent.getContext()));
         updateCardBackgroundColor(cardView, false);

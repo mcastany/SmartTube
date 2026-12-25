@@ -6,6 +6,15 @@ This local branch builds the stfdroid flavor as app.smarttube.fdroid. It can coe
 sh gradlew :smarttubetv:assembleStfdroidDebug
 ```
 
+## SmartTube 33.3.0
+
+- Long-press a saved video and choose Select downloads. Search or sort the library and confirm bulk deletion. Download next moves a queued item ahead of other waiting jobs.
+- Settings → Downloads controls offline browsing, charging requirements and the daily start window. Offline browsing routes navigation to local media. It leaves background jobs and update checks enabled.
+- Opt in from a channel video’s download dialog to check for new uploads roughly every six hours. Each check queues up to three recent releases at up to 720p. Rules follow the profile. Saved files are shared on the device.
+- Search can filter recent subscriptions (up to five feed pages), local downloads and video types. Longest sorts each returned page. Local recent queries follow the profile and history preferences.
+- Tap a Short to pause or resume, double-tap to like and swipe vertically to change clips. Playback settings control automatic Shorts advancement and the five-second countdown for regular videos.
+- Privacy offers opt-in local viewing totals. Backup/restore can write portable tablet preferences daily to a file selected in Android. The file excludes credentials, viewing totals and history. Stopping backups keeps the file.
+
 ## SmartTube 33.0.0 tablet controls
 
 - Guests can start on Home, search, explore or sign in. In compact Search, use the keyboard search action to submit the query.

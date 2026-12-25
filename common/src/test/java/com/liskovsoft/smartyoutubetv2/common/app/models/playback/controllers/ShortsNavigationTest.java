@@ -13,6 +13,17 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28)
 public class ShortsNavigationTest {
+    @Test public void filteringAndSortingDoNotMutateThePreviousPageOrItsSnapshot() {
+        VideoGroup feed = VideoGroup.from(Arrays.asList(Video.from("z"),Video.from("b"),Video.from("a"),Video.from("c")));
+        java.util.List<Video> original = feed.getVideos();
+        feed.refinePage(1,v -> "c".equals(v.videoId),(a,b) -> a.videoId.compareTo(b.videoId));
+        org.junit.Assert.assertEquals(4,original.size());
+        org.junit.Assert.assertEquals(3,feed.getVideos().size());
+        org.junit.Assert.assertEquals("z",feed.get(0).videoId);
+        org.junit.Assert.assertEquals("a",feed.get(1).videoId);
+        org.junit.Assert.assertEquals("b",feed.get(2).videoId);
+    }
+
     private Video clip(String id) {
         Video video = Video.from(id);
         video.isShorts = true;

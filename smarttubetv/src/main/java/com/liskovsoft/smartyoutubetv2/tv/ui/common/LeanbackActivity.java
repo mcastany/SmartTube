@@ -38,6 +38,11 @@ public abstract class LeanbackActivity extends MotherActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (TabletUi.enabled(this)) {
+            getTheme().applyStyle(R.style.TabletOverlay,true);
+            getWindow().setStatusBarColor(0xff0c0c10);
+            getWindow().setNavigationBarColor(0xff0c0c10);
+        }
         mBackgroundManager = new UriBackgroundManager(this);
         mModeSyncManager = ModeSyncManager.instance();
         mDoubleBackManager = new DoubleBackManager2(this);

@@ -206,6 +206,7 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
 
         String query = adapter.getAdapterOptions().get(PaginationAdapter.KEY_TAG);
         mSearchTagsProvider.search(query, results -> {
+            if (isTabletSearch() && (!isAdded() || !android.text.TextUtils.equals(query, getSearchBarText()))) return;
             adapter.addAllItems(results);
             attachAdapter(0, adapter);
             // Same suggestions in the keyboard

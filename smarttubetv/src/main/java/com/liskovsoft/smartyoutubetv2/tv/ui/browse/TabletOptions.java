@@ -143,18 +143,30 @@ public final class TabletOptions {
         Toast.makeText(host, message, Toast.LENGTH_SHORT).show();
     }
 
+    static JSONObject exportData(Context host) throws org.json.JSONException {
+        MainUIData ui = MainUIData.instance(host);
+        com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs prefs =
+                com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(host);
+        String order = prefs.getProfileData("touch_home_order");
+        android.content.SharedPreferences touch = host.getSharedPreferences("tablet_ui",0);
+        return new JSONObject().put("smarttubeTablet",1).put("theme",ui.getColorSchemes().indexOf(ui.getColorScheme()))
+                .put("wifiOnly",OfflineVideos.wifiOnly(host)).put("retention",OfflineVideos.retention(host))
+                .put("rows",order == null || order.isEmpty() ? new JSONArray() : new JSONArray(order))
+                .put("cardScale",ui.getVideoGridScale()).put("autoShorts",prefs.autoAdvanceShorts())
+                .put("countdown",touch.getBoolean("countdown",true)).put("haptics",touch.getBoolean("haptics",false));
+    }
+
     static void document(Activity host, int code, Uri uri) {
+        if (code == TabletBackupWorker.REQUEST && "content".equals(uri.getScheme())) {
+            TabletBackupWorker.selected(host,uri);
+            return;
+        }
         if ((code != IMPORT && code != EXPORT) || !"content".equals(uri.getScheme())) return;
         MainUIData ui = MainUIData.instance(host);
         BrowsePresenter browse = BrowsePresenter.instance(host);
-        JSONObject data = new JSONObject();
-        if (code == EXPORT) {
-            try {
-                data.put("smarttubeTablet", 1).put("theme", ui.getColorSchemes().indexOf(ui.getColorScheme()))
-                        .put("wifiOnly", OfflineVideos.wifiOnly(host)).put("retention", OfflineVideos.retention(host))
-                        .put("rows", new JSONArray(browse.savedOrder()));
-            } catch (org.json.JSONException e) { toast(host, host.getString(R.string.tablet_export_error)); return; }
-        }
+        final JSONObject data;
+        try { data = code == EXPORT ? exportData(host) : null; }
+        catch (org.json.JSONException e) { toast(host,host.getString(R.string.tablet_export_error)); return; }
         new Thread(() -> {
             try {
                 if (code == EXPORT) {
@@ -195,6 +207,14 @@ public final class TabletOptions {
                                 .setNegativeButton(android.R.string.cancel, null)
                                 .setPositiveButton(host.getString(R.string.tablet_apply_import), (d, i) -> {
                                     ui.setColorScheme(ui.getColorSchemes().get(theme));
+                                    double scale = source.optDouble("cardScale",0);
+                                    if (scale >= .5 && scale <= 2) ui.setVideoGridScale((float)scale);
+                                    if (source.has("autoShorts")) com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(host)
+                                            .autoAdvanceShorts(source.optBoolean("autoShorts",true));
+                                    android.content.SharedPreferences.Editor touch = host.getSharedPreferences("tablet_ui",0).edit();
+                                    if (source.has("countdown")) touch.putBoolean("countdown",source.optBoolean("countdown",true));
+                                    if (source.has("haptics")) touch.putBoolean("haptics",source.optBoolean("haptics",false));
+                                    touch.apply();
                                     browse.orderHome(rows);
                                     OfflineVideos.setRetention(host, days);
                                     OfflineVideos.setWifiOnly(host, wifi);

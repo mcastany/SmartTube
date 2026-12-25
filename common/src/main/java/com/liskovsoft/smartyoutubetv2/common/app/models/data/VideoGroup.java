@@ -184,9 +184,22 @@ public class VideoGroup {
         return videoGroup;
     }
 
+    public interface VideoFilter { boolean exclude(Video video); }
+
+    /** Keep earlier pages stable so the adapter can append from its previous item count. */
+    public void refinePage(int start, VideoFilter filter, java.util.Comparator<Video> order) {
+        if (mVideos == null || start < 0 || start >= mVideos.size()) return;
+        List<Video> updated = new ArrayList<>(mVideos.subList(0,start));
+        for (int i = start; i < mVideos.size(); i++) {
+            Video video = mVideos.get(i);
+            if (filter == null || !filter.exclude(video)) updated.add(video);
+        }
+        if (order != null) Collections.sort(updated.subList(start,updated.size()),order);
+        mVideos = updated;
+    }
+
     public List<Video> getVideos() {
-        // NOTE: Don't make the collection read only
-        // The collection will be filtered inside VideoGroupObjectAdapter
+        // Use refinePage to filter or sort before delivering the page to an adapter.
         return Collections.unmodifiableList(mVideos);
     }
 

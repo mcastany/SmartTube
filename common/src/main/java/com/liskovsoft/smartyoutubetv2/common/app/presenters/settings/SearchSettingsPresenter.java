@@ -35,6 +35,7 @@ public class SearchSettingsPresenter extends BasePresenter<Void> {
 
         settingsPresenter.showDialog(getContext().getString(R.string.dialog_search), () -> {
             if (mSearchData.isSearchHistoryDisabled()) {
+                com.liskovsoft.smartyoutubetv2.common.app.presenters.RecentQueries.clear(getContext());
                 MediaServiceManager.instance().clearSearchHistory();
             }
         });

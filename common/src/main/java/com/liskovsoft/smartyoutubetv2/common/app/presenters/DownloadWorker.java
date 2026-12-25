@@ -30,10 +30,34 @@ public final class DownloadWorker extends Worker {
 
     public DownloadWorker(Context context, WorkerParameters params) { super(context, params); }
 
+    private static android.content.SharedPreferences rules(Context context) {
+        return context.getSharedPreferences("offline",0);
+    }
+
+    public static boolean chargingOnly(Context context) { return rules(context).getBoolean("charging",false); }
+    static boolean charging(Context context) {
+        Intent status = context.registerReceiver(null,new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        return status != null && status.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED,0) != 0;
+    }
+
+    public static int start(Context context) { return rules(context).getInt("windowStart",0); }
+    public static int end(Context context) { return rules(context).getInt("windowEnd",0); }
+    static long delay(Context context) {
+        return TabletPolicy.untilWindow(java.util.Calendar.getInstance(),start(context),end(context));
+    }
+
+    public static void configure(Context context, boolean charging,int start,int end) {
+        rules(context).edit().putBoolean("charging",charging).putInt("windowStart",start).putInt("windowEnd",end).apply();
+        for (java.util.Map.Entry<String,?> entry : context.getSharedPreferences("offline_pending",0).getAll().entrySet()) {
+            if (String.valueOf(entry.getValue()).startsWith("Q")) schedule(context,entry.getKey(),true);
+        }
+    }
+
     static void schedule(Context context, String id, boolean restart) {
         Constraints constraints = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
-                .setRequiresStorageNotLow(true).build();
+                .setRequiresStorageNotLow(true).setRequiresCharging(chargingOnly(context)).build();
         OneTimeWorkRequest work = new OneTimeWorkRequest.Builder(DownloadWorker.class)
+                .setInitialDelay(delay(context),java.util.concurrent.TimeUnit.MILLISECONDS)
                 .setInputData(new Data.Builder().putString("video",id).build()).setConstraints(constraints)
                 .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR,30,java.util.concurrent.TimeUnit.SECONDS).build();
         WorkManager.getInstance(context).enqueueUniqueWork("offline_video_" + id, restart ? ExistingWorkPolicy.REPLACE : ExistingWorkPolicy.KEEP, work);
@@ -43,7 +67,7 @@ public final class DownloadWorker extends Worker {
         id = getInputData().getString("video");
         if (id == null || !id.matches("[A-Za-z0-9_-]+")) return Result.failure();
         synchronized (TRANSFER) {
-            if (isStopped()) return Result.retry();
+            if (isStopped() || delay(getApplicationContext()) > 0) return Result.retry();
             String first = priority.getAndSet(null);
             if (first != null && !first.equals(id) && "Queued".equals(OfflineVideos.progress(first))) {
                 // The selected job retains its original WorkRequest for recovery if interrupted.

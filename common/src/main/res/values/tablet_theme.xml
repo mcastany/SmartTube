@@ -1,0 +1,14 @@
+<resources>
+    <style name="TabletDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/tablet_dialog_surface</item>
+        <item name="android:colorAccent">#ffff9389</item>
+        <item name="android:textColorPrimary">#fff6f5f8</item>
+        <item name="android:textColorSecondary">#ffbdbdc7</item>
+        <item name="android:colorControlHighlight">#40ff9389</item>
+    </style>
+    <style name="TabletOverlay">
+        <item name="android:alertDialogTheme">@style/TabletDialog</item>
+        <item name="android:colorAccent">#ffff9389</item>
+        <item name="android:colorControlHighlight">#40ff9389</item>
+    </style>
+</resources>

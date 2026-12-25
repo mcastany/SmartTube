@@ -49,7 +49,14 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
             mUnselectedAlpha = .86f;
             TextView label = view.findViewById(R.id.header_label);
             ((android.widget.LinearLayout) view).setGravity(android.view.Gravity.CENTER_VERTICAL);
+            label.setSingleLine(false);
+            label.setHorizontallyScrolling(false);
+            label.setMaxLines(2);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             label.setTextSize(17);
+            label.setIncludeFontPadding(false);
+            if (android.os.Build.VERSION.SDK_INT >= 26) label.setAutoSizeTextTypeUniformWithConfiguration(
+                    13,17,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             label.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
             view.setFocusableInTouchMode(false);
         }

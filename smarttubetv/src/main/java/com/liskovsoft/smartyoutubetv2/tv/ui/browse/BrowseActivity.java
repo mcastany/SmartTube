@@ -57,6 +57,11 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     }
 
     @Override public void showSearch() {
+        if (OfflineVideos.localOnly(this)) {
+            if (OfflineVideos.hasLibrary(this)) openLibrary("",false);
+            else navigate(OfflineVideos.SECTION);
+            return;
+        }
         closeShelf();
         FragmentManager manager = getSupportFragmentManager();
         if (manager.isStateSaved() || isFinishing() || isDestroyed() || browse() == null) return;
@@ -109,7 +114,22 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         searchPresenter = null;
     }
 
-    private ShelfGrid shelf;
+    private View shelf;
+
+    void openLibrary(String query, boolean select) {
+        openLibrary(query,select,null);
+    }
+
+    public void openLibrary(String query, boolean select, String key) {
+        closeShelf();
+        FrameLayout pages = findViewById(R.id.tablet_pages);
+        if (pages == null) return;
+        shelfSource = searching() ? search().getView() : browse().getView();
+        if (shelfSource != null) shelfSource.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        shelf = new DownloadLibrary(this,query,select,this::closeShelf,key);
+        pages.addView(shelf,-1,-1);
+        shelf.requestFocus();
+    }
     private View shelfSource;
     private boolean shelfBack;
 
@@ -336,8 +356,10 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
 
     @Override protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (resultCode == RESULT_OK && data != null && data.getData() != null)
+        if (resultCode == RESULT_OK && data != null && data.getData() != null) {
             TabletOptions.document(this, requestCode, data.getData());
+            if (requestCode == TabletBackupWorker.REQUEST && settingsPane() != null) settingsPane().refresh();
+        }
     }
 
     private boolean navigationGesture;
@@ -462,7 +484,15 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     }
 
     @Override protected void navigate(int section) {
-        closeShelf();
+        boolean wasShelf = closeShelf();
+        if (OfflineVideos.localOnly(this) && section != OfflineVideos.SECTION && section != MediaGroup.TYPE_SETTINGS) {
+            if (section == SEARCH && OfflineVideos.hasLibrary(this)) {
+                openLibrary("",false);
+                return;
+            }
+            if (section != SEARCH) android.widget.Toast.makeText(this,R.string.pad_offline_hint,android.widget.Toast.LENGTH_SHORT).show();
+            section = OfflineVideos.SECTION;
+        }
         BrowseFragment f = browse();
         if (section == SEARCH) {
             SearchPresenter.instance(this).startSearch(null);
@@ -475,6 +505,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         if (section == MENU) {
             if (f != null) f.toggleSidebar();
         } else if (f != null && f.isSection(section)) {
+            if (!wasShelf && section == MediaGroup.TYPE_HOME && !f.isShowingHeaders()) f.selectSectionItem(0);
             f.focusOnContent();
         } else {
             BrowsePresenter.instance(this).selectSection(section);

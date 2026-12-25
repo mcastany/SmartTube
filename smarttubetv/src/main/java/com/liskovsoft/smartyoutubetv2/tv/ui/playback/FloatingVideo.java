@@ -273,6 +273,11 @@ public final class FloatingVideo extends FrameLayout {
                 Math.min(end - leftLimit, Math.max(dp(96), base - topLimit) * 16 / 9));
         width = Math.max(1, width);
         int height = width * 9 / 16;
+        PlaybackFragment player = session.get();
+        if (player != null && player.floatingAspect() < 1f) {
+            height = Math.min(width, Math.max(dp(96), base - topLimit));
+            width = Math.min(width, Math.max(dp(176), Math.round(height * player.floatingAspect())));
+        }
         rightLimit = Math.max(leftLimit, end - width);
         bottomLimit = Math.max(topLimit, base - height);
         LayoutParams params = (LayoutParams) getLayoutParams();

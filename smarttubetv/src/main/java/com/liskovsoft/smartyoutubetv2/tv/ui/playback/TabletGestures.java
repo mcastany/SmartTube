@@ -6,14 +6,22 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
-import android.widget.Toast;
+import android.view.Gravity;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import com.liskovsoft.smartyoutubetv2.tv.R;
 
 final class TabletGestures {
     private final PlaybackFragment player;
     private final View root;
     private float x, y, speed, initial;
     private boolean adjusting, brightness, eligible, centerSwipe;
-    private Toast feedback;
+    private TextView feedback;
+    private long seekStart, seekTo;
+    private boolean seeking;
+    private final Runnable hide = () -> {
+        if (feedback != null) feedback.animate().alpha(0).setDuration(150).start();
+    };
 
     TabletGestures(PlaybackFragment player, View root) {
         this.player = player;
@@ -31,16 +39,42 @@ final class TabletGestures {
     }
 
     private void show(String message) {
-        if (feedback != null) feedback.cancel();
-        feedback = Toast.makeText(root.getContext(), message, Toast.LENGTH_SHORT);
-        feedback.show();
+        if (feedback == null) {
+            if (player.getActivity() == null) return;
+            feedback = new TextView(root.getContext());
+            feedback.setTextColor(0xffffffff);
+            feedback.setTextSize(20);
+            int pad = Math.round(root.getResources().getDisplayMetrics().density * 14);
+            feedback.setPadding(pad*2,pad,pad*2,pad);
+            android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
+            pill.setColor(0xe6202025);
+            pill.setCornerRadius(pad*3);
+            feedback.setBackground(pill);
+            feedback.setAlpha(0f);
+            player.getActivity().addContentView(feedback,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        }
+        feedback.removeCallbacks(hide);
+        if (feedback.getAlpha() == 0) feedback.animate().alpha(1).setDuration(100).start();
+        else feedback.setAlpha(1);
+        feedback.setText(message);
+        feedback.postDelayed(hide,900);
     }
 
     void reset() {
         root.removeCallbacks(boost);
         if (speed > 0) player.setSpeed(speed);
         speed = 0;
-        eligible = adjusting = centerSwipe = false;
+        eligible = adjusting = centerSwipe = seeking = false;
+    }
+
+    void release() {
+        reset();
+        if (feedback != null) {
+            feedback.removeCallbacks(hide);
+            if (feedback.getParent() instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup)feedback.getParent()).removeView(feedback);
+            feedback = null;
+        }
     }
 
     boolean handle(MotionEvent event) {
@@ -57,7 +91,8 @@ final class TabletGestures {
             boolean openRows = action == MotionEvent.ACTION_UP && centerSwipe && event.getPointerCount() == 1
                     && y - event.getY() >= 48 * root.getResources().getDisplayMetrics().density
                     && y - event.getY() > 1.5f * Math.abs(x - event.getX());
-            boolean handled = adjusting || speed > 0 || centerSwipe;
+            boolean handled = seeking || adjusting || speed > 0 || centerSwipe;
+            if (seeking && action == MotionEvent.ACTION_UP && event.getPointerCount() == 1) player.setPositionMs(seekTo);
             reset();
             if (openRows && player.isResumed()) player.showSuggestions(true);
             return handled;
@@ -70,7 +105,13 @@ final class TabletGestures {
         if (eligible && Math.hypot(dx, dy) > ViewConfiguration.get(activity).getScaledTouchSlop()) {
             eligible = false;
             root.removeCallbacks(boost);
-            if (speed > 0 || Math.abs(dy) < 1.5f * Math.abs(dx)) return speed > 0;
+            if (speed > 0) return true;
+            if (Math.abs(dx) > 1.5f*Math.abs(dy) && x > root.getWidth()*.06f && player.getDurationMs() > 0
+                    && player.getVideo() != null && !player.getVideo().isLive) {
+                seekStart = player.getPositionMs();
+                seeking = true;
+            } else if (Math.abs(dy) < 1.5f * Math.abs(dx)) return false;
+            if (!seeking) {
             if (x > root.getWidth() * .32f && x < root.getWidth() * .68f) {
                 centerSwipe = dy > 0;
                 return centerSwipe;
@@ -80,9 +121,19 @@ final class TabletGestures {
             if (brightness && initial < 0) initial = Settings.System.getInt(activity.getContentResolver(),
                     Settings.System.SCREEN_BRIGHTNESS, 128) / 255f;
             adjusting = true;
+            }
+        }
+        if (seeking) {
+            long duration = player.getDurationMs();
+            long span = Math.min(300000L,duration);
+            seekTo = Math.max(0,Math.min(duration,seekStart - Math.round(dx*span/root.getWidth())));
+            show(android.text.format.DateUtils.formatElapsedTime(seekTo/1000) + "   " +
+                    (seekTo >= seekStart ? "+" : "−") + android.text.format.DateUtils.formatElapsedTime(Math.abs(seekTo-seekStart)/1000));
+            return true;
         }
         if (adjusting) {
             float level = Math.max(brightness ? .02f : 0f, Math.min(1f, initial + dy * 1.6f / root.getHeight()));
+            show(root.getContext().getString(brightness ? R.string.pad_light : R.string.pad_loudness,Math.round(level*100)));
             if (brightness) {
                 params.screenBrightness = level;
                 activity.getWindow().setAttributes(params);

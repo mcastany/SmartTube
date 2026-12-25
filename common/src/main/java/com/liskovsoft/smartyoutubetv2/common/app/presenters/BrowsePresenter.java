@@ -136,7 +136,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
         // Move default focus
         int selectedSectionIndex = findSectionIndex(mCurrentSection != null ? mCurrentSection.getId() : mBootstrapSectionId);
-        if (mBootstrapSectionId == -1 && OfflineVideos.disconnected(getContext())) {
+        if (mBootstrapSectionId == -1 && (OfflineVideos.disconnected(getContext()) || OfflineVideos.localOnly(getContext()))) {
             selectedSectionIndex = findSectionIndex(OfflineVideos.SECTION);
         }
         mBootstrapSectionId = -1;
@@ -335,7 +335,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             bootSectionId = MediaGroup.TYPE_MUSIC;
         }
 
-        if (OfflineVideos.disconnected(getContext())) bootSectionId = OfflineVideos.SECTION;
+        if (OfflineVideos.disconnected(getContext()) || OfflineVideos.localOnly(getContext())) bootSectionId = OfflineVideos.SECTION;
         int index = 0;
 
         for (BrowseSection section : mErrorSections) {
@@ -678,6 +678,15 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     private void updateSection(BrowseSection section) {
+        if (touchBrowse() && OfflineVideos.localOnly(getContext()) && section.getId() != OfflineVideos.SECTION
+                && section.getId() != MediaGroup.TYPE_SETTINGS) {
+            getView().showProgressBar(false);
+            Utils.post(() -> {
+                if (getView() != null && mCurrentSection == section && OfflineVideos.localOnly(getContext()))
+                    selectSection(OfflineVideos.SECTION);
+            });
+            return;
+        }
         switch (section.getType()) {
             case BrowseSection.TYPE_GRID:
             case BrowseSection.TYPE_SHORTS_GRID:
@@ -794,7 +803,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                 if (existing.getId() == RESUME_ROW) return false;
             }
             java.util.Set<String> hidden = hiddenResume();
-            Helpers.removeIf(group.getVideos(), video -> hidden.contains(video.videoId));
+            group.refinePage(0,video -> hidden.contains(video.videoId),null);
             if (group.isEmpty()) return false;
             group.setTitle(resumeTitle);
             group.setId(RESUME_ROW);
@@ -803,7 +812,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         if (group.getId() != RESUME_ROW && !resumeIds.isEmpty() && group.getVideos() != null
                 && group.getVideos().size() > 5 && group.getPosition() <= 0 && !group.getVideos().get(0).hasPlaylist()) {
             // Stable partition keeps sparse rows and every video accessible.
-            java.util.Collections.sort(group.getVideos(), (a, b) ->
+            group.refinePage(0,null,(a, b) ->
                     Boolean.compare(resumeIds.contains(a.videoId), resumeIds.contains(b.videoId)));
         }
         touchHome.add(group);
@@ -857,7 +866,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         saveHiddenResume(android.text.TextUtils.join(",", ids));
         for (VideoGroup row : touchHome) {
             if (row.getId() == RESUME_ROW) {
-                Helpers.removeIf(row.getVideos(), v -> video.videoId.equals(v.videoId));
+                row.refinePage(0,v -> video.videoId.equals(v.videoId),null);
                 appendHome(row);
                 return;
             }
@@ -1069,7 +1078,15 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         continueGroup(group, true);
     }
 
+    @Override public void loadShelfPage(Video item, Runnable onFailure) {
+        continueGroup(item.getGroup(), true, onFailure);
+    }
+
     private void continueGroup(VideoGroup group, boolean showLoading) {
+        continueGroup(group, showLoading, null);
+    }
+
+    private void continueGroup(VideoGroup group, boolean showLoading, Runnable onFailure) {
         if (group == null || group.getId() == RESUME_ROW) return;
         if (getView() == null) {
             Log.e(TAG, "Can't continue group. The view is null.");
@@ -1118,6 +1135,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                         },
                         error -> {
                             Log.e(TAG, "continueGroup error: %s", error.getMessage());
+                            if (onFailure != null) onFailure.run();
                             if (getView() != null) {
                                 getView().showProgressBar(false);
                             }

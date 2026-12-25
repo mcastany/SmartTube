@@ -56,7 +56,7 @@ public class AboutSettingsPresenter extends BasePresenter<Void> {
 
         appendUpdateSource(settingsPresenter);
 
-        appendInstallBridge(settingsPresenter);
+        if (!AppUpdatePresenter.touch(getContext())) appendInstallBridge(settingsPresenter);
 
         if (!Helpers.equalsAny(country, "RU", "UA")) {
             appendDonation(settingsPresenter);
@@ -186,7 +186,7 @@ public class AboutSettingsPresenter extends BasePresenter<Void> {
         }
     }
 
-    private void appendInstallBridge(AppDialogPresenter settingsPresenter) {
+    public void appendInstallBridge(AppDialogPresenter settingsPresenter) {
         OptionItem installBridgeOption = UiOptionItem.from(
                 getContext().getString(R.string.install_bridge),
                 option -> startBridgePresenter());

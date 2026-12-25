@@ -43,6 +43,45 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
     private int mTypeOptions;
     private int mFeatureOptions;
     private int mSortingOptions;
+    public static final int ALL = 0, VIDEOS = 1, CHANNELS = 2, PLAYLISTS = 3, LIVE = 4, SHORTS = 5, SUBSCRIPTIONS = 6;
+    private int scope;
+    private boolean longestFirst;
+
+    public void filter(int scope,int order) {
+        this.scope = scope;
+        mTypeOptions = scope == VIDEOS ? SearchOptions.TYPE_VIDEO : scope == CHANNELS ? SearchOptions.TYPE_CHANNEL :
+                scope == PLAYLISTS ? SearchOptions.TYPE_PLAYLIST : 0;
+        mFeatureOptions = scope == LIVE ? SearchOptions.FEATURE_LIVE : 0;
+        mSortingOptions = order == 1 ? SearchOptions.SORT_BY_UPLOAD_DATE :
+                order == 2 ? SearchOptions.SORT_BY_VIEW_COUNT : 0;
+        longestFirst = order == 3;
+    }
+
+    private void refine(VideoGroup group,int first) {
+        if (group.isEmpty() || getView() == null || !getView().isTabletSearch()) return;
+        if (scope == ALL && !longestFirst) return;
+        group.refinePage(first,video -> scope == SHORTS && !video.isShorts && !video.belongsToShorts()
+                    || scope == LIVE && !video.isLive
+                    || scope == VIDEOS && (!video.hasVideo() || video.isShorts)
+                    || scope == CHANNELS && (!video.hasChannel() || video.hasVideo())
+                    || scope == PLAYLISTS && !video.hasPlaylist()
+                    || scope == SUBSCRIPTIONS && !(video.title+" "+video.getAuthor()).toLowerCase(java.util.Locale.ROOT)
+                            .contains(mSearchText.trim().toLowerCase(java.util.Locale.ROOT)),
+                longestFirst ? (a,b) -> Long.compare(b.getDurationMs(),a.getDurationMs()) : null);
+    }
+
+    private io.reactivex.Observable<List<MediaGroup>> subscriptions(ContentService service) {
+        return io.reactivex.Observable.fromCallable(() -> {
+            MediaGroup page = service.getSubscriptions();
+            List<MediaGroup> result = new ArrayList<>();
+            for (int i=0;i<5 && page != null && page.getMediaItems() != null && !page.getMediaItems().isEmpty();i++) {
+                result.add(page);
+                if (page.getNextPageKey() == null || i == 4 || Thread.interrupted()) break;
+                page = service.continueGroup(page);
+            }
+            return result;
+        }).subscribeOn(io.reactivex.schedulers.Schedulers.io()).observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread());
+    }
     private Video mCurrentVideo;
 
     /** A tablet keeps its search session alongside Browse, independent of standalone searches. */
@@ -104,6 +143,8 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
         mTypeOptions = 0;
         mFeatureOptions = 0;
         mSortingOptions = 0;
+        scope = ALL;
+        longestFirst = false;
         mIsVoice = false;
     }
 
@@ -145,6 +186,7 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
 
     private void appendRemoveSearchTagButton(AppDialogPresenter settingsPresenter, Tag item) {
         settingsPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.remove_from_search_history), option -> {
+            RecentQueries.update(getContext(),item.tag,true);
             MediaServiceManager.instance().removeSearchTag(item.tag);
             getView().removeSearchTag(item);
             settingsPresenter.closeDialog();
@@ -157,6 +199,7 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
                     getContext(),
                     getContext().getString(R.string.clear_search_history),
                     () -> {
+                        RecentQueries.clear(getContext());
                         MediaServiceManager.instance().clearSearchHistory();
                         getView().clearSearchTags();
                         settingsPresenter.closeDialog();
@@ -198,13 +241,32 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
             return;
         }
 
-        mLoadAction = contentService.getSearchObserve(searchText,
-                mUploadDateOptions | mDurationOptions | mTypeOptions | mFeatureOptions | mSortingOptions)
+        mLoadAction = (scope == SUBSCRIPTIONS && getView().isTabletSearch() ? subscriptions(contentService) :
+                contentService.getSearchObserve(searchText,
+                mUploadDateOptions | mDurationOptions | mTypeOptions | mFeatureOptions | mSortingOptions))
                 .subscribe(
                         mediaGroups -> {
 
+                            if (scope == SUBSCRIPTIONS && getView().isTabletSearch()) {
+                                List<Video> videos = new ArrayList<>();
+                                java.util.Set<String> ids = new java.util.HashSet<>();
+                                for (MediaGroup source : mediaGroups) {
+                                    VideoGroup group = VideoGroup.from(source);
+                                    for (Video item : group.getVideos()) if (item.hasVideo() && ids.add(item.videoId)) {
+                                        item.setGroup(null);
+                                        videos.add(item);
+                                    }
+                                }
+                                VideoGroup result = VideoGroup.from(videos);
+                                result.setTitle(getContext().getString(R.string.header_subscriptions));
+                                refine(result,0);
+                                if (!result.isEmpty()) getView().updateSearch(result);
+                                return;
+                            }
                             for (MediaGroup mediaGroup : mediaGroups) {
                                 VideoGroup group = VideoGroup.from(mediaGroup);
+                                refine(group,0);
+                                if (group.isEmpty()) continue;
                                 startPlayFirstVideo(group);
                                 getView().updateSearch(group);
                                 mBrowseProcessor.process(group);
@@ -226,8 +288,13 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
                 );
     }
 
-    private void continueGroup(VideoGroup group) {
+    @Override public void loadShelfPage(Video item, Runnable onFailure) {
+        continueGroup(item.getGroup(), onFailure);
+    }
+
+    private void continueGroup(VideoGroup group, Runnable onFailure) {
         if (RxHelper.isAnyActionRunning(mScrollAction)) {
+            if (onFailure != null) onFailure.run();
             return;
         }
 
@@ -246,12 +313,15 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
         mScrollAction = contentService.continueGroupObserve(mediaGroup)
                 .subscribe(
                         continueMediaGroup -> {
+                            int previous = group.getVideos().size();
                             VideoGroup newGroup = VideoGroup.from(group, continueMediaGroup);
+                            refine(newGroup,previous);
                             getView().updateSearch(newGroup);
                             mBrowseProcessor.process(newGroup);
                         },
                         error -> {
                             Log.e(TAG, "continueGroup error: %s", error.getMessage());
+                            if (onFailure != null) onFailure.run();
                             if (getView() != null) {
                                 getView().showProgressBar(false);
                             }
@@ -280,7 +350,7 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
 
         Log.d(TAG, "onScrollEnd: Group title: " + group.getTitle());
 
-        continueGroup(group);
+        continueGroup(group, null);
     }
 
     public void startVoice() {

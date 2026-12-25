@@ -1,170 +1,253 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.app.Activity;
-import com.liskovsoft.smartyoutubetv2.tv.R;
 import android.app.AlertDialog;
+import android.graphics.Color;
 import android.text.format.Formatter;
-import android.widget.ListView;
+import android.view.*;
+import android.widget.*;
+import androidx.leanback.widget.Presenter;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+import com.liskovsoft.smartyoutubetv2.tv.R;
+import com.liskovsoft.smartyoutubetv2.tv.presenter.DownloadCardPresenter;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.TabletCardLayout;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.SettingsItem;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.Card;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
-public final class DownloadLibrary {
-    private DownloadLibrary() {}
-
-    static void show(Activity activity, boolean select) {
-        show(activity,select,"");
+public final class DownloadLibrary extends LinearLayout {
+    static void show(Activity host,boolean select) { show(host,select,""); }
+    public static void show(Activity host,boolean select,String query) {
+        if (host instanceof BrowseActivity) ((BrowseActivity)host).openLibrary(query,select);
+        else if (OfflineVideos.hasLibrary(host)) {
+            android.app.Dialog page = new android.app.Dialog(host,android.R.style.Theme_Material_NoActionBar);
+            page.setContentView(new DownloadLibrary(host,query,select,page::dismiss,null));
+            page.show();
+        }
     }
 
-    public static void show(Activity activity, boolean select, String initial) {
-        List<Card> cards = new ArrayList<>();
-        List<String> labels = new ArrayList<>();
-        long size = 0;
-        for (SettingsItem item : OfflineVideos.library(activity)) {
-            if (!(item instanceof Card)) continue;
-            Card card = (Card) item;
-            size += card.bytes;
-            if (select && card.bytes == 0) continue;
-            cards.add(card);
-            labels.add(card.title + "\n" + (card.bytes == 0 ? com.liskovsoft.smartyoutubetv2.tv.presenter.DownloadCardPresenter.statusLabel(activity, card.status) : card.size + "   " + card.duration));
-        }
-        long used = OfflineVideos.used(activity);
-        long limit = OfflineVideos.storageLimit(activity);
-        long free = activity.getFilesDir().getUsableSpace();
-        String storage = activity.getString(R.string.tablet_space, Formatter.formatFileSize(activity, used),
-                Formatter.formatFileSize(activity, activity.getFilesDir().getUsableSpace()));
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity)
-                .setTitle(select ? activity.getString(R.string.tablet_selection) : storage)
-                .setNegativeButton(activity.getString(R.string.tablet_close), null);
-        String[] rows = labels.toArray(new String[0]);
-        if (select) {
-            builder.setMultiChoiceItems(rows, null, null).setPositiveButton(activity.getString(R.string.tablet_delete), (dialog, which) -> {
-                ListView list = ((AlertDialog) dialog).getListView();
-                List<Card> chosen = new ArrayList<>();
-                for (int i = 0; i < cards.size(); i++) if (list.isItemChecked(i)) chosen.add(cards.get(i));
-                if (!chosen.isEmpty()) new AlertDialog.Builder(activity)
-                        .setTitle(activity.getString(R.string.tablet_delete_many, chosen.size()))
-                        .setNegativeButton(activity.getString(R.string.tablet_keep), null)
-                        .setPositiveButton(activity.getString(R.string.tablet_delete), (d, index) -> {
-                            for (Card card : chosen) card.remove(activity);
-                        }).show();
-            });
-        } else {
-            if (cards.isEmpty()) builder.setMessage(activity.getString(R.string.tablet_empty));
+    private final Activity host;
+    private final List<Card> all = new ArrayList<>(), matches = new ArrayList<>();
+    private final Set<String> selected = new HashSet<>();
+    private final DownloadCardPresenter presenter = new DownloadCardPresenter();
+    private final Cards adapter = new Cards();
+    private final TextView summary;
+    private final EditText search;
+    private final Spinner status;
+    private final Button select, delete, pause, retry;
+    private final ProgressBar usage;
+    private boolean selecting;
 
-            if (size > 0) builder.setNeutralButton(activity.getString(R.string.tablet_select), (d, i) -> show(activity, true));
-            if (cards.size() > 1) builder.setPositiveButton(activity.getString(R.string.tablet_sort), (dialog, index) -> new AlertDialog.Builder(activity)
-                    .setItems(new String[]{activity.getString(R.string.tablet_newest), activity.getString(R.string.tablet_largest), activity.getString(R.string.tablet_longest)}, (d, order) -> {
-                        OfflineVideos.sort(activity, order);
-                        show(activity, false);
-                    }).show());
-        }
-        if (select) {
-            builder.show();
-            return;
-        }
-        android.widget.LinearLayout panel = new android.widget.LinearLayout(activity);
-        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
-        int unit = Math.round(8 * activity.getResources().getDisplayMetrics().density);
-        panel.setPadding(unit*2,unit,unit*2,unit);
-        android.widget.TextView heading = new android.widget.TextView(activity);
-        heading.setText(storage + (limit == 0 ? "" : "\n" + activity.getString(R.string.pad_limit)
-                + " · " + Formatter.formatFileSize(activity,limit)));
-        heading.setTextSize(15);
-        panel.addView(heading);
-        CharSequence storageSummary = heading.getText();
-        android.widget.ProgressBar bar = new android.widget.ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(1000);
-        bar.setProgress((int)Math.min(1000,used*1000d/Math.max(1L,limit > 0 ? limit : used+free)));
-        panel.addView(bar,-1,unit*3);
-        android.widget.EditText query = new android.widget.EditText(activity);
-        query.setHint(R.string.pad_search_library);
-        query.setSingleLine();
-        final AlertDialog[] dialogRef = new AlertDialog[1];
-        android.widget.Spinner status = new android.widget.Spinner(activity);
-        if (!cards.isEmpty()) {
-            String[] categories = {activity.getString(R.string.pad_any),activity.getString(R.string.pad_transferring),
-                    activity.getString(R.string.pad_waiting_jobs),activity.getString(R.string.tablet_paused),
-                    activity.getString(R.string.tablet_failed),activity.getString(R.string.pad_complete),
-                    activity.getString(R.string.pad_cleanup_ready)};
-            status.setAdapter(new android.widget.ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,categories));
-            panel.addView(status,-1,unit*6);
-            panel.addView(query);
-            android.widget.LinearLayout actions = new android.widget.LinearLayout(activity);
-            for (int action=0;action<2;action++) {
-                boolean pause = action == 0;
-                List<Card> targets = new ArrayList<>();
-                for (Card card : cards) if (pause ? card.active && !card.paused : card.category() == 4) targets.add(card);
-                if (targets.isEmpty()) continue;
-                android.widget.Button button = new android.widget.Button(activity);
-                button.setText(pause ? R.string.pad_pause_jobs : R.string.pad_retry_jobs);
-                button.setAllCaps(false);
-                button.setOnClickListener(v -> {
-                    for (Card card : cards) if (pause ? card.active && !card.paused : card.category() == 4) card.toggle(activity);
-                    dialogRef[0].dismiss();
-                });
-                actions.addView(button);
-            }
-            panel.addView(actions);
-        }
-        List<Card> matches = new ArrayList<>(cards);
-        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(activity,
-                android.R.layout.simple_list_item_1,new ArrayList<>(labels));
-        Runnable applyFilter = () -> {
-                String term = query.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
-                matches.clear();
-                adapter.setNotifyOnChange(false);
-                adapter.clear();
-                for (int i=0;i<cards.size();i++) {
-                    int group = status.getSelectedItemPosition();
-                    Card card = cards.get(i);
-                    if (group == 6 ? card.kept || card.watched < 95 || card.category() != 5 :
-                            group > 0 && card.category() != group) continue;
-                    if ((labels.get(i)+" "+cards.get(i).channel).toLowerCase(java.util.Locale.ROOT).contains(term)) {
-                        matches.add(cards.get(i));
-                        adapter.add(labels.get(i));
-                    }
-                }
-                adapter.notifyDataSetChanged();
-                heading.setText(matches.isEmpty() ? activity.getString(R.string.pad_filter_none) : storageSummary);
-        };
-        query.addTextChangedListener(new android.text.TextWatcher() {
+    DownloadLibrary(Activity host,String initial,boolean selecting,Runnable back,String key) {
+        super(host);
+        if (key != null) selected.add(key);
+        this.host = host;
+        this.selecting = selecting;
+        setOrientation(VERTICAL);
+        setPadding(dp(16),dp(8),dp(16),0);
+        setClickable(true);
+        setFocusableInTouchMode(true);
+        setBackgroundColor(0xff0c0c10);
+        LinearLayout header = new LinearLayout(host);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageButton up = new ImageButton(host,null,android.R.attr.borderlessButtonStyle);
+        up.setImageResource(androidx.appcompat.R.drawable.abc_ic_ab_back_material);
+        up.setColorFilter(Color.WHITE);
+        up.setContentDescription(host.getString(R.string.tablet_back));
+        up.setOnClickListener(v -> back.run());
+        header.addView(up,dp(48),dp(48));
+        TextView title = new TextView(host);
+        title.setText(R.string.tablet_manage);
+        title.setTextSize(20);
+        title.setTextColor(Color.WHITE);
+        header.addView(title,new LayoutParams(0,-2,1));
+        addView(header,-1,-2);
+        summary = new TextView(host);
+        summary.setTextColor(0xffdadade);
+        addView(summary);
+        usage = new ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);
+        usage.setMax(1000);
+        addView(usage,-1,dp(12));
+
+        LinearLayout filters = new LinearLayout(host);
+        filters.setGravity(Gravity.CENTER_VERTICAL);
+        search = new EditText(host);
+        search.setHint(R.string.pad_search_library);
+        search.setTextColor(Color.WHITE);
+        search.setHintTextColor(0xffafafb8);
+        search.setSingleLine();
+        search.setText(initial);
+        filters.addView(search,new LayoutParams(0,-2,1));
+        status = new Spinner(host,Spinner.MODE_DROPDOWN);
+        String[] types = {str(R.string.pad_any),str(R.string.pad_transferring),str(R.string.pad_waiting_jobs),
+                str(R.string.tablet_paused),str(R.string.tablet_failed),str(R.string.pad_complete),str(R.string.pad_cleanup_ready)};
+        status.setAdapter(new ArrayAdapter<>(new ContextThemeWrapper(host,android.R.style.Theme_Material),
+                android.R.layout.simple_spinner_dropdown_item,types));
+        filters.addView(status,new LayoutParams(0,dp(50),1));
+        addView(filters);
+        HorizontalScrollView strip = new HorizontalScrollView(host);
+        LinearLayout actions = new LinearLayout(host);
+        strip.addView(actions);
+        addView(strip,-1,-2);
+        select = button(actions,R.string.tablet_select,() -> {
+            this.selecting = !this.selecting;
+            selected.clear();
+            filter();
+        });
+        delete = button(actions,R.string.tablet_delete,this::confirmDelete);
+        button(actions,R.string.tablet_sort,() -> {
+            String[] options = {str(R.string.tablet_newest),str(R.string.tablet_largest),str(R.string.tablet_longest),str(R.string.pad_by_channel)};
+            new AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.tablet_sort)
+                    .setItems(options,(dialog,i) -> { OfflineVideos.sort(host,i); refresh(); }).show();
+        });
+        pause = button(actions,R.string.pad_pause_jobs,() -> bulk(true));
+        retry = button(actions,R.string.pad_retry_jobs,() -> bulk(false));
+
+        RecyclerView grid = new RecyclerView(host);
+        GridLayoutManager layout = new GridLayoutManager(host,1);
+        grid.setLayoutManager(layout);
+        grid.setItemAnimator(null);
+        grid.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            if (r-l <= 0 || r-l == or-ol) return;
+            TabletCardLayout cards = new TabletCardLayout(host,r-l,dp(12),false);
+            presenter.setGridSize(cards.width,cards.height);
+            layout.setSpanCount(cards.columns);
+            grid.post(() -> {
+                if (grid.getAdapter() == null) grid.setAdapter(adapter);
+                else adapter.notifyDataSetChanged();
+                grid.requestLayout();
+            });
+        });
+        addView(grid,new LayoutParams(-1,0,1));
+        search.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
             public void onTextChanged(CharSequence s,int start,int before,int count) {}
-            public void afterTextChanged(android.text.Editable s) { applyFilter.run(); }
+            public void afterTextChanged(android.text.Editable s) { filter(); }
         });
-        status.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            public void onNothingSelected(android.widget.AdapterView<?> parent) {}
-            public void onItemSelected(android.widget.AdapterView<?> parent,android.view.View v,int index,long id) {
-                applyFilter.run();
-            }
+        status.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onNothingSelected(AdapterView<?> parent) {}
+            public void onItemSelected(AdapterView<?> parent,View v,int index,long id) { filter(); }
         });
-        if (!initial.isEmpty()) query.setText(initial);
-        dialogRef[0] = builder.setCustomTitle(panel).setAdapter(adapter,(d,i) -> {
-            if (i < 0 || i >= matches.size()) return;
-            Card card = matches.get(i);
-            if (card.category() == 5) card.onClick.run();
-            else {
-                AlertDialog.Builder job = new AlertDialog.Builder(activity).setTitle(card.title)
-                        .setMessage(OfflineVideos.statusLabel(activity,card.status))
-                        .setNegativeButton(android.R.string.cancel,null)
-                        .setPositiveButton(card.active ? R.string.tablet_pause : R.string.tablet_retry,(a,n) -> card.toggle(activity));
-                if (card.canPrioritize()) job.setNeutralButton(R.string.pad_prioritize,(a,n) -> card.prioritize());
-                job.show();
-            }
-        }).show();
-        if (!cards.isEmpty()) OfflineVideos.observe(panel,() -> {
-            if (!panel.isAttachedToWindow()) return;
-            List<Card> updated = new ArrayList<>();
-            for (SettingsItem item : OfflineVideos.library(activity)) if (item instanceof Card) updated.add((Card)item);
-            cards.clear();
-            cards.addAll(updated);
-            labels.clear();
-            for (Card card : cards) labels.add(card.title + "\n" + (card.bytes == 0 ?
-                    OfflineVideos.statusLabel(activity,card.status) : card.size + "   " + card.duration));
-            applyFilter.run();
-        });
+        OfflineVideos.observe(this,this::refresh);
+    }
+
+    private int dp(int px) { return Math.round(px*getResources().getDisplayMetrics().density); }
+    private String str(int id) { return host.getString(id); }
+    private Button button(LinearLayout row,int label,Runnable action) {
+        Button b = new Button(host,null,android.R.attr.borderlessButtonStyle);
+        b.setText(label);
+        b.setTextColor(0xffff928a);
+        b.setAllCaps(false);
+        b.setOnClickListener(v -> action.run());
+        row.addView(b);
+        return b;
+    }
+
+    private void refresh() {
+        all.clear();
+        boolean running = false, failed = false;
+        for (SettingsItem item : OfflineVideos.library(host)) if (item instanceof Card) {
+            Card card = (Card)item;
+            all.add(card);
+            running |= card.active && !card.paused;
+            failed |= card.category() == 4;
+        }
+        pause.setVisibility(running ? VISIBLE : GONE);
+        retry.setVisibility(failed ? VISIBLE : GONE);
+        filter();
+    }
+
+    private void bulk(boolean pause) {
+        for (Card card : all) if (pause ? card.active && !card.paused : card.category() == 4) card.toggle(host);
+    }
+
+    private void confirmDelete() {
+        List<Card> chosen = new ArrayList<>();
+        for (Card card : matches) if (selected.contains(card.key()) && card.category() == 5) chosen.add(card);
+        if (chosen.isEmpty()) return;
+        new AlertDialog.Builder(host,R.style.TabletDialog)
+                .setTitle(host.getString(R.string.tablet_delete_many,chosen.size()))
+                .setNegativeButton(R.string.tablet_keep,null)
+                .setPositiveButton(R.string.tablet_delete,(dialog,which) -> {
+                    for (Card card : chosen) card.remove(host);
+                    selected.clear();
+                    selecting = false;
+                    refresh();
+                }).show();
+    }
+
+    private void filter() {
+        String term = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+        int group = status.getSelectedItemPosition();
+        matches.clear();
+        Set<String> visible = new HashSet<>();
+        for (Card card : all) {
+            if (group == 6 ? card.kept || card.watched < 95 || card.category() != 5 :
+                    group > 0 && card.category() != group) continue;
+            if (!(card.title+" "+card.channel).toLowerCase(Locale.ROOT).contains(term)) continue;
+            matches.add(card);
+            if (card.category() == 5) visible.add(card.key());
+        }
+        selected.retainAll(visible);
+        select.setVisibility(visible.isEmpty() && !selecting ? GONE : VISIBLE);
+        select.setText(selecting ? android.R.string.cancel : R.string.tablet_select);
+        delete.setVisibility(selecting ? VISIBLE : GONE);
+        delete.setEnabled(!selected.isEmpty());
+        delete.setText(str(R.string.tablet_delete)+" ("+selected.size()+")");
+        long used = OfflineVideos.used(host), limit = OfflineVideos.storageLimit(host), free = host.getFilesDir().getUsableSpace();
+        usage.setProgress((int)Math.min(1000,used*1000d/Math.max(1L,limit > 0 ? limit : used+free)));
+        summary.setText(matches.isEmpty() ? str(all.isEmpty() ? R.string.tablet_empty_title : R.string.pad_filter_none)
+                : host.getString(R.string.tablet_space,Formatter.formatFileSize(host,used),Formatter.formatFileSize(host,free))
+                + (limit > 0 ? " · "+str(R.string.pad_limit)+" "+Formatter.formatFileSize(host,limit) : ""));
+        adapter.notifyDataSetChanged();
+    }
+
+    private static final class Holder extends RecyclerView.ViewHolder {
+        final Presenter.ViewHolder card;
+        final CheckBox check;
+        Holder(FrameLayout frame,Presenter.ViewHolder card,CheckBox check) {
+            super(frame);
+            this.card = card;
+            this.check = check;
+            frame.addView(card.view,-1,-2);
+            card.view.setActivated(true);
+            frame.addView(check,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END));
+            check.setClickable(false);
+            check.setFocusable(false);
+            check.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+    }
+
+    private final class Cards extends RecyclerView.Adapter<Holder> {
+        @Override public int getItemCount() { return matches.size(); }
+        @Override public Holder onCreateViewHolder(ViewGroup parent,int type) {
+            FrameLayout frame = new FrameLayout(host);
+            RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(-1,-2);
+            int gap = dp(6);
+            params.setMargins(gap,gap,gap,gap);
+            frame.setLayoutParams(params);
+            return new Holder(frame,presenter.onCreateViewHolder(frame),new CheckBox(host));
+        }
+        @Override public void onBindViewHolder(Holder holder,int index) {
+            Card item = matches.get(index);
+            presenter.onBindViewHolder(holder.card,item);
+            holder.check.setVisibility(selecting && item.category() == 5 ? VISIBLE : GONE);
+            holder.check.setChecked(selected.contains(item.key()));
+            holder.card.view.setContentDescription(item.title+" · "+(selected.contains(item.key()) ?
+                    str(android.R.string.ok) : OfflineVideos.statusLabel(host,item.status)));
+            holder.card.view.setOnClickListener(v -> {
+                if (selecting) {
+                    if (item.category() != 5) return;
+                    if (!selected.add(item.key())) selected.remove(item.key());
+                    filter();
+                } else if (item.category() == 5) item.onClick.run();
+                else v.performLongClick();
+            });
+        }
+        @Override public void onViewRecycled(Holder holder) { presenter.onUnbindViewHolder(holder.card); }
+        @Override public void onViewAttachedToWindow(Holder holder) { presenter.onViewAttachedToWindow(holder.card); }
+        @Override public void onViewDetachedFromWindow(Holder holder) { presenter.onViewDetachedFromWindow(holder.card); }
     }
 }

@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import androidx.fragment.app.Fragment;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.TouchPosition;
 import androidx.leanback.app.BrowseSupportFragment;
 import androidx.leanback.widget.HeaderItem;
 import androidx.leanback.widget.Row;
@@ -26,6 +27,26 @@ public class BrowseSectionFragmentFactory extends BrowseSupportFragment.Fragment
     private final OnSectionSelectedListener mSectionSelectedListener;
     private Fragment mCurrentFragment;
     boolean tablet;
+    private long activeId = Long.MIN_VALUE;
+    private final java.util.Map<Long,java.util.List<TouchPosition>> positions = new java.util.HashMap<>();
+    private void changeSection(Fragment fragment,long id) {
+        if (mCurrentFragment != null && mCurrentFragment.getView() != null) {
+            java.util.List<TouchPosition> state = new java.util.ArrayList<>();
+            TouchPosition.remember(mCurrentFragment.getView(),state);
+            if (!state.isEmpty()) positions.put(activeId,state);
+        }
+        activeId = id;
+        java.util.List<TouchPosition> saved = positions.get(id);
+        if (saved != null) fragment.getViewLifecycleOwnerLiveData().observeForever(new androidx.lifecycle.Observer<androidx.lifecycle.LifecycleOwner>() {
+            @Override public void onChanged(androidx.lifecycle.LifecycleOwner owner) {
+                if (owner == null || fragment.getView() == null) return;
+                fragment.getViewLifecycleOwnerLiveData().removeObserver(this);
+                TouchPosition.apply(fragment.getView(),saved.iterator());
+            }
+        });
+    }
+
+    void resetPositions() { positions.clear(); activeId = Long.MIN_VALUE; }
     private int mFragmentType = BrowseSection.TYPE_GRID;
     private int mSelectedItemIndex = -1;
     private Video mSelectedItem;
@@ -84,6 +105,7 @@ public class BrowseSectionFragmentFactory extends BrowseSupportFragment.Fragment
         }
 
         if (fragment != null) {
+            if (tablet && header != null) changeSection(fragment,header.getId());
             mCurrentFragment = fragment;
 
             runListeners(row);

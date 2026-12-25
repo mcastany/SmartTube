@@ -326,6 +326,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
 
     @Override
     public void removeAllSections() {
+        if (mSectionFragmentFactory != null) mSectionFragmentFactory.resetPositions();
         mSections.clear();
         mSectionRowAdapter.clear();
     }

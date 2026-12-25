@@ -22,6 +22,8 @@ import javax.annotation.Nullable;
 
 public class VideoStateController extends BasePlayerController {
     private static final String TAG = VideoStateController.class.getSimpleName();
+    private final com.liskovsoft.smartyoutubetv2.common.app.presenters.ViewingStats stats =
+            new com.liskovsoft.smartyoutubetv2.common.app.presenters.ViewingStats();
     private static final long MUSIC_VIDEO_MAX_DURATION_MS = 6 * 60 * 1000;
     private static final long NEAR_LIVE_EDGE_MS = 60_000;
     private static final long DEFAULT_LIVE_BUFFER_MS = 60_000; // Minimum issues
@@ -54,6 +56,7 @@ public class VideoStateController extends BasePlayerController {
      */
     @Override
     public void onNewVideo(Video item) {
+        stats.stop(getContext(),isPrivateSession(),false);
         if (item == null) {
             return;
         }
@@ -132,6 +135,7 @@ public class VideoStateController extends BasePlayerController {
 
     @Override
     public void onEngineReleased() {
+        stats.stop(getContext(),isPrivateSession(),false);
         if (getPlayer() == null) {
             return;
         }
@@ -161,6 +165,8 @@ public class VideoStateController extends BasePlayerController {
             return;
         }
 
+        stats.stop(getContext(),isPrivateSession(),false);
+        if (getPlayer().isPlaying()) stats.start(getContext(),isPrivateSession() || isEmbedPlayer());
         if (++mTickleCount > HISTORY_UPDATE_INTERVAL_MINUTES && getPlayer().isPlaying()) {
             mTickleCount = 0;
             saveState();
@@ -234,6 +240,7 @@ public class VideoStateController extends BasePlayerController {
 
     @Override
     public void onPlay() {
+        stats.start(getContext(),isPrivateSession() || isEmbedPlayer());
         setPlayEnabled(true);
         showHideScreensaver(false);
         // throttle seeking calls
@@ -246,6 +253,7 @@ public class VideoStateController extends BasePlayerController {
 
     @Override
     public void onPause() {
+        stats.stop(getContext(),isPrivateSession(),false);
         setPlayEnabled(false);
         showHideScreensaver(true);
         // throttle seeking calls
@@ -276,6 +284,7 @@ public class VideoStateController extends BasePlayerController {
 
     @Override
     public void onPlayEnd() {
+        stats.stop(getContext(),isPrivateSession(),true);
         saveState();
 
         // Don't enable screensaver here, or you'll brake 'screen off' logic.
