@@ -917,6 +917,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         setAdapter(mRowsAdapter);
         if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())
                 && mRowsSupportFragment != null && mRowsSupportFragment.getVerticalGridView() != null) {
+            mRowsSupportFragment.getVerticalGridView().setPreserveTouchScroll(true);
             mRowsSupportFragment.getVerticalGridView().addOnScrollListener(rowScroll);
         }
     }

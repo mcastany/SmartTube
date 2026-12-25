@@ -1024,6 +1024,13 @@ public abstract class BaseGridView extends RecyclerView {
 
     private float touchX, touchY;
     private boolean tapCandidate;
+    private boolean preserveTouchScroll;
+
+    /** Keep a touch-scrolled grid anchored until keyboard navigation or fixTouchLayout(). */
+    public void setPreserveTouchScroll(boolean preserve) {
+        preserveTouchScroll = preserve;
+    }
+
     private boolean mSkipFirstTouch = true; // Fix ui position before real touches
 
     /**
@@ -1049,7 +1056,10 @@ public abstract class BaseGridView extends RecyclerView {
             tapCandidate &= event.getPointerCount() == 1 && action != MotionEvent.ACTION_CANCEL
                     && Math.hypot(event.getX() - touchX, event.getY() - touchY) <= slop;
         }
-        mLayoutManager.setFocusScrollStrategy(tapCandidate || mSkipFirstTouch
+        // A new DOWN is still a potential tap. Re-aligning here would scroll to
+        // the keyboard selection before we know whether this is another drag.
+        boolean keepOffset = preserveTouchScroll && getFocusScrollStrategy() == FOCUS_SCROLL_PAGE;
+        mLayoutManager.setFocusScrollStrategy(!keepOffset && (tapCandidate || mSkipFirstTouch)
                 ? FOCUS_SCROLL_ALIGNED : FOCUS_SCROLL_PAGE);
         mSkipFirstTouch = false;
 

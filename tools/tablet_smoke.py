@@ -134,17 +134,41 @@ def home():
         screenshot(f"home-refresh-{i}")
 
 
+def check_row_tap():
+    # A title is a non-actionable touch target inside the vertical playback grid.
+    headers = [n for n in matches(tree(), "row_header")
+               if bounds(n)[1] > 0 and n.get("clickable") != "true"]
+    assert headers, "No visible player row title to tap"
+    header = headers[0]
+    tap(header)
+    after = matches(tree(), "row_header")
+    assert any(n.get("text") == header.get("text") and bounds(n) == bounds(header)
+               for n in after), "Touch moved the grid back to the playback controls"
+
+
 def player():
     width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1])
     assert "PlaybackActivity" in shell("dumpsys", "activity", "top"), "Start a video first"
+    # Start with controls hidden. Reveal them first so the keyboard selection
+    # remains on the transport row during the initial touch scroll.
+    shell("input", "tap", width // 2, int(height * .44))
+    time.sleep(.8)
+    shell("input", "swipe", width // 2, int(height * .88), width // 2, int(height * .38), 800)
+    time.sleep(1)
+    check_row_tap()
     for _ in range(3):
         shell("input", "swipe", width // 2, int(height * .85), width // 2, int(height * .52), 450)
         time.sleep(.4)
-    screenshot("rows-before")
+    time.sleep(1)
+    # Deep suggestions have no headers. Touch the blank gutter next to a card.
     anchor = wait(args.anchor)
+    shell("input", "tap", width // 45, sum(bounds(anchor)[1::2]) // 2)
+    time.sleep(.8)
+    screenshot("rows-before")
     time.sleep(args.timeout + 2)
     screenshot("rows-after")
-    assert bounds(wait(args.anchor)) == bounds(anchor), "Player rows closed or moved"
+    after = wait(args.anchor)
+    assert (bounds(after), after.get("text")) == (bounds(anchor), anchor.get("text")), "Player rows closed or moved"
 
 
 if __name__ == "__main__":
