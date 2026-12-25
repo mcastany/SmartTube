@@ -354,4 +354,6 @@
     <string name="pad_display_sound">Display and sound</string>
     <string name="pad_other">Other controls</string>
     <string name="pad_reset_backup">Stop daily settings backups and keep the last file.</string>
+    <string name="pad_profile_page">Profile</string>
+    <string name="pad_profile_preferences">Profile preferences</string>
 </resources>

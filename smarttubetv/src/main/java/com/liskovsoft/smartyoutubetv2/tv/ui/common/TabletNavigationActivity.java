@@ -5,7 +5,6 @@ import android.widget.ImageView;
 import android.widget.Button;
 import com.bumptech.glide.Glide;
 import com.liskovsoft.mediaserviceinterfaces.oauth.Account;
-import com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.AccountSettingsPresenter;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import android.widget.LinearLayout;
@@ -18,6 +17,7 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 public abstract class TabletNavigationActivity extends LeanbackActivity {
     protected static final int MENU = Integer.MIN_VALUE;
     protected static final int SEARCH = Integer.MIN_VALUE + 1;
+    protected static final int PROFILE = Integer.MIN_VALUE + 2;
     protected abstract void navigate(int destination);
     protected abstract int activeDestination();
     protected void updateHeader() {}
@@ -67,7 +67,7 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         profile.setPadding(dp(9), dp(9), dp(9), dp(9));
         profile.setBackgroundResource(android.R.drawable.list_selector_background);
         // Cycling past the last account selects "None". Only switch on explicit selection.
-        profile.setOnClickListener(v -> AccountSettingsPresenter.instance(this).show());
+        profile.setOnClickListener(v -> navigate(PROFILE));
         profile.setOnLongClickListener(v -> {
             if (guest) return v.performClick();
             com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.AccountSelectionPresenter.instance(this).show(true);
@@ -120,6 +120,16 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
             highlight(subscriptions, active == MediaGroup.TYPE_SUBSCRIPTIONS);
             highlight(downloads, active == OfflineVideos.SECTION);
             highlight(settings, active == MediaGroup.TYPE_SETTINGS);
+            boolean selected = active == PROFILE;
+            if (profile.isSelected() != selected) {
+                profile.setSelected(selected);
+                android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
+                circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                circle.setColor(selected ? 0xff412427 : 0x00000000);
+                if (selected) circle.setStroke(dp(2),0xffff8279);
+                profile.setBackground(new android.graphics.drawable.RippleDrawable(
+                        android.content.res.ColorStateList.valueOf(0x33ffffff),circle,null));
+            }
             updateHeader();
         });
         return true;
@@ -149,7 +159,8 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         if (!enabled) return;
         Account account = MediaServiceManager.instance().getSelectedAccount();
         guest = account == null;
-        String label = getString(guest ? R.string.tablet_guest : R.string.settings_accounts);
+        String label = getString(R.string.pad_profile_page);
+        if (guest) label += ", " + getString(R.string.tablet_guest);
         if (account != null && account.getName() != null) label += ", " + account.getName();
         profile.setContentDescription(label);
         android.graphics.drawable.Drawable fallback = androidx.core.content.ContextCompat

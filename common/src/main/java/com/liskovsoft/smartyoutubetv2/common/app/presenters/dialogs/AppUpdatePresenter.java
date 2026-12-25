@@ -34,10 +34,15 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
     }
 
     public static String availableVersion(Context context) {
+        String version = readyVersion(context);
+        return version.equals(updatePrefs(context).getString("dismissed_version", "")) ? "" : version;
+    }
+
+    // Dismissal only hides the Home banner. Settings must still offer the download.
+    public static String readyVersion(Context context) {
         android.content.SharedPreferences prefs = updatePrefs(context);
         String version = prefs.getString("available_version", "");
-        if (prefs.getInt(UPDATE_READY, -1) != com.liskovsoft.sharedutils.helpers.AppInfoHelpers.getAppVersionCode(context)
-                || version.equals(prefs.getString("dismissed_version", ""))) return "";
+        if (prefs.getInt(UPDATE_READY, -1) != com.liskovsoft.sharedutils.helpers.AppInfoHelpers.getAppVersionCode(context)) return "";
         return version;
     }
 
@@ -209,9 +214,37 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
         }
     }
 
+    public void installReady(String version) {
+        Context context = getContext();
+        com.liskovsoft.appupdatechecker2.other.SettingsManager cache =
+                new com.liskovsoft.appupdatechecker2.other.SettingsManager(context);
+        String path = cache.getApkPath();
+        if (version.isEmpty() || !version.equals(readyVersion(context))
+                || !version.equals(cache.getLatestVersionName()) || path == null || !matchesInstalledApp(path)) {
+            if (version.equals(readyVersion(context))) updatePrefs(context).edit().remove(UPDATE_READY).apply();
+            start(true);
+            return;
+        }
+        String notes = updatePrefs(context).getString("notes", "");
+        if (!notes.isEmpty()) GeneralData.instance(context).setChangelog(java.util.Arrays.asList(notes.split("\n\n")));
+        com.liskovsoft.sharedutils.helpers.Helpers.installPackage(context, path);
+    }
+
     private void showUpdateDialog(String versionName, List<String> changelog, String apkPath) {
         // Don't show update dialog if the player opened or the app is collapsed
         if (getContext() == null || getViewManager().isPlayerInForeground() || !Utils.isAppInForegroundFixed()) {
+            return;
+        }
+
+        if (touch(getContext())) {
+            if (getContext() instanceof android.app.Activity) {
+                new android.app.AlertDialog.Builder(getContext(), R.style.TabletDialog)
+                        .setTitle(getContext().getString(R.string.touch_ready, versionName))
+                        .setMessage(changelog == null ? "" : createChangelog(changelog))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.install_update, (dialog, which) -> installReady(versionName))
+                        .show();
+            }
             return;
         }
 

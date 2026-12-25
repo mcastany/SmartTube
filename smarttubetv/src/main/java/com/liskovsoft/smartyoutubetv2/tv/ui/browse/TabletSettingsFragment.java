@@ -103,7 +103,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
 
     private static final class Page {
         CharSequence title;
-        List<OptionCategory> groups;
+        List<OptionCategory> groups, source;
         Runnable finish;
         final java.util.IdentityHashMap<OptionCategory,Integer> choices = new java.util.IdentityHashMap<>();
         int offset;
@@ -127,6 +127,8 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         host = requireActivity();
         presenter = new AppDialogPresenter(host,this);
         root = new LinearLayout(host);
+        com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.AppUpdatePresenter.updatePrefs(host)
+                .registerOnSharedPreferenceChangeListener(updates);
         root.setPadding(dp(18),dp(78),dp(18),dp(12));
         root.setFocusableInTouchMode(true);
         root.requestFocus();
@@ -278,6 +280,22 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         } else presenter.inPage(item.onClick);
     }
 
+    private final Runnable redrawUpdates = () -> {
+        index.clear();
+        if (pages == null || !selected || stack.size() != 1 ||
+                pages.categories.get(current).imageResId != R.drawable.settings_about) return;
+        Page page = stack.peek();
+        page.offset = scroll.getScrollY();
+        page.groups = pages.organize(R.drawable.settings_about,page.source);
+        renderPage();
+    };
+
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener updates = (prefs,key) -> {
+        if (root == null) return;
+        root.removeCallbacks(redrawUpdates);
+        root.post(redrawUpdates);
+    };
+
     void refresh() {
         if (root != null && selected && unlocked) open(current,-1);
     }
@@ -292,6 +310,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         if (!stack.isEmpty()) stack.peek().offset = scroll.getScrollY();
         Page page = new Page();
         page.title = stack.isEmpty() || TextUtils.isEmpty(title) ? category.title : title;
+        page.source = groups;
         page.groups = stack.isEmpty() ? pages.organize(category.imageResId,groups) : groups;
         page.finish = finish;
         if (stack.isEmpty() && offsets.containsKey(current)) page.offset = offsets.get(current);
@@ -401,6 +420,9 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
     }
 
     @Override public void onDestroyView() {
+        com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.AppUpdatePresenter.updatePrefs(host)
+                .unregisterOnSharedPreferenceChangeListener(updates);
+        root.removeCallbacks(redrawUpdates);
         root.removeCallbacks(searchTask);
         if (picker != null) picker.dismiss();
         leave();

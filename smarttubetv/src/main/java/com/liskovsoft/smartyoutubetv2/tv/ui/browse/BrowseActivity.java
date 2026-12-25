@@ -288,7 +288,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         banner.addView(bannerText, new LinearLayout.LayoutParams(-2, -2, 1));
         android.widget.Button install = textAction(banner, getString(R.string.update_found), 92);
         install.setTextColor(0xffff9588);
-        install.setOnClickListener(v -> AppUpdatePresenter.instance(this).start(true));
+        install.setOnClickListener(v -> AppUpdatePresenter.instance(this).installReady(available));
         android.widget.Button dismiss = textAction(banner, "×", 48);
         dismiss.setTextSize(22);
         dismiss.setContentDescription(getString(R.string.touch_dismiss));
@@ -382,6 +382,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     }
 
     @Override protected int activeDestination() {
+        if (shelf instanceof ProfilePage) return PROFILE;
         if (searching()) return SEARCH;
         BrowseFragment f = browse();
         if (f == null) return -1;
@@ -484,7 +485,24 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     }
 
     @Override protected void navigate(int section) {
+        if (section == PROFILE && shelf instanceof ProfilePage) return;
         boolean wasShelf = closeShelf();
+        if (section == PROFILE) {
+            FrameLayout pages = findViewById(R.id.tablet_pages);
+            if (pages == null || browse() == null) return;
+            View focus = getCurrentFocus();
+            if (focus != null) {
+                ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE))
+                        .hideSoftInputFromWindow(focus.getWindowToken(),0);
+                focus.clearFocus();
+            }
+            shelfSource = searching() ? search().getView() : browse().getView();
+            if (shelfSource != null) shelfSource.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            shelf = new ProfilePage(this,this::closeShelf);
+            pages.addView(shelf,-1,-1);
+            shelf.requestFocus();
+            return;
+        }
         if (OfflineVideos.localOnly(this) && section != OfflineVideos.SECTION && section != MediaGroup.TYPE_SETTINGS) {
             if (section == SEARCH && OfflineVideos.hasLibrary(this)) {
                 openLibrary("",false);

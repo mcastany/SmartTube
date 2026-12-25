@@ -223,6 +223,12 @@ final class SettingsPages {
             rows.add(action(R.string.tablet_import,text(R.string.pad_tablet_transfer),4));
         } else if (icon == R.drawable.settings_about) {
             AppUpdatePresenter updater = AppUpdatePresenter.instance(host);
+            String version = AppUpdatePresenter.readyVersion(host);
+            if (!version.isEmpty()) {
+                rows.add(OptionCategory.singleButton(UiOptionItem.from(text(R.string.install_update),
+                        host.getString(R.string.touch_ready,version),
+                        option -> AppUpdatePresenter.instance(host).installReady(version))));
+            }
             rows.add(action(R.string.check_for_updates,TabletSettings.status(host,AppUpdatePresenter.updatePrefs(host),updater),5));
             rows.add(OptionCategory.singleSwitch(UiOptionItem.from(text(R.string.tablet_auto),
                     o -> TabletOptions.select(host,7),updater.autoDownloadEnabled())));

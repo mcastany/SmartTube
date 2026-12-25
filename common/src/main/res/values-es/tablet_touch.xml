@@ -353,4 +353,6 @@
     <string name="pad_display_sound">Pantalla y sonido</string>
     <string name="pad_other">Otros controles</string>
     <string name="pad_reset_backup">Detener las copias diarias de ajustes y conservar el último archivo.</string>
+    <string name="pad_profile_page">Perfil</string>
+    <string name="pad_profile_preferences">Preferencias del perfil</string>
 </resources>
