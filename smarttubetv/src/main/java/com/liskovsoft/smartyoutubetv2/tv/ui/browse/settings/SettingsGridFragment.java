@@ -36,6 +36,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
     private ArrayObjectAdapter mSettingsAdapter;
     private final DownloadCardPresenter downloadCards = new DownloadCardPresenter();
     private boolean downloads;
+    private PhoneDownloads phoneList;
     private android.view.View emptyLibrary;
     private int emptyState = -1;
 
@@ -46,9 +47,16 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
     private void updateEmptyLibrary() {
         if (getView() == null || getBrowseGrid() == null) return;
         boolean empty = downloads && !hasDownloads();
+        boolean phone = downloads && !empty && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(requireContext());
+        if (phone && phoneList == null) {
+            phoneList = new PhoneDownloads(requireActivity(),mSettingsAdapter,
+                    card -> new ItemViewClickedListener().onItemClicked(null,card,null,null));
+            ((android.view.ViewGroup)getView()).addView(phoneList,-1,-1);
+        }
+        if (phoneList != null) phoneList.setVisibility(phone ? android.view.View.VISIBLE : android.view.View.GONE);
         if (!empty) {
             if (emptyLibrary != null) emptyLibrary.setVisibility(android.view.View.GONE);
-            getBrowseGrid().setVisibility(android.view.View.VISIBLE);
+            getBrowseGrid().setVisibility(phone ? android.view.View.INVISIBLE : android.view.View.VISIBLE);
             return;
         }
         if (emptyLibrary == null) {
@@ -83,6 +91,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
 
     @Override public void onDestroyView() {
         refresh.removeCallbacks(updateDownloads);
+        phoneList = null;
         emptyLibrary = null;
         emptyState = -1;
         super.onDestroyView();

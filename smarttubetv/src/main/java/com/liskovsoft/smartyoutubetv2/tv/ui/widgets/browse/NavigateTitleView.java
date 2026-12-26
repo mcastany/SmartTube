@@ -284,7 +284,8 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
 
     private void applyPipParameters() {
         if (mExitPip != null) {
-            int newVisibility = showBackgroundLink() ? mSearchVisibility : View.INVISIBLE;
+            int newVisibility = showBackgroundLink() ? mSearchVisibility :
+                    (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(getContext()) ? View.GONE : View.INVISIBLE);
             mExitPip.setVisibility(newVisibility);
             mPipTitle.setVisibility(newVisibility);
 

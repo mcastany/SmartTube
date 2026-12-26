@@ -250,6 +250,8 @@ public final class TabletTransport extends FrameLayout {
         super.onMeasure(widthSpec,heightSpec);
     }
 
+    private boolean pinned;
+
     private void adapt(int w,int h) {
         int x = Math.min(dp(42),w/30), y = Math.min(dp(32),h/25);
         setPadding(x,y,x,y);
@@ -272,7 +274,16 @@ public final class TabletTransport extends FrameLayout {
         captions.setVisibility(!player.hasCaptions() || !player.offline() && w < dp(390) ? GONE : VISIBLE);
         pip.setVisibility(!player.hasPip() || !player.offline() && w < dp(440) ? GONE : VISIBLE);
         chapter.setMaxHeight(dp(48));
-        boolean shortLandscape = w >= dp(550) && h >= dp(300) && h < dp(390);
+        pinned = TabletPolicy.enabled(host) && getResources().getConfiguration().smallestScreenWidthDp < 600
+                && !player.offline() && w < dp(600) && h < dp(340) && w > h;
+        title.setVisibility(pinned ? GONE : VISIBLE);
+        author.setVisibility(pinned ? GONE : VISIBLE);
+        if (pinned) {
+            captions.setVisibility(player.hasCaptions() ? VISIBLE : GONE);
+            pip.setVisibility(GONE);
+            speed.setVisibility(GONE);
+        }
+        boolean shortLandscape = pinned || w >= dp(550) && h >= dp(300) && h < dp(390);
         if (shortLandscape && seek.getParent() == footer) {
             footer.removeView(seek);
             time.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
@@ -284,8 +295,16 @@ public final class TabletTransport extends FrameLayout {
         }
         time.setTextSize(shortLandscape ? 13 : 15);
         chapter.setMaxWidth(shortLandscape ? w/4 : w/2);
-        actions.setVisibility(player.offline() || !shortLandscape && h < dp(phone ? 390 : 420) || w < dp(302) ? GONE : VISIBLE);
-        header.setVisibility(h < dp(216) ? GONE : VISIBLE);
+        if (pinned && screen.getParent() == actions) {
+            actions.removeView(screen);
+            status.addView(screen,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        } else if (!pinned && screen.getParent() == status) {
+            status.removeView(screen);
+            actions.addView(screen,new LinearLayout.LayoutParams(dp(50),dp(50)));
+        }
+        actions.setVisibility(pinned || player.offline() || !shortLandscape && h < dp(phone ? 390 : 420) || w < dp(302) ? GONE : VISIBLE);
+        header.setVisibility(!pinned && h < dp(216) ? GONE : VISIBLE);
+        if (pinned) chapter.setVisibility(GONE);
         status.setVisibility(!shortLandscape && h < dp(310) ? GONE : VISIBLE);
         for (TextView b : new TextView[]{like,save,download,queue}) {
             b.setText(compact ? "" : b.getContentDescription());
@@ -355,7 +374,7 @@ public final class TabletTransport extends FrameLayout {
             showTime(position,duration);
         }
         List<Video> chapters = player.chapters();
-        chapter.setVisibility(chapters.isEmpty() ? GONE : VISIBLE);
+        chapter.setVisibility(pinned || chapters.isEmpty() ? GONE : VISIBLE);
         if (!chapters.isEmpty()) {
             String name = host.getString(R.string.chapters);
             for (Video item : chapters)

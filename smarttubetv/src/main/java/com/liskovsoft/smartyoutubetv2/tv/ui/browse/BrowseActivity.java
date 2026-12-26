@@ -530,6 +530,8 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         android.widget.TextView heading = title.findViewById(R.id.tablet_section_title);
         android.widget.TextView action = title.findViewById(R.id.tablet_section_action);
         TabletTheme palette = TabletTheme.of(this);
+        boolean phone = TabletUi.phone(this);
+        if (phone) attachPhoneHeader(heading);
         if (heading != null && getResources().getConfiguration().smallestScreenWidthDp < 600) {
             android.view.ViewGroup.MarginLayoutParams lp = (android.view.ViewGroup.MarginLayoutParams) heading.getLayoutParams();
             if (lp.getMarginStart() != 0) {
@@ -548,6 +550,8 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         }
         boolean downloads = f.isSection(OfflineVideos.SECTION);
         boolean home = f.isSection(MediaGroup.TYPE_HOME);
+        if (phone && f.getMainFragment() instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.VideoRowsFragment)
+            ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.VideoRowsFragment) f.getMainFragment()).phoneHome(home);
         boolean local = f.isSection(MediaGroup.TYPE_USER_PLAYLISTS);
         boolean filter = (f.isSection(MediaGroup.TYPE_SUBSCRIPTIONS) || f.isSection(MediaGroup.TYPE_HISTORY))
                 && f.getMainFragment() instanceof VideoGridFragment;
@@ -568,11 +572,11 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
                 action.setTag(actionId);
                 action.setCompoundDrawablePadding(0);
                 if (android.os.Build.VERSION.SDK_INT>=26) action.setTooltipText(null);
-                if (!filter) action.setText(local ? getString(R.string.pad_local) : downloads ? getString(R.string.tablet_manage_short) : "");
+                if (!filter) action.setText(local ? getString(R.string.pad_local) : downloads && !phone ? getString(R.string.tablet_manage_short) : "");
                 action.setSingleLine(true);
                 action.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 action.setTextSize(17);
-                action.setCompoundDrawablesRelativeWithIntrinsicBounds(!home ? 0 : R.drawable.tablet_refresh, 0, 0, 0);
+                action.setCompoundDrawablesRelativeWithIntrinsicBounds(home ? R.drawable.tablet_refresh : phone && downloads ? R.drawable.player_settings : 0, 0, 0, 0);
                 if (palette.light) {
                     action.setTextColor(palette.accent);
                     for (android.graphics.drawable.Drawable icon : action.getCompoundDrawablesRelative())
@@ -582,7 +586,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
                 action.setPaddingRelative(padding, 0, padding, 0);
                 android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
                 surface.setCornerRadius(dp(24));
-                surface.setColor(!home ? TabletTheme.of(this).surface : 0x00000000);
+                surface.setColor(!home && !(phone && downloads) ? TabletTheme.of(this).surface : 0x00000000);
                 action.setBackground(new android.graphics.drawable.RippleDrawable(
                         android.content.res.ColorStateList.valueOf(0x33ffffff), surface, null));
                 if (!filter) action.setContentDescription(local ? getString(R.string.pad_lists) : getString(downloads ? R.string.tablet_manage : R.string.refresh_section));
@@ -627,19 +631,20 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
             int pipWidth = Math.max(dp(40), Math.min(dp(360), available - dp(narrow ? 480 : 610)));
             if (pip.getMaxWidth() != pipWidth) pip.setMaxWidth(pipWidth);
             View logo = (View) title.findViewById(R.id.title_badge).getParent();
-            boolean compact = available < dp(600);
+            boolean compact = phone || available < dp(600);
             logo.setVisibility(compact ? View.GONE : View.VISIBLE);
-            int reserved = dp(52) + (compact ? 0 : logo.getWidth()) + (narrow ? 0 : clock.getWidth());
+            if (phone && home) name = getString(R.string.app_name);
+            int reserved = dp(phone ? 152 : 52) + (compact ? 0 : logo.getWidth()) + (narrow ? 0 : clock.getWidth());
             if (action != null && action.getVisibility() == View.VISIBLE) reserved += action.getWidth() + dp(8);
             int max = Math.min(dp(480), available - reserved);
             if (home && PrivateSession.active()) name += "  ·  "+getString(R.string.pad_private_status);
-            else if (home && guest) {
+            else if (home && guest && !phone) {
                 String fullName = name + "  ·  " + getString(R.string.tablet_guest);
                 if (heading.getPaint().measureText(fullName) <= max) name = fullName;
             }
             if (!android.text.TextUtils.equals(heading.getText(), name)) heading.setText(name);
             if (max > 0 && heading.getMaxWidth() != max) heading.setMaxWidth(max);
-            heading.setVisibility(max < dp(82) || f.isShowingHeaders() ||
+            heading.setVisibility(max < dp(phone ? 45 : 82) || f.isShowingHeaders() ||
                     pip.isShown() ? View.GONE : View.VISIBLE);
         }
     }

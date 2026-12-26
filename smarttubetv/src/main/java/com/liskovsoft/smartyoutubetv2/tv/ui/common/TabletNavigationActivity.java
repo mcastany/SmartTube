@@ -25,6 +25,7 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
 
     @Override
     protected boolean installBrowseNavigation(LinearLayout bar) {
+        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(this)) return phoneBar(bar);
         android.widget.TextView top = connection = new android.widget.TextView(this);
         top.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
         top.setTextSize(11);
@@ -152,6 +153,79 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         return true;
     }
 
+    private boolean phoneBar(LinearLayout bar) {
+        int[] sections = {MediaGroup.TYPE_HOME, SEARCH, MediaGroup.TYPE_SUBSCRIPTIONS, OfflineVideos.SECTION};
+        int[] icons = {R.drawable.tablet_home, android.R.drawable.ic_menu_search, R.drawable.icon_subscriptions, R.drawable.tablet_download};
+        int[] titles = {R.string.phone_home, R.string.phone_search, R.string.phone_channels, R.string.phone_downloads};
+        for (int i = 0; i < sections.length; i++) {
+            int destination = sections[i];
+            Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
+            button.setAllCaps(false);
+            button.setText(titles[i]);
+            button.setTextSize(12);
+            button.setMinWidth(0);
+            button.setMinimumWidth(0);
+            button.setSingleLine();
+            button.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            button.setPadding(0, dp(9), 0, dp(7));
+            button.setGravity(android.view.Gravity.CENTER);
+            android.graphics.drawable.Drawable icon = getDrawable(icons[i]).mutate();
+            icon.setBounds(0, 0, dp(23), dp(23));
+            button.setCompoundDrawables(null, icon, null, null);
+            button.setCompoundDrawablePadding(dp(3));
+            button.setOnClickListener(v -> navigate(destination));
+            button.setOnLongClickListener(v -> { navigate(MENU); return true; });
+            bar.addView(button, new LinearLayout.LayoutParams(0, -1, 1));
+            if (destination == OfflineVideos.SECTION) downloadButton = button;
+        }
+        profile = new ImageView(this);
+        profile.setPadding(dp(8),dp(8),dp(8),dp(8));
+        profile.setOnClickListener(v -> navigate(PROFILE));
+        profile.setOnLongClickListener(v -> {
+            if (guest) return v.performClick();
+            com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.AccountSelectionPresenter.instance(this).show(true);
+            return true;
+        });
+        bar.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            int active = activeDestination();
+            for (int i = 0; i < sections.length; i++) {
+                Button button = (Button) bar.getChildAt(i);
+                boolean selected = active == sections[i];
+                int color = selected ? TabletTheme.of(this).accent : TabletTheme.of(this).muted;
+                if (button.getTag() == null || button.isSelected() != selected) {
+                    button.setTag(sections[i]);
+                    button.setSelected(selected);
+                    button.setTextColor(color);
+                    button.getCompoundDrawables()[1].setTint(color);
+                }
+            }
+            updateHeader();
+        });
+        return true;
+    }
+
+    protected void attachPhoneHeader(android.widget.TextView heading) {
+        if (profile == null || heading == null || !com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(this)) return;
+        LinearLayout row = (LinearLayout) heading.getParent();
+        if (profile.getParent() == row) return;
+        if (profile.getParent() != null) ((android.view.ViewGroup)profile.getParent()).removeView(profile);
+        ImageView menu = new ImageView(this);
+        menu.setImageResource(R.drawable.tablet_menu);
+        menu.setColorFilter(TabletTheme.of(this).text);
+        menu.setPadding(dp(11),dp(11),dp(11),dp(11));
+        menu.setContentDescription(getString(R.string.tablet_menu));
+        menu.setOnClickListener(v -> navigate(MENU));
+        row.addView(menu, row.indexOfChild(heading), new LinearLayout.LayoutParams(dp(48),dp(48),0));
+        row.getLayoutParams().width = android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.addView(new View(this), row.indexOfChild(heading)+1, new LinearLayout.LayoutParams(0,1,1));
+        row.addView(profile, row.indexOfChild(row.findViewById(R.id.tablet_section_action)) + 1,
+                new LinearLayout.LayoutParams(dp(48),dp(48)));
+        row.setPaddingRelative(0,0,dp(10),0);
+        heading.setTextSize(21);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    }
+
     private android.widget.TextView connection;
     private Button downloadButton;
     private boolean spaceForStatus;
@@ -167,7 +241,14 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
     private boolean watchingConnectivity;
 
     protected void updateConnection() {
-        if (connection == null || downloadButton == null || isDestroyed()) return;
+        if (downloadButton == null || isDestroyed()) return;
+        if (connection == null) {
+            refreshProfile();
+            boolean offline = OfflineVideos.localOnly(this) || OfflineVideos.disconnected(this);
+            downloadButton.setContentDescription(getString(R.string.phone_downloads)
+                    + (offline ? ", " + getString(R.string.pad_no_network) : ""));
+            return;
+        }
         boolean local = OfflineVideos.localOnly(this);
         boolean offline = local || OfflineVideos.disconnected(this);
         String status = offline ? getString(local ? R.string.pad_local_status : R.string.pad_no_network) : "";

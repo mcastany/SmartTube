@@ -44,6 +44,12 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
                 .diskCacheStrategy(DiskCacheStrategy.NONE).skipMemoryCache(true)
                 .into(view.getMainImageView());
         view.setOnLongClickListener(v -> {
+            showActions(context, card);
+            return true;
+        });
+    }
+
+    public static void showActions(Context context, Card card) {
             String action = card.active ? context.getString(R.string.tablet_cancel) : context.getString(R.string.tablet_delete);
             String[] options = card.canPrioritize() ? new String[]{context.getString(R.string.tablet_pause), context.getString(R.string.pad_prioritize), action}
                     : card.active ? new String[]{context.getString(R.string.tablet_pause),action}
@@ -68,8 +74,6 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
                             .setPositiveButton(context.getString(R.string.tablet_close), null).show();
                 }
             }).show();
-            return true;
-        });
     }
 
     public static String statusLabel(Context context, String status) {

@@ -22,6 +22,8 @@ final class PlayerSidePanel extends LinearLayout {
     private final LinearLayout body, items;
     private final ScrollView scroll;
     private final TextView grip, phoneTitle;
+    private final LinearLayout phoneActions;
+    private final TextView channel, subscription, like, save;
     private final Button related, chapters, details, tabPicker;
     private final int[] labels = {R.string.tablet_related,R.string.chapters,R.string.pad_video_info};
     private final Runnable tick = this::refresh;
@@ -80,6 +82,32 @@ final class PlayerSidePanel extends LinearLayout {
         phoneTitle.setPadding(dp(16),0,dp(8),dp(4));
         phoneTitle.setVisibility(GONE);
         body.addView(phoneTitle,-1,-2);
+        phoneActions = new LinearLayout(host);
+        phoneActions.setOrientation(VERTICAL);
+        phoneActions.setVisibility(GONE);
+        body.addView(phoneActions,-1,-2);
+        LinearLayout creator = new LinearLayout(host);
+        creator.setGravity(Gravity.CENTER_VERTICAL);
+        creator.setPadding(dp(16),0,dp(8),0);
+        phoneActions.addView(creator,-1,dp(50));
+        channel = text(16);
+        channel.setSingleLine();
+        channel.setEllipsize(TextUtils.TruncateAt.END);
+        channel.setGravity(Gravity.CENTER_VERTICAL);
+        channel.setOnClickListener(v -> player.shortAction(R.id.action_channel));
+        creator.addView(channel,new LayoutParams(0,-1,1));
+        subscription = pill(creator,R.string.phone_sub,0,() -> player.shortAction(R.id.action_subscribe));
+        HorizontalScrollView actions = new HorizontalScrollView(host);
+        actions.setHorizontalScrollBarEnabled(false);
+        LinearLayout shortcuts = new LinearLayout(host);
+        shortcuts.setPadding(dp(10),0,dp(6),0);
+        actions.addView(shortcuts);
+        phoneActions.addView(actions,-1,dp(50));
+        like = pill(shortcuts,R.string.phone_like,R.drawable.player_like,() -> player.shortAction(R.id.action_thumbs_up));
+        save = pill(shortcuts,R.string.phone_save,R.drawable.player_save,() -> player.shortAction(R.id.action_playlist_add));
+        pill(shortcuts,R.string.phone_download,R.drawable.player_download,() -> {
+            if (player.getVideo()!=null) com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.save(host,player.getVideo());
+        });
         LinearLayout row = new LinearLayout(host);
         row.setGravity(Gravity.CENTER_VERTICAL);
         HorizontalScrollView strip = new HorizontalScrollView(host);
@@ -102,7 +130,7 @@ final class PlayerSidePanel extends LinearLayout {
                 required += Math.max(dp(48), (int)Math.ceil(button.getPaint().measureText(button.getText().toString()))
                         + button.getPaddingLeft() + button.getPaddingRight());
             }
-            boolean picker = r-l < required;
+            boolean picker = r-l < required && !phoneWatch();
             strip.setVisibility(picker ? GONE : VISIBLE);
             tabPicker.setVisibility(picker ? VISIBLE : GONE);
         });
@@ -117,6 +145,35 @@ final class PlayerSidePanel extends LinearLayout {
         scroll.addView(items);
         body.addView(scroll,new LayoutParams(-1,0,1));
         setVisibility(GONE);
+    }
+
+    private boolean phoneWatch() {
+        return !side && height > width && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(host);
+    }
+
+    private TextView pill(LinearLayout parent,int label,int icon,Runnable action) {
+        TextView view = text(14);
+        view.setText(label);
+        view.setGravity(Gravity.CENTER);
+        view.setSingleLine();
+        if (icon != 0) {
+            android.graphics.drawable.Drawable drawable = host.getDrawable(icon).mutate();
+            drawable.setBounds(0,0,dp(19),dp(19));
+            view.setCompoundDrawablesRelative(drawable,null,null,null);
+            view.setCompoundDrawablePadding(dp(6));
+        }
+        android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
+        shape.setCornerRadius(dp(24));
+        shape.setColor(icon == 0 ? 0xfffafafa : 0xff2a2a30);
+        if (icon==0) view.setTextColor(0xff111115);
+        view.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x44777777),
+                new android.graphics.drawable.InsetDrawable(shape,0,dp(5),0,dp(5)),null));
+        view.setPadding(dp(13),0,dp(13),0);
+        view.setOnClickListener(v -> action.run());
+        LayoutParams params = new LayoutParams(-2,dp(48));
+        params.setMarginStart(dp(6));
+        parent.addView(view,params);
+        return view;
     }
 
     private boolean adjust(float change) {
@@ -139,6 +196,15 @@ final class PlayerSidePanel extends LinearLayout {
             float initial = phone ? Math.max(.28f,Math.min(.65f,1f - dp(402)/(float)h)) : side ? .34f : .52f;
             fraction = host.getSharedPreferences("tablet_ui",0).getFloat(key(),initial);
             phoneTitle.setVisibility(phone && !side ? VISIBLE : GONE);
+            if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(host)) {
+                boolean portrait = phoneWatch();
+                phoneActions.setVisibility(portrait ? VISIBLE : GONE);
+                grip.setVisibility(portrait ? GONE : VISIBLE);
+                phoneTitle.setTextSize(portrait ? 21 : 17);
+                phoneTitle.setPadding(dp(16),dp(portrait ? 12 : 0),dp(8),dp(4));
+                related.setText(portrait ? R.string.phone_next : R.string.tablet_related);
+                body.setPadding(0,0,0,0);
+            }
             for (Button tab : new Button[]{related,chapters,details}) {
                 int inset = dp(phone ? 8 : 16);
                 tab.setPadding(inset,0,inset,0);
@@ -154,6 +220,7 @@ final class PlayerSidePanel extends LinearLayout {
         int minVideo = side ? (w < dp(780) ? 320 : 480) : (h >= dp(600) ? 320 : 200);
         int minPanel = side ? (w < dp(780) ? 276 : 300) : 180;
         int extent = Math.max(dp(minPanel),Math.min(size-dp(minVideo),Math.round(size*fraction)));
+        if (phoneWatch()) extent = h - Math.min(w * 9 / 16, h / 2);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams)getLayoutParams();
         if (lp.width != (side ? extent : -1) || lp.height != (side ? -1 : extent)) {
             lp.width = side ? extent : -1;
@@ -226,19 +293,41 @@ final class PlayerSidePanel extends LinearLayout {
         Video playing = player.getVideo();
         if (playing == null) return;
         if (current != playing) {
+            if (phoneWatch()) tab = player.chapters().isEmpty() ? 0 : 1;
             current = playing;
             signature = 0;
             scroll.scrollTo(0,0);
         }
+        if (phoneWatch()) {
+            String name = playing.getAuthor();
+            if (!TextUtils.equals(channel.getText(),name)) channel.setText(name);
+            int on = com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI.BUTTON_ON;
+            String label = host.getString(player.getButtonState(R.id.action_subscribe)==on ? R.string.phone_subbed : R.string.phone_sub);
+            if (!TextUtils.equals(subscription.getText(), label)) subscription.setText(label);
+            like.setTextColor(player.getButtonState(R.id.action_thumbs_up)==on ? 0xffff8279 : Color.WHITE);
+            save.setTextColor(player.getButtonState(R.id.action_playlist_add)==on ? 0xffff8279 : Color.WHITE);
+        }
         List<Video> entries = tab == 2 ? new ArrayList<>() : player.panelItems(tab == 1);
         int next = java.util.Objects.hash(playing.getTitle(),playing.description,entries.size(),tab);
         for (Video video : entries) next = 31*next + java.util.Objects.hash(video.videoId,video.title,video.startTimeMs);
+        Video activeChapter = null;
+        if (phoneWatch() && tab==1) {
+            for (Video chapter : entries) if (chapter.startTimeMs <= player.getPositionMs()) activeChapter = chapter;
+            next = next*31 + (activeChapter == null ? 0 : Long.valueOf(activeChapter.startTimeMs).hashCode());
+        }
         if (signature == next) return;
         signature = next;
         Button[] tabs = {related,chapters,details};
         for (int i=0;i<tabs.length;i++) {
             tabs[i].setTextColor(i == tab ? 0xffff9588 : 0xffc7c7cd);
             tabs[i].setSelected(i == tab);
+            if (phoneWatch()) {
+                tabs[i].setTypeface(i == tab ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
+                android.graphics.drawable.GradientDrawable line = new android.graphics.drawable.GradientDrawable();
+                line.setColor(i == tab ? 0xffff776b : 0x00000000);
+                tabs[i].setBackground(new android.graphics.drawable.InsetDrawable(line,dp(6),dp(52),dp(6),dp(1)));
+                tabs[i].setPadding(dp(12),0,dp(12),0);
+            }
         }
         int offset = scroll.getScrollY();
         items.removeAllViews();
@@ -262,7 +351,11 @@ final class PlayerSidePanel extends LinearLayout {
                 line.setMinimumHeight(dp(64));
                 line.setPadding(dp(6),dp(8),dp(6),dp(8));
                 line.setBackgroundResource(android.R.drawable.list_selector_background);
-                if (!chapter) {
+                if (phoneWatch()) {
+                    line.setPadding(dp(16),dp(8),dp(12),dp(8));
+                    if (video == activeChapter) line.setBackgroundColor(0x38ff6459);
+                }
+                if (!chapter || phoneWatch() && video.getCardImageUrl()!=null) {
                     ImageView image = new ImageView(host);
                     boolean narrow = side && getWidth() < dp(330);
                     line.addView(image,dp(narrow ? 76 : 104),dp(narrow ? 43 : 60));
@@ -272,7 +365,7 @@ final class PlayerSidePanel extends LinearLayout {
                 title.setPadding(dp(10),0,dp(6),0);
                 title.setMaxLines(3);
                 title.setEllipsize(TextUtils.TruncateAt.END);
-                title.setText((chapter ? android.text.format.DateUtils.formatElapsedTime(video.startTimeMs/1000)+"  " : "")+video.getTitle());
+                title.setText((chapter ? android.text.format.DateUtils.formatElapsedTime(video.startTimeMs/1000)+(phoneWatch() ? "\n" : "  ") : "")+video.getTitle());
                 line.addView(title,new LayoutParams(0,-2,1));
                 line.setOnClickListener(v -> {
                     if (playing != player.getVideo()) return;

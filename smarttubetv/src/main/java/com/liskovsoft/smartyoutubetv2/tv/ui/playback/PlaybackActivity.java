@@ -153,6 +153,8 @@ public class PlaybackActivity extends LeanbackActivity {
                             Math.round(w/density),Math.round(h/density),shorts);
             if (automaticPanel || !panelOpen) automaticPanel = panelOpen = auto;
             if (shorts && w < dp(600)) automaticPanel = panelOpen = false;
+            if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(this) && w > h && automaticPanel)
+                automaticPanel = panelOpen = false;
         }
         boolean visible = panelOpen && !isInPipMode() && fitsPanel(w,h);
         boolean side = w > h && (w >= dp(780) || w >= dp(600) && h < dp(480));
@@ -686,9 +688,10 @@ public class PlaybackActivity extends LeanbackActivity {
             startX = event.getX();
             startY = event.getY();
             int width = getWindow().getDecorView().getWidth();
-            minimizeGesture = TouchControls.enabled(this,"minimize") && canFloat() && !mPlaybackFragment.isOverlayShown()
-                    && startX > width * .32f && startX < width * .68f
-                    && startY < getWindow().getDecorView().getHeight() * .68f;
+            boolean pinned = automaticPanel && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(this);
+            minimizeGesture = TouchControls.enabled(this,"minimize") && canFloat()
+                    && (pinned || !mPlaybackFragment.isOverlayShown() && startX > width * .32f && startX < width * .68f
+                    && startY < getWindow().getDecorView().getHeight() * .68f);
         }
         if (handleShort(event)) return true;
         if (usesTouchTransport() && transport.isShown() && event.getActionMasked() == MotionEvent.ACTION_UP
@@ -702,7 +705,7 @@ public class PlaybackActivity extends LeanbackActivity {
             return true;
         }
         if (event.getPointerCount() > 1 || Math.abs(event.getX() - startX) > dp(60)) minimizeGesture = false;
-        if (minimizeGesture && event.getActionMasked() == MotionEvent.ACTION_MOVE && event.getY() - startY > dp(90)/TouchControls.sensitivity(this)) {
+        if (minimizeGesture && event.getActionMasked() == MotionEvent.ACTION_MOVE && event.getY() - startY > dp(automaticPanel && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(this) ? 48 : 90)/TouchControls.sensitivity(this)) {
             minimizeGesture = false;
             MotionEvent cancel = MotionEvent.obtain(event);
             cancel.setAction(MotionEvent.ACTION_CANCEL);

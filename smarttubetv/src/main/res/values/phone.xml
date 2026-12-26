@@ -1,0 +1,18 @@
+<resources>
+    <string name="phone_home">Home</string>
+    <string name="phone_search">Search</string>
+    <string name="phone_channels">Channels</string>
+    <string name="phone_downloads">Downloads</string>
+    <string name="phone_left">%1$s left</string>
+    <string name="phone_next">Up next</string>
+    <string name="phone_like">Like</string>
+    <string name="phone_save">Save</string>
+    <string name="phone_download">Download</string>
+    <string name="phone_sub">Subscribe</string>
+    <string name="phone_subbed">Subscribed</string>
+    <string name="phone_storage">%1$d videos · %2$s used · %3$s free</string>
+    <string name="phone_all">All</string>
+    <string name="phone_saved">Videos</string>
+    <string name="phone_lists">Playlists</string>
+    <string name="phone_more">More</string>
+</resources>
