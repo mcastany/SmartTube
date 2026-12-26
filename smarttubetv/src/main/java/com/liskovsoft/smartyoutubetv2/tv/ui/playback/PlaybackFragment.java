@@ -279,6 +279,14 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         return layer() != null && layer().prompt(next,play);
     }
 
+    long bufferedMs() {
+        return mPlayer == null ? 0 : mPlayer.getBufferedPosition();
+    }
+
+    void touchActivity() {
+        if (mPlaybackPresenter != null) mPlaybackPresenter.onKeyDown(-1);
+    }
+
     void shortAction(int id) {
         if (mPlayerGlue != null && mPlaybackPresenter != null)
             mPlaybackPresenter.onButtonClicked(id,getButtonState(id));

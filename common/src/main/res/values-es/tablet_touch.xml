@@ -599,4 +599,9 @@
     <string name="pad_sync_terms">sincronización dispositivos carpeta compartida nube</string>
     <string name="pad_sort_search">Ordenar resultados por %1$s</string>
     <string name="pad_hidden_jobs">Ocultas por los filtros actuales · %1$d</string>
+    <string name="pad_player_save">Guardar</string>
+    <string name="pad_player_back">Retroceder %1$d segundos</string>
+    <string name="pad_player_forward">Avanzar %1$d segundos</string>
+    <string name="pad_player_full">Pantalla completa</string>
+    <string name="pad_player_settings">Ajustes de reproducción</string>
 </resources>

@@ -12,7 +12,7 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 final class TabletPlaybackLayer extends FrameLayout {
     private final PlaybackActivity host;
     private final LinearLayout author, prompt;
-    private final TextView name, headline, finishTime;
+    private final TextView name, headline;
     private final Button follow, primary, secondary;
     private final SeekBar progress;
     private final Button mute, rate;
@@ -29,12 +29,6 @@ final class TabletPlaybackLayer extends FrameLayout {
     TabletPlaybackLayer(PlaybackActivity host) {
         super(host);
         this.host = host;
-        finishTime = label(15);
-        finishTime.setBackgroundColor(0x99151518);
-        finishTime.setVisibility(GONE);
-        LayoutParams clock = new LayoutParams(-2,-2,Gravity.TOP | Gravity.START);
-        clock.setMargins(dp(20),dp(20),dp(20),0);
-        addView(finishTime,clock);
         author = new LinearLayout(host);
         author.setGravity(Gravity.CENTER_VERTICAL);
         author.setBackgroundColor(0xa6101015);
@@ -157,7 +151,6 @@ final class TabletPlaybackLayer extends FrameLayout {
     private void update() {
         if (!isAttachedToWindow() || player == null) return;
         if (!player.isEngineInitialized() || !player.isResumed() || host.isInPipMode()) {
-            finishTime.setVisibility(GONE);
             author.setVisibility(GONE);
             progress.setVisibility(GONE);
             postDelayed(tick,500);
@@ -170,16 +163,6 @@ final class TabletPlaybackLayer extends FrameLayout {
             scrubbing = false;
         }
         boolean shorts = video != null && (video.isShorts || video.belongsToShorts()) && !player.isSuggestionsShown();
-        boolean clock = video != null && !shorts && !video.isLive && !player.isSuggestionsShown()
-                && player.isOverlayShown() && player.getDurationMs() > 0 && getWidth() > dp(910);
-        finishTime.setVisibility(clock ? VISIBLE : GONE);
-        if (clock) {
-            long time = System.currentTimeMillis() + Math.round((player.getDurationMs()-player.getPositionMs())
-                    /Math.max(.1d,player.getSpeed()));
-            String value = host.getString(R.string.pad_finish_time,android.text.format.DateFormat.getTimeFormat(host)
-                    .format(new java.util.Date(time)));
-            if (!value.contentEquals(finishTime.getText())) finishTime.setText(value);
-        }
         author.setVisibility(shorts && !ended && !player.isOverlayShown() ? VISIBLE : GONE);
         progress.setVisibility(shorts && !ended && !player.isOverlayShown() ? VISIBLE : GONE);
         if (shorts) {

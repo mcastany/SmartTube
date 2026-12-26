@@ -600,4 +600,9 @@
     <string name="pad_sync_terms">synchronize devices shared folder cloud</string>
     <string name="pad_sort_search">Sort results by %1$s</string>
     <string name="pad_hidden_jobs">Hidden by current filters · %1$d</string>
+    <string name="pad_player_save">Save</string>
+    <string name="pad_player_back">Back %1$d seconds</string>
+    <string name="pad_player_forward">Forward %1$d seconds</string>
+    <string name="pad_player_full">Full screen</string>
+    <string name="pad_player_settings">Playback settings</string>
 </resources>

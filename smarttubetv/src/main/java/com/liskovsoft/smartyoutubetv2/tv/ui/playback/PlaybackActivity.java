@@ -81,6 +81,11 @@ public class PlaybackActivity extends LeanbackActivity {
                     return true;
             }
         }
+        if (transport != null && !expanded && event.getAction() == KeyEvent.ACTION_DOWN
+                && event.getKeyCode() >= KeyEvent.KEYCODE_DPAD_UP && event.getKeyCode() <= KeyEvent.KEYCODE_DPAD_CENTER) {
+            expanded = true;
+            refreshTransport();
+        }
         if (mPlaybackFragment != null) {
             mPlaybackFragment.onDispatchKeyEvent(event);
         }
@@ -129,7 +134,7 @@ public class PlaybackActivity extends LeanbackActivity {
                 target.setLayoutParams(margins);
             }
         }
-        transport.setTranslationX(-right*.5f);
+
         if (tabletBar != null && tabletBar.getLayoutDirection() != android.view.View.LAYOUT_DIRECTION_RTL)
             tabletBar.setTranslationX(-right);
     }
@@ -245,7 +250,7 @@ public class PlaybackActivity extends LeanbackActivity {
 
     private boolean minimize() { return minimize(false); }
 
-    private boolean minimize(boolean audioOnly) {
+    boolean minimize(boolean audioOnly) {
         if (!canFloat()) return false;
         mPlaybackFragment.resetTabletGestures();
         mPlaybackFragment.showControls(false);
@@ -260,32 +265,20 @@ public class PlaybackActivity extends LeanbackActivity {
         if (!minimize()) super.onBackPressed();
     }
 
-    private android.widget.ImageButton transport;
+    private TabletTransport transport;
 
     @Override
     protected void onPostCreate(Bundle state) {
         super.onPostCreate(state);
         if (!com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this)) return;
-        transport = new android.widget.ImageButton(this);
-        android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
-        circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        circle.setColor(0xbb161619);
-        transport.setBackground(circle);
-        transport.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        transport.setPadding(dp(14), dp(14), dp(14), dp(14));
-        transport.setColorFilter(android.graphics.Color.WHITE);
-        transport.setFocusable(false);
-        transport.setOnClickListener(v -> {
-            mPlaybackFragment.setPlayWhenReady(!mPlaybackFragment.getPlayWhenReady());
-            refreshTransport();
-        });
         android.widget.FrameLayout decor = (android.widget.FrameLayout) getWindow().getDecorView();
         touchLayer = new TabletPlaybackLayer(this);
         decor.addView(touchLayer,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        transport = new TabletTransport(this, mPlaybackFragment);
+        touchLayer.addView(transport, 0, new android.widget.FrameLayout.LayoutParams(-1,-1));
         touchLayer.bind(mPlaybackFragment);
         sidePanel = new PlayerSidePanel(this,mPlaybackFragment);
         decor.addView(sidePanel,new android.widget.FrameLayout.LayoutParams(1,1));
-        decor.addView(transport, new android.widget.FrameLayout.LayoutParams(dp(68), dp(68), android.view.Gravity.CENTER));
         decor.getViewTreeObserver().addOnGlobalLayoutListener(this::refreshTransport);
         refreshTransport();
     }
@@ -301,8 +294,6 @@ public class PlaybackActivity extends LeanbackActivity {
         android.view.View root = surface.getRootView();
         boolean portrait = root.getHeight() > root.getWidth() && !isInPipMode();
         layoutPanel(root);
-        int bottom = sidePanel != null && sidePanel.isShown() ? Math.max(0,sidePanel.getLayoutParams().height) : 0;
-        transport.setTranslationY(bottom > 0 ? -bottom*.5f : portrait ? 0 : -root.getHeight() * .16f);
         boolean split = !panelOpen && (portrait || theater && !isInPipMode()) && mPlaybackFragment.isSuggestionsShown();
         int height = split ? Math.min(root.getWidth() * 9 / 16, portrait ? root.getHeight() / 2 :
                 Math.max(dp(120),root.getHeight()-dp(235))) : -1;
@@ -324,26 +315,36 @@ public class PlaybackActivity extends LeanbackActivity {
     }
 
     void refreshTransport() {
-        if (mPlaybackFragment != null) updateTabletLayout();
-        boolean visible = showPageBack() && !isInPipMode() && !mPlaybackFragment.isSuggestionsShown()
-                && mPlaybackFragment.getVideo() != null;
-        transport.setVisibility(visible ? android.view.View.VISIBLE : android.view.View.GONE);
-        if (!visible) return;
-        boolean playing = mPlaybackFragment.getPlayWhenReady();
-        if (transport.getTag() == null || transport.isSelected() != playing) {
-            transport.setTag(Boolean.TRUE);
-            transport.setSelected(playing);
-            transport.setImageResource(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play);
-            transport.setContentDescription(playing ? getString(R.string.tablet_pause) : getString(R.string.tablet_play));
+        if (transport == null || mPlaybackFragment == null) return;
+        updateTabletLayout();
+        // Keep Leanback's row measured so swiping into recommendations keeps its anchor.
+        boolean modern = !expanded && !mPlaybackFragment.isSuggestionsShown();
+        for (int id : new int[]{R.id.transport_row, R.id.controls_card}) {
+            android.view.View row = findViewById(id);
+            if (row != null) row.setVisibility(modern ? android.view.View.INVISIBLE : android.view.View.VISIBLE);
         }
+        transport.show(modern && !isInPipMode() && mPlaybackFragment.isOverlayShown()
+                && mPlaybackFragment.isEngineInitialized() && mPlaybackFragment.getVideo() != null,
+                sidePanel != null && sidePanel.isShown());
     }
 
-    private boolean hitsTransport(MotionEvent event) {
-        android.graphics.Rect rect = new android.graphics.Rect();
-        return transport != null && transport.isShown() && transport.getGlobalVisibleRect(rect)
-                && rect.contains((int) event.getX(), (int) event.getY());
+    void pictureInPicture() {
+        if (Build.VERSION.SDK_INT >= 26 && Helpers.isPictureInPictureSupported(this)) {
+            try {
+                mPlaybackFragment.showControls(false);
+                if (enterPictureInPictureMode(new PictureInPictureParams.Builder().build())) return;
+            } catch (IllegalStateException | IllegalArgumentException ignored) {
+                // Some devices disable system PiP while in split screen.
+            }
+        }
+        minimize();
     }
 
+    void toggleVideoArea() {
+        if (sidePanel != null && sidePanel.isShown()) closeSidePanel();
+        else if (getWindow().getDecorView().getHeight() >= dp(390)) togglePanel();
+        else mPlaybackFragment.showControls(false);
+    }
 
     private boolean sendPlayerTouch(MotionEvent event) {
         if (mPlaybackFragment != null) {
@@ -634,7 +635,7 @@ public class PlaybackActivity extends LeanbackActivity {
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent event) {
         if (shield != null) return super.dispatchTouchEvent(event);
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) toolbarGesture = sidePanel != null && sidePanel.contains(event) || hitsTouchBar(event) || hitsTransport(event) || touchLayer != null && touchLayer.hits(event);
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) toolbarGesture = sidePanel != null && sidePanel.contains(event) || hitsTouchBar(event) || transport != null && transport.hits(event) || touchLayer != null && touchLayer.hits(event);
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) minimized = false;
         if (minimized) return true;
         if (toolbarGesture) return super.dispatchTouchEvent(event);
@@ -744,7 +745,7 @@ public class PlaybackActivity extends LeanbackActivity {
         });
     }
 
-    private void showPlayerMenu() {
+    void showPlayerMenu() {
         boolean locked = getRequestedOrientation() == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED;
         VideoLoaderController loader = PlaybackPresenter.instance(this).getController(VideoLoaderController.class);
         com.liskovsoft.smartyoutubetv2.common.app.models.data.Video playing = mPlaybackFragment.getVideo();
@@ -767,6 +768,7 @@ public class PlaybackActivity extends LeanbackActivity {
         java.util.List<Integer> ids = new java.util.ArrayList<>();
         java.util.List<String> labels = new java.util.ArrayList<>();
         for (int i=0;i<actions.length;i++) {
+            if (transport != null && transport.hasShortcut(i)) continue;
             if (i == 9 && !chapters && !transcript || i == 7 && !canBookmark || i == 8 && loader == null) continue;
             if (i >= 13 && i <= 15 && (!canBookmark || i == 14 && !chapters)) continue;
             ids.add(i);
@@ -820,6 +822,7 @@ public class PlaybackActivity extends LeanbackActivity {
 
     @Override
     protected boolean showPageBack() {
-        return mPlaybackFragment != null && !isInPipMode() && mPlaybackFragment.isOverlayShown();
+        return mPlaybackFragment != null && !isInPipMode() && mPlaybackFragment.isOverlayShown()
+                && (expanded || mPlaybackFragment.isSuggestionsShown());
     }
 }

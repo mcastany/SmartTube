@@ -254,6 +254,8 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
             return;
         }
 
+        // A delayed section update may arrive after leaving Downloads for the player.
+        if (getContext() == null) return;
         downloads = group != null && group.getCategory() != null
                 && group.getCategory().getId() == OfflineVideos.SECTION;
         int columns = downloads
