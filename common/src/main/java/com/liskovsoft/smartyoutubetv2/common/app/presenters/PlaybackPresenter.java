@@ -110,7 +110,7 @@ public class PlaybackPresenter extends BasePresenter<PlaybackView> implements Pl
     }
 
     public void openVideo(Video video) {
-        if (video == null) {
+        if (video == null || !ViewingLimits.canStart(getContext())) {
             return;
         }
 
@@ -307,6 +307,7 @@ public class PlaybackPresenter extends BasePresenter<PlaybackView> implements Pl
 
     @Override
     public void onEngineReleased() {
+        stopRange();
         getTickleManager().removeListener(this);
 
         process(PlayerEventListener::onEngineReleased);
@@ -319,11 +320,13 @@ public class PlaybackPresenter extends BasePresenter<PlaybackView> implements Pl
 
     @Override
     public void onPlay() {
+        scheduleRange();
         process(PlayerEventListener::onPlay);
     }
 
     @Override
     public void onPause() {
+        Utils.removeCallbacks(rangeCheck);
         process(PlayerEventListener::onPause);
     }
 
@@ -352,8 +355,49 @@ public class PlaybackPresenter extends BasePresenter<PlaybackView> implements Pl
         process(listener -> listener.onSpeedChanged(speed));
     }
 
+    private final RepeatRange repeat = new RepeatRange();
+    private final Runnable rangeCheck = this::checkRange;
+
+    public boolean repeating(Video item) { return repeat.active(item); }
+
+    public boolean repeat(Video item,long from,long to) {
+        PlaybackView player = getView();
+        if (player == null || item != player.getVideo() || !repeat.set(item,from,to,player.getDurationMs())) return false;
+        player.setPositionMs(from);
+        player.setPlayWhenReady(true);
+        scheduleRange();
+        return true;
+    }
+
+    public void stopRange() {
+        repeat.clear();
+        Utils.removeCallbacks(rangeCheck);
+    }
+
+    private void scheduleRange() {
+        Utils.removeCallbacks(rangeCheck);
+        PlaybackView player = getView();
+        if (player != null && repeat.active(player.getVideo()) && player.getPlayWhenReady())
+            Utils.postDelayed(rangeCheck,repeat.delay(player.getPositionMs(),player.getSpeed()));
+    }
+
+    private void checkRange() {
+        PlaybackView player = getView();
+        if (player == null || !repeat.active(player.getVideo())) { stopRange(); return; }
+        if (!player.getPlayWhenReady()) return;
+        if (player.getPositionMs() >= repeat.end()) player.setPositionMs(repeat.start());
+        scheduleRange();
+    }
+
     @Override
     public void onPlayEnd() {
+        PlaybackView player = getView();
+        if (player != null && repeat.active(player.getVideo())) {
+            player.setPositionMs(repeat.start());
+            player.setPlayWhenReady(true);
+            scheduleRange();
+            return;
+        }
         process(PlayerEventListener::onPlayEnd);
     }
 
@@ -369,6 +413,7 @@ public class PlaybackPresenter extends BasePresenter<PlaybackView> implements Pl
 
     @Override
     public void onVideoLoaded(Video item) {
+        if (!repeat.active(item)) stopRange();
         process(listener -> listener.onVideoLoaded(item));
     }
 

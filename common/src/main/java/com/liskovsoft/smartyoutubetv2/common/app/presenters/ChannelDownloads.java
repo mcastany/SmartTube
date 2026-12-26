@@ -14,7 +14,7 @@ import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
-/** Channel choices are account-specific. Completed media joins the shared offline library. */
+/** Channel choices are account-specific. Completed media joins the selected library. */
 public final class ChannelDownloads extends Worker {
     public ChannelDownloads(Context context,WorkerParameters params) { super(context,params); }
 
@@ -38,8 +38,16 @@ public final class ChannelDownloads extends Worker {
         return result;
     }
 
+    public static int limit(Context context,String channel) {
+        return prefs(context).getInt("limit."+channel,3);
+    }
+
+    public static void limit(Context context,String channel,int value) {
+        prefs(context).edit().putInt("limit."+channel,Math.max(1,Math.min(10,value))).apply();
+    }
+
     public static void remove(Context context,String channel) {
-        prefs(context).edit().remove("channel."+channel).remove("since."+channel).apply();
+        prefs(context).edit().remove("channel."+channel).remove("since."+channel).remove("limit."+channel).apply();
         if (channels(context).isEmpty()) WorkManager.getInstance(context).cancelUniqueWork(key(context));
     }
 
@@ -50,7 +58,7 @@ public final class ChannelDownloads extends Worker {
         boolean active = enabled(host,channel);
         new AlertDialog.Builder(host,R.style.TabletDialog)
                 .setTitle(active ? R.string.pad_unfollow_downloads : R.string.pad_follow_downloads)
-                .setMessage(active ? label : host.getString(R.string.pad_follow_hint,label))
+                .setMessage(active ? label : host.getString(R.string.pad_follow_hint,label,OfflineVideos.preset(host)))
                 .setNegativeButton(android.R.string.cancel,null)
                 .setPositiveButton(android.R.string.ok,(d,i) -> {
                     if (active) { remove(host,channel); return; }
@@ -67,11 +75,11 @@ public final class ChannelDownloads extends Worker {
     @Override public Result doWork() {
         Context context = getApplicationContext();
         String profile = getInputData().getString("profile");
-        if (!key(context).equals(profile)) return Result.success();
+        if (!key(context).equals(profile) || PrivateSession.active()) return Result.success();
         SharedPreferences store = prefs(context);
         boolean retry = false;
         for (String id : channels(context).keySet()) {
-            if (isStopped() || !key(context).equals(profile)) break;
+            if (isStopped() || PrivateSession.active() || !key(context).equals(profile)) break;
             long since = store.getLong("since."+id,Long.MAX_VALUE);
             try {
                 MediaGroup feed = YouTubeServiceManager.instance().getContentService().getRssFeed(id);
@@ -83,10 +91,10 @@ public final class ChannelDownloads extends Worker {
                 for (MediaItem item : items) {
                     if (item.getPublishedDate() <= since || item.getVideoId() == null || item.isLive() || item.isUpcoming()) continue;
                     if (isStopped() || !key(context).equals(profile) || !store.contains("channel."+id)) break;
-                    if (OfflineVideos.progress(item.getVideoId()) == null)
-                        OfflineVideos.enqueue(context,Video.from(item),720,false);
+                    if (OfflineVideos.progress(context,item.getVideoId()) == null)
+                        OfflineVideos.enqueue(context,Video.from(item),OfflineVideos.preset(context),false);
                     latest = Math.max(latest,item.getPublishedDate());
-                    if (++count == 3) break;
+                    if (++count >= store.getInt("limit."+id,3)) break;
                 }
                 if (latest > since && store.contains("channel."+id)) store.edit().putLong("since."+id,latest).apply();
             } catch (RuntimeException error) { retry = true; }

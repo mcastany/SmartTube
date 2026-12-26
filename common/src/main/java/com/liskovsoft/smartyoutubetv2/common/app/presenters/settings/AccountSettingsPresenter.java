@@ -74,13 +74,13 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
         appendSelectAccountSection(accounts, icons, settingsPresenter);
         appendSignInButton(settingsPresenter);
         appendSignOutSection(accounts, icons, settingsPresenter);
-        appendProtectAccountWithPassword(settingsPresenter);
+        if (getSignInService().getSelectedAccount() != null) appendProtectAccountWithPassword(settingsPresenter);
         appendSeparateSettings(settingsPresenter);
         appendSelectAccountOnBoot(settingsPresenter);
 
         Account account = getSignInService().getSelectedAccount();
         int accountIndex = accounts != null ? accounts.indexOf(account) : -1;
-        CharSequence accountIcon = accountIndex != -1 ? Utils.icon(icons.get(accountIndex)) : null;
+        CharSequence accountIcon = accountIndex >= 0 && accountIndex < icons.size() ? Utils.icon(icons.get(accountIndex)) : null;
         settingsPresenter.showDialog(account != null ? TextUtils.concat(accountIcon, " ", account.getName())
                 : getContext().getString(R.string.settings_accounts), this::unhold);
     }
@@ -105,7 +105,7 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
 
         for (Account account : accounts) {
             index++;
-            CharSequence icon = Utils.icon(icons.get(index));
+            CharSequence icon = index < icons.size() ? Utils.icon(icons.get(index)) : "";
             optionItems.add(UiOptionItem.from(
                     TextUtils.concat(icon, " ", getFullName(account)), option -> {
                         AccountSelectionPresenter.instance(getContext()).selectAccount(account);
@@ -133,11 +133,11 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
 
         for (Account account : accounts) {
             index++;
-            CharSequence icon = Utils.icon(icons.get(index));
+            CharSequence icon = index < icons.size() ? Utils.icon(icons.get(index)) : "";
             optionItems.add(UiOptionItem.from(
                     TextUtils.concat(icon, " ", getFullName(account)), option ->
                         AppDialogUtil.showConfirmationDialog(
-                                getContext(), getContext().getString(R.string.dialog_remove_account), () -> {
+                                getContext(), getContext().getString(R.string.pad_remove_named_account,getFullName(account)), () -> {
                                     removeAccount(account);
                                     settingsPresenter.closeDialog();
                                     MessageHelpers.showMessage(getContext(), R.string.msg_done);
@@ -166,7 +166,7 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
             } else {
                 showRemovePasswordDialog(settingsPresenter);
             }
-        }, AccountsData.instance(getContext()).getAccountPassword() != null));
+        }, AccountsData.instance(getContext()).hasAccountPassword()));
     }
 
     private void appendSeparateSettings(AppDialogPresenter settingsPresenter) {
@@ -201,60 +201,22 @@ public class AccountSettingsPresenter extends BasePresenter<Void> {
 
     private void showAddPasswordDialog(AppDialogPresenter settingsPresenter) {
         settingsPresenter.closeDialog();
-        SimpleEditDialog.showPassword(
-                getContext(),
-                getContext().getString(R.string.enter_account_password),
-                null,
-                newValue -> {
-                    AccountsData.instance(getContext()).setAccountPassword(newValue);
-                    BrowsePresenter.instance(getContext()).updateSections();
-                    //onSuccess.run();
-                    return true;
-                });
+        password(AccountsData.Operation.CREATE);
     }
 
     private void showRemovePasswordDialog(AppDialogPresenter settingsPresenter) {
-        String password = AccountsData.instance(getContext()).getAccountPassword();
-
-        if (password == null) {
-            return;
-        }
-
         settingsPresenter.closeDialog();
-        SimpleEditDialog.showPassword(
-                getContext(),
-                getContext().getString(R.string.enter_account_password),
-                null,
-                newValue -> {
-                    if (Utils.passwordMatch(password, newValue)) {
-                        AccountsData.instance(getContext()).setAccountPassword(null);
-                        BrowsePresenter.instance(getContext()).updateSections();
-                        //onSuccess.run();
-                        return true;
-                    }
-                    return false;
-                });
+        password(AccountsData.Operation.REMOVE);
     }
 
     public void showCheckPasswordDialog() {
-        String password = AccountsData.instance(getContext()).getAccountPassword();
+        password(AccountsData.Operation.UNLOCK);
+    }
 
-        if (password == null) {
-            return;
-        }
-
-        SimpleEditDialog.showPassword(
-                getContext(),
-                getContext().getString(R.string.enter_account_password),
-                null,
-                newValue -> {
-                    if (Utils.passwordMatch(password, newValue)) {
-                        AccountsData.instance(getContext()).setPasswordAccepted(true);
-                        BrowsePresenter.instance(getContext()).updateSections();
-                        //onSuccess.run();
-                        return true;
-                    }
-                    return false;
-                });
+    private void password(AccountsData.Operation operation) {
+        Context host = getContext();
+        AccountsData.PasswordRequest request = AccountsData.instance(host).request(operation);
+        if (request == null) return;
+        SimpleEditDialog.showAccountPassword(host,request,() -> BrowsePresenter.instance(host).updateSections());
     }
 }

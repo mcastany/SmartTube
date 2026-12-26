@@ -41,10 +41,12 @@ final class TabletDefaults {
             ui.setVideoGridScale(1f);
             ui.setColorScheme(ui.getColorSchemes().get(1));
             BrowsePresenter.instance(host).orderHome(java.util.Collections.emptyList());
-            host.getSharedPreferences("tablet_ui",0).edit().remove("haptics").apply();
+            host.getSharedPreferences("tablet_ui",0).edit().remove("reduceMotion").remove("appearanceMode").remove("haptics").remove("holdPreview").remove("dimSeen").remove("compactTitles").remove("hideShorts").apply();
         } else if (icon == R.drawable.settings_player) {
+            com.liskovsoft.smartyoutubetv2.tv.ui.playback.TouchControls.reset(host);
+            TabletLayout.reset(host);
             AppPrefs.instance(host).autoAdvanceShorts(true);
-            host.getSharedPreferences("tablet_ui",0).edit().remove("countdown").apply();
+            host.getSharedPreferences("tablet_ui",0).edit().remove("countdown").remove("shortPrefetch").remove("shortUnmetered").apply();
             player.setSpeedPerChannelEnabled(true);
             player.setSpeed(1f);
             player.setZoomPercents(-1);
@@ -59,6 +61,8 @@ final class TabletDefaults {
             OfflineVideos.localOnly(host,false);
             OfflineVideos.setRetention(host,0);
             OfflineVideos.storageLimit(host,0);
+            OfflineVideos.configureTransfer(host,720,0);
+            com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineCaptions.languages(host,"");
             DownloadWorker.configure(host,false,0,0);
             OfflineVideos.setWifiOnly(host,false);
             OfflineVideos.sort(host,0);
@@ -66,6 +70,8 @@ final class TabletDefaults {
             AccountsData.instance(host).selectAccountOnBoot(false);
         } else if (icon == android.R.drawable.ic_lock_lock) {
             ViewingStats.enabled(host,false);
+            ViewingStats.calendarEnabled(host,false);
+            com.liskovsoft.smartyoutubetv2.common.app.presenters.LocalHistory.enabled(host,false);
         } else if (icon == R.drawable.settings_search) {
             SearchData search = SearchData.instance(host);
             search.setInstantVoiceSearchEnabled(false);

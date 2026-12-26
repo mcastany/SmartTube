@@ -11,7 +11,7 @@ import com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.TreeSet;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.ChannelChoices;
 
 /** A temporary projection. The original adapter continues to receive paging and watch updates. */
 final class SectionFilter {
@@ -21,9 +21,12 @@ final class SectionFilter {
     private final Display display;
     private String query = "", channel;
     private int kind;
+    private SubscriptionFolders folders;
+    private String folder;
+    private org.json.JSONObject members;
     private static final java.util.WeakHashMap<Activity,java.util.Map<String,State>> session = new java.util.WeakHashMap<>();
     private static final class State {
-        String query, channel;
+        String query, channel, folder;
         int kind;
     }
     private State state;
@@ -31,19 +34,25 @@ final class SectionFilter {
     private io.reactivex.disposables.Disposable request;
 
     void restore(Activity host,String key) {
+        if (com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter.instance(host).isSubscriptionsSection())
+            folders = new SubscriptionFolders(host);
         java.util.Map<String,State> sections = session.get(host);
         if (sections == null) { sections = new java.util.HashMap<>(); session.put(host,sections); }
         state = sections.get(key);
         if (state == null) { state = new State(); sections.put(key,state); remember(); }
         else {
             query = state.query; channel = state.channel; kind = state.kind;
+            if (folders != null) {
+                members = folders.members(state.folder);
+                if (members != null) folder = state.folder;
+            }
             if (active()) { refresh(); display.set(results); }
         }
     }
 
     private void remember() {
         if (state == null) return;
-        state.query = query; state.channel = channel; state.kind = kind;
+        state.folder = folder; state.query = query; state.channel = channel; state.kind = kind;
     }
 
     boolean searching() { return progress != null && progress.isShowing(); }
@@ -84,7 +93,7 @@ final class SectionFilter {
         results = new ArrayObjectAdapter(source.getPresenterSelector());
     }
 
-    boolean active() { return kind != 0 || !query.isEmpty() || channel != null; }
+    boolean active() { return members != null || kind != 0 || !query.isEmpty() || channel != null; }
 
     boolean emptyResults() { return active() && results.size() == 0; }
 
@@ -93,7 +102,8 @@ final class SectionFilter {
         List<Video> items = new ArrayList<>();
         for (Video video : source.getAll()) {
             if (kind == 1 && video.percentWatched > 0 || kind == 2 && !video.isLive || kind == 3 && !video.isShorts) continue;
-            if (channel != null && !channel.equals(video.getAuthor())) continue;
+            if (members != null && !members.has(video.getChannelIdOrName())) continue;
+            if (channel != null && !channel.equals(video.getChannelIdOrName())) continue;
             if (!(video.getTitle() + " " + video.getAuthor()).toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))) continue;
             items.add(video);
         }
@@ -119,32 +129,48 @@ final class SectionFilter {
                         host.getString(R.string.badge_live),host.getString(R.string.header_shorts)}));
         types.setSelection(kind);
         form.addView(types,-1,padding*3);
-        TreeSet<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        for (Video video : source.getAll()) if (video.getAuthor() != null && !video.getAuthor().isEmpty()) names.add(video.getAuthor());
-        if (channel != null) names.add(channel);
-        List<String> options = new ArrayList<>(names);
+        ChannelChoices names = new ChannelChoices();
+        for (Video video : source.getAll()) names.add(video.getChannelIdOrName(),video.getAuthor());
+        names.add(channel,null);
+        List<String> ids = names.sortedKeys();
+        List<String> options = new ArrayList<>(java.util.Arrays.asList(names.labels(ids)));
         options.add(0,host.getString(R.string.pad_channel));
         Spinner authors = new Spinner(host);
         authors.setAdapter(new ArrayAdapter<>(host,android.R.layout.simple_spinner_dropdown_item,options));
-        authors.setSelection(channel == null ? 0 : options.indexOf(channel));
+        authors.setSelection(channel == null ? 0 : ids.indexOf(channel)+1);
         form.addView(authors,-1,padding*3);
+        Button folderButton = new Button(host);
+        if (folders != null) {
+            folderButton.setText(folder == null ? host.getString(R.string.pad_folders) : host.getString(R.string.pad_folders)+" · "+folder);
+            form.addView(folderButton,-1,padding*3);
+        }
+        ScrollView scroll = new ScrollView(host);
+        scroll.addView(form);
         boolean[] searchAll = {false};
-        AlertDialog formDialog = new AlertDialog.Builder(host).setTitle(R.string.pad_filter_title).setView(form)
+        AlertDialog formDialog = new AlertDialog.Builder(host).setTitle(R.string.pad_filter_title).setView(scroll)
                 .setNegativeButton(android.R.string.cancel,null)
                 .setNeutralButton(R.string.tablet_reset,(d,i) -> {
-                    query = ""; kind = 0; channel = null;
+                    query = ""; kind = 0; channel = null; folder = null; members = null;
                     remember();
                     display.set(source);
                 }).setPositiveButton(android.R.string.ok,(d,i) -> {
                     query = search.getText().toString().trim();
                     kind = types.getSelectedItemPosition();
-                    channel = authors.getSelectedItemPosition() == 0 ? null : (String) authors.getSelectedItem();
+                    int selected = authors.getSelectedItemPosition();
+                    channel = selected <= 0 ? null : ids.get(selected-1);
                     remember();
                     refresh();
                     display.set(active() ? results : source);
                     if (searchAll[0]) searchMore(host);
                     else if (active() && results.size() == 0) Toast.makeText(host,R.string.pad_filter_empty,Toast.LENGTH_LONG).show();
                 }).show();
+        if (folders != null) folderButton.setOnClickListener(v ->
+                folders.show(host,new ArrayList<>(source.getAll()),(name,selection) -> {
+                    folder = name;
+                    members = selection;
+                    authors.setSelection(0);
+                    formDialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                }));
         formDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setText(R.string.pad_more_search);
         formDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
             searchAll[0] = true;

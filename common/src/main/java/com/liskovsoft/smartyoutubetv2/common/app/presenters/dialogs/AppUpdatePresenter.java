@@ -79,6 +79,26 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
         return context.getSharedPreferences("touch_updates", 0).getString("github", context.getString(R.string.touch_repository));
     }
 
+    public boolean previewChannel() {
+        return updatePrefs(getContext()).getBoolean("preview_channel",false);
+    }
+
+    public void setPreviewChannel(boolean preview) {
+        if (preview != previewChannel()) changeSource(repository(getContext()),preview);
+    }
+
+    private boolean changeSource(String repo, boolean preview) {
+        if (checking) {
+            MessageHelpers.showMessage(getContext(), R.string.touch_checking);
+            return false;
+        }
+        updatePrefs(getContext()).edit().remove(UPDATE_READY).remove("dismissed_version")
+                .remove("available_version").remove("last_check").remove("check_failed")
+                .remove("apk_bytes").putString("github",repo).putBoolean("preview_channel",preview).apply();
+        start(true);
+        return true;
+    }
+
     public static void configure(Context context) {
         com.liskovsoft.smartyoutubetv2.common.utils.SimpleEditDialog.show(context,
                 context.getString(R.string.touch_update_source), context.getString(R.string.touch_update_hint),
@@ -88,9 +108,8 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
                         MessageHelpers.showMessage(context, R.string.touch_update_hint);
                         return false;
                     }
-                    updatePrefs(context).edit().remove(UPDATE_READY).remove("dismissed_version").putString("github", repo).apply();
-                    instance(context).start(true);
-                    return true;
+                    AppUpdatePresenter updater = instance(context);
+                    return updater.changeSource(repo,updater.previewChannel());
                 });
     }
 
@@ -130,7 +149,8 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
             checking = true;
             updatePrefs(getContext()).edit().putLong("check_started", System.currentTimeMillis()).apply();
             if (forceCheck) MessageHelpers.showMessage(getContext(), R.string.touch_checking);
-            String manifest = "https://github.com/" + repo + "/releases/latest/download/smarttube-touch.json";
+            String route = previewChannel() ? "download/touch-preview" : "latest/download";
+            String manifest = "https://github.com/" + repo + "/releases/" + route + "/smarttube-touch.json";
             urls = new String[]{forceCheck ? manifest + "?check=" + System.currentTimeMillis() : manifest};
         }
         mIsForceCheck = forceCheck;
@@ -158,6 +178,7 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
                         .putString("notes", android.text.TextUtils.join("\n\n", changelog)).apply();
             }
             updatePrefs(getContext()).edit().putString("available_version", versionName)
+                    .putLong("apk_bytes",new java.io.File(apkPath).length())
                     .putInt(UPDATE_READY, com.liskovsoft.sharedutils.helpers.AppInfoHelpers.getAppVersionCode(getContext()))
                     .apply();
             if (!mIsForceCheck && !GeneralData.instance(getContext()).isOldUpdateNotificationsEnabled()) return;

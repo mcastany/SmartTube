@@ -76,6 +76,10 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     private BrowseSection mCurrentSection;
     private Video mCurrentVideo;
     // Keep the loaded Home rows for the lifetime of this browsing session.
+    private long lastHomeLoad;
+
+    public long lastHomeLoad() { return lastHomeLoad; }
+
     private final List<VideoGroup> touchHome = new ArrayList<>();
 
     private boolean touchBrowse() {
@@ -261,6 +265,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         Collection<Video> pinnedItems = getSidebarService().getPinnedItems();
 
         for (Video item : pinnedItems) {
+            if (item != null && item.sectionId == MediaGroup.TYPE_SHORTS && ShortsPolicy.hidden(getContext())) continue;
             if (item != null) {
                 if (item.sectionId == -1) { // pinned channel or playlist
                     BrowseSection section = createPinnedSection(item);
@@ -434,6 +439,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     @Override
     public void onViewDestroyed() {
         resumeSnapshot = null;
+        lastHomeLoad = 0;
         touchHome.clear();
         super.onViewDestroyed();
         disposeActions();
@@ -678,6 +684,14 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     private void updateSection(BrowseSection section) {
+        if (PrivateSession.active() && section.getId()==MediaGroup.TYPE_HISTORY) {
+            getView().showProgressBar(false);
+            android.widget.Toast.makeText(getContext(),R.string.pad_private_no_history,android.widget.Toast.LENGTH_SHORT).show();
+            Utils.post(() -> {
+                if (getView()!=null && mCurrentSection==section && PrivateSession.active()) selectSection(MediaGroup.TYPE_HOME);
+            });
+            return;
+        }
         if (touchBrowse() && OfflineVideos.localOnly(getContext()) && section.getId() != OfflineVideos.SECTION
                 && section.getId() != MediaGroup.TYPE_SETTINGS) {
             getView().showProgressBar(false);
@@ -798,6 +812,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         // identity so later playback progress replaces the fallback in place.
         String resumeTitle = getContext().getString(R.string.tablet_continue);
         if (TabletPolicy.isContinueWatching(group.getTitle(), resumeTitle)) {
+            if (PrivateSession.active()) return false;
             if (hasResume) return false;
             for (VideoGroup existing : touchHome) {
                 if (existing.getId() == RESUME_ROW) return false;
@@ -809,12 +824,15 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             group.setId(RESUME_ROW);
             for (Video item : group.getVideos()) resumeIds.add(item.videoId);
         }
+        if (group.getId()!=RESUME_ROW) filterHiddenHome(group,0);
         if (group.getId() != RESUME_ROW && !resumeIds.isEmpty() && group.getVideos() != null
                 && group.getVideos().size() > 5 && group.getPosition() <= 0 && !group.getVideos().get(0).hasPlaylist()) {
             // Stable partition keeps sparse rows and every video accessible.
             group.refinePage(0,null,(a, b) ->
                     Boolean.compare(resumeIds.contains(a.videoId), resumeIds.contains(b.videoId)));
         }
+        // Only a new nonempty feed response can advance the refresh clock.
+        if (!group.isEmpty()) lastHomeLoad = System.currentTimeMillis();
         touchHome.add(group);
         appendHome(group);
         return true;
@@ -859,25 +877,84 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         return new java.util.LinkedHashSet<>(Arrays.asList(data == null ? new String[0] : data.split(",")));
     }
 
-    public void hideResume(Video video) {
-        if (!isResumeItem(video) || video.videoId == null) return;
-        java.util.Set<String> ids = hiddenResume();
-        ids.add(video.videoId);
-        saveHiddenResume(android.text.TextUtils.join(",", ids));
+    private static final String HIDDEN_HOME = "hidden_home_ids";
+
+    private String hideKey(boolean resume) {
+        return com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(getContext())
+                .tabletAccountKey(resume ? HIDDEN_RESUME : HIDDEN_HOME);
+    }
+
+    private java.util.Set<String> hiddenHome() {
+        String data = com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(getContext()).getData(hideKey(false));
+        return new java.util.LinkedHashSet<>(Arrays.asList(TextUtils.isEmpty(data) ? new String[0] : data.split(",")));
+    }
+
+    public boolean canHideHome(Video video) {
+        return touchBrowse() && isHomeSection() && video != null && video.hasVideo() &&
+                video.getGroup() != null && touchHome.contains(video.getGroup()) && !isResumeItem(video);
+    }
+
+    public void restoreHiddenHome() {
+        com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(getContext()).setData(hideKey(false),"");
+        if (isHomeSection()) refresh(false);
+        else touchHome.clear();
+    }
+
+    private void filterHiddenHome(VideoGroup group,int start) {
+        java.util.Set<String> hidden = hiddenHome();
+        if (!hidden.isEmpty()) group.refinePage(start,v -> hidden.contains(v.videoId),null);
+    }
+
+    public void hideHome(Video video) {
+        boolean resume = isResumeItem(video);
+        if ((!resume && !canHideHome(video)) || video.videoId == null || getView()==null) return;
+        String id = video.videoId;
+        String owner = hideKey(resume);
+        com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs prefs =
+                com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(getContext());
+        java.util.Set<String> ids = resume ? hiddenResume() : hiddenHome();
+        if (!ids.add(id)) return;
+        prefs.setData(owner,android.text.TextUtils.join(",",ids));
+        List<Runnable> restores = new ArrayList<>();
         for (VideoGroup row : touchHome) {
-            if (row.getId() == RESUME_ROW) {
-                row.refinePage(0,v -> video.videoId.equals(v.videoId),null);
-                appendHome(row);
-                return;
+            if ((row.getId()==RESUME_ROW) != resume) continue;
+            List<Video> original = row.getVideos();
+            for (int i=0;i<original.size();i++) {
+                Video removed = original.get(i);
+                if (!id.equals(removed.videoId)) continue;
+                int index = i;
+                restores.add(() -> {
+                    if (!touchHome.contains(row)) return;
+                    row.add(Math.min(index,row.getVideos().size()),removed);
+                    replaceHomeRow(row);
+                });
+                row.refinePage(0,v -> id.equals(v.videoId),null);
+                replaceHomeRow(row);
+                break;
             }
         }
-        refreshContinueWatching();
+        if (resume && restores.isEmpty()) refreshContinueWatching();
+        getView().offerUndo(() -> {
+            if (!owner.equals(hideKey(resume))) return;
+            java.util.Set<String> current = resume ? hiddenResume() : hiddenHome();
+            if (!current.remove(id)) return;
+            prefs.setData(owner,android.text.TextUtils.join(",",current));
+            for (Runnable restore : restores) restore.run();
+            if (resume && restores.isEmpty()) refreshContinueWatching();
+        });
+    }
+
+    private void replaceHomeRow(VideoGroup row) {
+        if (getView()==null || !isHomeSection()) return;
+        row.setAction(VideoGroup.ACTION_REPLACE);
+        getView().updateSection(row);
+        row.setAction(VideoGroup.ACTION_APPEND);
     }
 
     private void updateContinueWatching(BrowseSection section, boolean rebuildingHome) {
         List<List<?>> snapshot = new ArrayList<>();
         List<Video> videos = new ArrayList<>();
-        if (getGeneralData().getHistoryState() != com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.HISTORY_DISABLED) {
+        if (!PrivateSession.active() && getGeneralData().getHistoryState() != com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.HISTORY_DISABLED) {
             List<State> states = new ArrayList<>(VideoStateService.instance(getContext()).getStates());
             java.util.Set<String> seen = hiddenResume();
             for (int i = states.size() - 1; i >= 0 && videos.size() < 24; i--) {
@@ -1110,28 +1187,24 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             getView().showProgressBar(true);
         }
 
-        MediaGroup mediaGroup = group.getMediaGroup();
-
-        Observable<MediaGroup> continuation;
-
-        //if (mediaGroup.getType() == MediaGroup.TYPE_SUGGESTIONS) { // Pinned playlist
-        //    continuation = mItemService.continueGroupObserve(mediaGroup);
-        //} else {
-        //    continuation = getContentService().continueGroupObserve(mediaGroup);
-        //}
-
-        continuation = getContentService().continueGroupObserve(mediaGroup);
-
-        Disposable continueAction = continuation
-                .subscribe(
-                        continueGroup -> {
+        int previous = group.isEmpty() ? 0 : group.getVideos().size();
+        Disposable continueAction = new PageContinuation<>(new PageContinuation.Source<MediaGroup>() {
+            public String cursor() { return group.getNextPageKey(); }
+            public io.reactivex.Observable<MediaGroup> fetch() {
+                return getContentService().continueGroupObserve(group.getMediaGroup());
+            }
+            public boolean visible(MediaGroup page) {
+                VideoGroup.from(group,page);
+                if (touchHome.contains(group) && group.getId()!=RESUME_ROW) filterHiddenHome(group,previous);
+                return !group.isEmpty() && group.getVideos().size() > previous;
+            }
+        },5).load().subscribe(
+                        page -> {
+                            if (getView() == null) return;
                             getView().showProgressBar(false);
-
-                            VideoGroup videoGroup = VideoGroup.from(group, continueGroup);
-                            getView().updateSection(videoGroup);
-                            mBrowseProcessor.process(videoGroup);
-
-                            continueGroupIfNeeded(videoGroup, showLoading);
+                            getView().updateSection(group);
+                            mBrowseProcessor.process(group);
+                            if (onFailure == null) continueGroupIfNeeded(group, showLoading);
                         },
                         error -> {
                             Log.e(TAG, "continueGroup error: %s", error.getMessage());
@@ -1378,7 +1451,8 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     }
 
     public void selectSection(int sectionId) {
-        getViewManager().startView(BrowseView.class); // focus view
+        getViewManager().startView(BrowseView.class);
+        if (!AccountsData.instance(getContext()).isPasswordAccepted()) return; // focus view
 
         if (getView() == null) {
             mBootstrapSectionId = sectionId;
@@ -1409,6 +1483,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     @Override
     public void onAccountChanged(Account account) {
         resumeSnapshot = null;
+        lastHomeLoad = 0;
         touchHome.clear();
         Log.d(TAG, "On account changed");
 
@@ -1428,12 +1503,12 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     private void initPasswordSection() {
         AccountsData accountsData = AccountsData.instance(getContext());
-        if (accountsData.getAccountPassword() == null || accountsData.isPasswordAccepted()) {
+        if (!accountsData.hasAccountPassword() || accountsData.isPasswordAccepted()) {
             return;
         }
 
         mSections.clear();
-        appendToSections(getContext().getString(R.string.header_notifications), R.drawable.icon_notification, new PasswordError(getContext()));
+        appendToSections(getContext().getString(R.string.pad_unlock_profile), R.drawable.icon_notification, new PasswordError(getContext()));
     }
 
     private void createPinnedMapping(Video item) {
@@ -1482,6 +1557,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             }
 
             getView().showError(errorFragmentData);
+            if (touchBrowse() && isSection(MediaGroup.TYPE_TRENDING) && errorFragmentData instanceof SignInError) return;
             if (touchBrowse() && isHomeSection()) {
                 homeError = true;
                 return;

@@ -4,6 +4,53 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TabletPolicyTest {
+    @Test public void seekDirectionNeverReversesAtBoundaries() {
+        assertNull(TabletPolicy.seekDirection(90,100,10000,10000));
+        assertNull(TabletPolicy.seekDirection(5,100,0,10000));
+        assertNull(TabletPolicy.seekDirection(90,100,500,-1));
+        assertNull(TabletPolicy.seekDirection(90,0,0,10000));
+        assertNull(TabletPolicy.seekDirection(35,100,100,10000));
+        assertNull(TabletPolicy.seekDirection(65,100,100,10000));
+        assertEquals(Boolean.FALSE,TabletPolicy.seekDirection(10,100,300,10000));
+        assertEquals(Boolean.TRUE,TabletPolicy.seekDirection(90,100,0,10000));
+    }
+
+    @Test public void persistedOrderExcludesDuplicatePausedFailedAndDeletedJobs() {
+        java.util.Map<String,String> pending = new java.util.HashMap<>();
+        pending.put("A","QFirst");
+        pending.put("B","PSecond");
+        pending.put("C","FFailed");
+        pending.put("D-4","QLast");
+        pending.put("../file","QInvalid");
+        assertEquals(java.util.Arrays.asList("D-4","A"),
+                TabletPolicy.downloadOrder("D-4,B,C,E,D-4,../file,A",pending));
+        assertTrue(TabletPolicy.downloadOrder("",pending).isEmpty());
+    }
+
+    @Test public void queueTimeRequiresKnownSizesAndMeasuredSpeed() {
+        assertEquals(16,TabletPolicy.queueSeconds(10,501,100));
+        assertEquals(0,TabletPolicy.queueSeconds(0,501,100));
+        assertEquals(0,TabletPolicy.queueSeconds(10,501,0));
+        assertEquals(0,TabletPolicy.queueSeconds(10,-1,100));
+    }
+
+    @Test public void cleanupRequiresCompletedUnprotectedVideos() {
+        assertEquals(0,TabletPolicy.cleanupAt(100,7,true));
+        assertEquals(0,TabletPolicy.cleanupAt(100,0,false));
+        assertEquals(0,TabletPolicy.cleanupAt(0,7,false));
+        assertEquals(0,TabletPolicy.cleanupAt(Long.MAX_VALUE,7,false));
+        assertFalse(TabletPolicy.dueSoon(0,100));
+    }
+
+    @Test public void warningsIncludeLast48HoursAndOverdue() {
+        long day = 86400000L;
+        long deadline = TabletPolicy.cleanupAt(100,3,false);
+        assertEquals(100 + 3*day,deadline);
+        assertFalse(TabletPolicy.dueSoon(deadline,99+day));
+        assertTrue(TabletPolicy.dueSoon(deadline,100+day));
+        assertTrue(TabletPolicy.dueSoon(deadline,101+3*day));
+    }
+
     @Test public void scheduledDownloadsAllowOvernightAndDaytimeWindows() {
         java.util.Calendar now = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
         now.clear();

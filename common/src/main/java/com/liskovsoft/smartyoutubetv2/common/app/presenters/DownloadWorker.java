@@ -23,7 +23,6 @@ import com.liskovsoft.smartyoutubetv2.common.R;
 /** WorkManager persists scheduling. OfflineVideos owns the queue state and partial files. */
 public final class DownloadWorker extends Worker {
     private static final String CHANNEL = "offline_video";
-    static final java.util.concurrent.atomic.AtomicReference<String> priority = new java.util.concurrent.atomic.AtomicReference<>();
     private static final Object TRANSFER = new Object();
     private long updated;
     private String id;
@@ -68,15 +67,17 @@ public final class DownloadWorker extends Worker {
         if (id == null || !id.matches("[A-Za-z0-9_-]+")) return Result.failure();
         synchronized (TRANSFER) {
             if (isStopped() || delay(getApplicationContext()) > 0) return Result.retry();
-            String first = priority.getAndSet(null);
-            if (first != null && !first.equals(id) && "Queued".equals(OfflineVideos.progress(first))) {
+            String first = OfflineVideos.nextTransfer(getApplicationContext(),id);
+            if (!first.equals(id)) {
                 // The selected job retains its original WorkRequest for recovery if interrupted.
                 String scheduled = id;
                 id = first;
-                OfflineVideos.transfer(getApplicationContext(),first,this);
+                boolean finished = OfflineVideos.transfer(getApplicationContext(),first,this);
                 id = scheduled;
                 updated = 0;
-                if (isStopped()) return Result.retry();
+                // Keep the original request pending if other jobs must still run ahead of it.
+                if (!finished || isStopped() || delay(getApplicationContext()) > 0 ||
+                        !id.equals(OfflineVideos.nextTransfer(getApplicationContext(),id))) return Result.retry();
             }
             return OfflineVideos.transfer(getApplicationContext(),id,this) ? Result.success() : Result.retry();
         }
@@ -102,12 +103,12 @@ public final class DownloadWorker extends Worker {
         int number = status.endsWith("%") ? Integer.parseInt(status.substring(0,status.length()-1)) : -1;
         NotificationCompat.Builder note = new NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_download).setOnlyAlertOnce(true).setOngoing(true)
-                .setContentTitle(title).setContentText(OfflineVideos.statusLabel(context,status))
+                .setContentTitle(DownloadLibraries.shared(context,id+".mp4") ? title : context.getString(R.string.tablet_downloads)).setContentText(OfflineVideos.statusLabel(context,status))
                 .setProgress(100,Math.max(0,number),number < 0);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         if (launch != null) note.setContentIntent(PendingIntent.getActivity(context,0,launch,flags));
-        for (String action : new String[]{"pause","cancel"}) {
+        if (DownloadLibraries.shared(context,id+".mp4")) for (String action : new String[]{"pause","cancel"}) {
             Intent intent = new Intent(context,Control.class).setAction(action).putExtra("video",id);
             note.addAction(0,context.getString("pause".equals(action) ? R.string.tablet_pause : R.string.tablet_cancel),
                     PendingIntent.getBroadcast(context,id.hashCode(),intent,flags));

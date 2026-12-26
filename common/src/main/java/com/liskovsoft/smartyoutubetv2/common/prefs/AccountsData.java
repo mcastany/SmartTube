@@ -18,8 +18,17 @@ public class AccountsData implements AccountChangeListener {
     private final Context mContext;
     private final AppPrefs mAppPrefs;
     private boolean mIsSelectAccountOnBootEnabled;
-    private boolean mIsPasswordAccepted;
+    private String acceptedOwner;
+    private long generation;
+    private final Accounts accounts;
+
+    interface Accounts {
+        Account selected();
+        java.util.List<Account> all();
+    }
     private final Map<String, PasswordItem> mPasswords = new HashMap<>();
+
+    private final Map<String, PasswordItem> locks = new HashMap<>();
 
     private static class PasswordItem {
         public String accountName;
@@ -48,9 +57,21 @@ public class AccountsData implements AccountChangeListener {
     }
 
     private AccountsData(Context context) {
+        this(context,new Accounts() {
+            public Account selected() { return MediaServiceManager.instance().getSelectedAccount(); }
+            public java.util.List<Account> all() {
+                java.util.List<Account> result = new java.util.ArrayList<>();
+                MediaServiceManager.instance().loadAccounts(list -> { if (list!=null) result.addAll(list); });
+                return result;
+            }
+        });
+        MediaServiceManager.instance().addAccountListener(this);
+    }
+
+    AccountsData(Context context,Accounts accounts) {
+        this.accounts = accounts;
         mContext = context;
         mAppPrefs = AppPrefs.instance(mContext);
-        MediaServiceManager.instance().addAccountListener(this);
         restoreState();
     }
 
@@ -71,28 +92,85 @@ public class AccountsData implements AccountChangeListener {
         return mIsSelectAccountOnBootEnabled;
     }
 
-    public void setAccountPassword(String password) {
-        mPasswords.put(getAccountName(), new PasswordItem(getAccountName(), password));
+    public enum Operation { CREATE, UNLOCK, REMOVE }
 
-        persistState();
+    public synchronized PasswordRequest request(Operation operation) {
+        Account selected = accounts.selected();
+        String owner = ProfileLock.owner(selected);
+        if (owner == null || operation == null) return null;
+        PasswordItem lock = locks.get(owner);
+        PasswordItem legacy = mPasswords.get(selected.getName());
+        boolean protectedAccount = lock != null || legacy != null && legacy.password != null;
+        if ((operation == Operation.CREATE) == protectedAccount) return null;
+        return new PasswordRequest(operation,owner,selected.getName(),lock,legacy);
     }
 
-    public String getAccountPassword() {
-        if (getAccountName() == null) {
-            return null;
+    /** Snapshot on the UI thread. Only the password derivation runs on a worker. */
+    public final class PasswordRequest {
+        private final Operation operation;
+        private final String owner,name;
+        private final PasswordItem lock,legacy;
+        private final long version = generation;
+
+        private PasswordRequest(Operation operation,String owner,String name,PasswordItem lock,PasswordItem legacy) {
+            this.operation = operation;
+            this.owner = owner;
+            this.name = name;
+            this.lock = lock;
+            this.legacy = legacy;
         }
 
-        PasswordItem passwordItem = mPasswords.get(getAccountName());
+        public boolean current() {
+            synchronized (AccountsData.this) {
+                Account selected = accounts.selected();
+                return version == generation && owner.equals(ProfileLock.owner(selected))
+                        && android.text.TextUtils.equals(name,selected.getName());
+            }
+        }
 
-        return passwordItem != null ? passwordItem.password : null;
+        public Runnable prepare(String typed) {
+            if (typed == null || typed.isEmpty()) return null;
+            boolean migrating = operation != Operation.CREATE && lock == null;
+            if (migrating && !typed.equals(legacy.password)) return null;
+            if (lock != null && !ProfileLock.matches(lock.password,typed)) return null;
+            String verifier = migrating || operation == Operation.CREATE ? ProfileLock.encode(typed) : null;
+            return () -> {
+                synchronized (AccountsData.this) {
+                    if (!current()) return;
+                    if (migrating) {
+                        // Each matching legacy profile previously required this same password.
+                        // Preserve any stronger existing per-owner choice.
+                        for (Account other : accounts.all()) {
+                            if (other == null || !android.text.TextUtils.equals(name,other.getName())) continue;
+                            String key = ProfileLock.owner(other);
+                            if (!locks.containsKey(key)) locks.put(key,new PasswordItem(key,verifier));
+                        }
+                        mPasswords.remove(name);
+                    }
+                    if (operation == Operation.REMOVE) locks.remove(owner);
+                    else if (verifier != null) locks.put(owner,new PasswordItem(owner,verifier));
+                    acceptedOwner = operation == Operation.REMOVE ? null : owner;
+                    generation++;
+                    if (operation != Operation.UNLOCK || migrating) persistState();
+                }
+            };
+        }
     }
 
-    public boolean isPasswordAccepted() {
-        return mIsPasswordAccepted || getAccountPassword() == null;
+    public synchronized boolean hasAccountPassword() {
+        Account selected = accounts.selected();
+        if (selected == null) return false;
+        PasswordItem legacy = mPasswords.get(selected.getName());
+        return locks.containsKey(ProfileLock.owner(selected)) || legacy != null && legacy.password != null;
     }
 
-    public void setPasswordAccepted(boolean accepted) {
-        mIsPasswordAccepted = accepted;
+    public synchronized boolean isPasswordAccepted() {
+        return acceptedOwner != null && acceptedOwner.equals(ProfileLock.owner(accounts.selected())) || !hasAccountPassword();
+    }
+
+    public synchronized void resetPasswordAcceptance() {
+        generation++;
+        acceptedOwner = null;
     }
 
     private void restoreState() {
@@ -105,6 +183,12 @@ public class AccountsData implements AccountChangeListener {
         // mAccountPassword
         String[] passwords = Helpers.parseArray(split, 3);
 
+        String[] verifiers = Helpers.parseArray(split, 4);
+        if (verifiers != null) for (String value : verifiers) {
+            PasswordItem item = PasswordItem.fromString(value);
+            if (item.accountName != null) locks.put(item.accountName,item);
+        }
+
         if (passwords != null) {
             for (String passwordSpec : passwords) {
                 PasswordItem item = PasswordItem.fromString(passwordSpec);
@@ -115,17 +199,12 @@ public class AccountsData implements AccountChangeListener {
 
     private void persistState() {
         mAppPrefs.setData(ACCOUNTS_DATA, Helpers.mergeData(
-                mIsSelectAccountOnBootEnabled, null, null, Helpers.mergeArray(mPasswords.values().toArray())
+                mIsSelectAccountOnBootEnabled, null, null, Helpers.mergeArray(mPasswords.values().toArray()), Helpers.mergeArray(locks.values().toArray())
         ));
-    }
-
-    private String getAccountName() {
-        Account account = MediaServiceManager.instance().getSelectedAccount();
-        return account != null ? account.getName() : null;
     }
 
     @Override
     public void onAccountChanged(Account account) {
-        mIsPasswordAccepted = false;
+        resetPasswordAcceptance();
     }
 }

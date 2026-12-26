@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.common;
 
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.Button;
@@ -24,7 +25,13 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
 
     @Override
     protected boolean installBrowseNavigation(LinearLayout bar) {
-        View top = new View(this);
+        android.widget.TextView top = connection = new android.widget.TextView(this);
+        top.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        top.setTextSize(11);
+        top.setTextColor(TabletTheme.of(this).warning);
+        top.setPadding(0,dp(12),0,0);
+        top.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        top.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         bar.addView(top, new LinearLayout.LayoutParams(0, 0));
         Button menu = destination(bar, getString(R.string.tablet_menu), R.drawable.tablet_menu);
         Button home = destination(bar, getString(R.string.header_home), R.drawable.tablet_home);
@@ -32,7 +39,7 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         Button subscriptions = destination(bar, getString(R.string.header_subscriptions), R.drawable.icon_subscriptions);
         search.setOnClickListener(v -> navigate(SEARCH));
         subscriptions.setOnClickListener(v -> navigate(MediaGroup.TYPE_SUBSCRIPTIONS));
-        Button downloads = destination(bar, getString(R.string.tablet_downloads), R.drawable.tablet_download);
+        Button downloads = downloadButton = destination(bar, getString(R.string.tablet_downloads), R.drawable.tablet_download);
         android.widget.TextView count = new android.widget.TextView(this);
         count.setGravity(android.view.Gravity.CENTER);
         count.setTextSize(11);
@@ -43,7 +50,7 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         count.setBackground(bubble);
         bar.getOverlay().add(count);
         Runnable badge = () -> {
-            int active = OfflineVideos.activeCount();
+            int active = OfflineVideos.activeCount(this);
             int right = downloads.getRight();
             int topEdge = downloads.getTop();
             count.layout(right - dp(21),topEdge,right,topEdge + dp(18));
@@ -79,8 +86,13 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
             boolean compact = rail || r - l < dp(900);
             float weight = rail && profile.getVisibility() == View.VISIBLE ? 1f : 0f;
             if (((LinearLayout.LayoutParams) top.getLayoutParams()).weight != weight) {
-                top.setLayoutParams(new LinearLayout.LayoutParams(0, 0, weight));
+                top.setLayoutParams(new LinearLayout.LayoutParams(rail ? -1 : 0, 0, weight));
                 bottom.setLayoutParams(new LinearLayout.LayoutParams(0, 0, weight));
+            }
+            boolean room = rail && weight > 0 && b-t >= dp(500);
+            if (room != spaceForStatus) {
+                spaceForStatus = room;
+                updateConnection();
             }
             int size = rail ? dp(48) : Math.min(dp(48), (r - l) / 7);
             LinearLayout.LayoutParams avatar = (LinearLayout.LayoutParams) profile.getLayoutParams();
@@ -100,7 +112,7 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
                     button.setLayoutParams(params);
                 }
                 int padding = compact ? Math.max(0, (size - dp(20)) / 2) : dp(10);
-                String text = compact ? "" : button.getContentDescription().toString();
+                String text = compact ? "" : button == downloads ? getString(R.string.tablet_downloads) : button.getContentDescription().toString();
                 if (!android.text.TextUtils.equals(button.getText(), text)) button.setText(text);
                 int gap = compact ? 0 : dp(8);
                 if (button.getCompoundDrawablePadding() != gap) button.setCompoundDrawablePadding(gap);
@@ -125,14 +137,51 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
                 profile.setSelected(selected);
                 android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
                 circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-                circle.setColor(selected ? 0xff412427 : 0x00000000);
+                circle.setColor(selected ? TabletTheme.of(this).selected : 0x00000000);
                 if (selected) circle.setStroke(dp(2),0xffff8279);
                 profile.setBackground(new android.graphics.drawable.RippleDrawable(
-                        android.content.res.ColorStateList.valueOf(0x33ffffff),circle,null));
+                        android.content.res.ColorStateList.valueOf(TabletTheme.of(this).ripple),circle,null));
             }
             updateHeader();
         });
         return true;
+    }
+
+    private android.widget.TextView connection;
+    private Button downloadButton;
+    private boolean spaceForStatus;
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener offlineChange = (prefs,key) -> {
+        if ("localBrowsing".equals(key)) updateConnection();
+    };
+
+    private final android.content.BroadcastReceiver connectivity = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context context,android.content.Intent intent) {
+            updateConnection();
+        }
+    };
+    private boolean watchingConnectivity;
+
+    protected void updateConnection() {
+        if (connection == null || downloadButton == null || isDestroyed()) return;
+        boolean local = OfflineVideos.localOnly(this);
+        boolean offline = local || OfflineVideos.disconnected(this);
+        String status = offline ? getString(local ? R.string.pad_local_status : R.string.pad_no_network) : "";
+        if (PrivateSession.active()) {
+            status = getString(R.string.pad_private_status)+(offline ? "\n"+status : "");
+        }
+        connection.setTextColor(PrivateSession.active() ? TabletTheme.of(this).purple : TabletTheme.of(this).warning);
+        connection.setText(spaceForStatus ? status : "");
+        if (profile != null) {
+            if (PrivateSession.active()) profile.setColorFilter(0x88c7baff,android.graphics.PorterDuff.Mode.SRC_ATOP);
+            else profile.clearColorFilter();
+            refreshProfile();
+        }
+        String label = getString(R.string.tablet_downloads)+(offline ? ", "+status : "");
+        downloadButton.setContentDescription(label);
+        if (android.os.Build.VERSION.SDK_INT >= 26) downloadButton.setTooltipText(label);
+        icon(downloadButton,offline && !spaceForStatus ? R.drawable.tablet_cloud_off : R.drawable.tablet_download);
+        downloadButton.getCompoundDrawablesRelative()[0].setTint(offline && !spaceForStatus ? TabletTheme.of(this).warning :
+                downloadButton.isSelected() ? TabletTheme.of(this).accent : TabletTheme.of(this).muted);
     }
 
     private ImageView profile;
@@ -143,11 +192,22 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
     @Override protected void onResume() {
         super.onResume();
         if (profile == null) return;
+        getSharedPreferences("offline",0).registerOnSharedPreferenceChangeListener(offlineChange);
+        updateConnection();
+        if (!watchingConnectivity) {
+            registerReceiver(connectivity,new android.content.IntentFilter(android.net.ConnectivityManager.CONNECTIVITY_ACTION));
+            watchingConnectivity = true;
+        }
         MediaServiceManager.instance().addAccountListener(accountListener);
         refreshProfile();
     }
 
     @Override protected void onPause() {
+        if (watchingConnectivity) {
+            unregisterReceiver(connectivity);
+            watchingConnectivity = false;
+        }
+        getSharedPreferences("offline",0).unregisterOnSharedPreferenceChangeListener(offlineChange);
         if (profile != null) MediaServiceManager.instance().removeAccountListener(accountListener);
         super.onPause();
     }
@@ -162,10 +222,11 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         String label = getString(R.string.pad_profile_page);
         if (guest) label += ", " + getString(R.string.tablet_guest);
         if (account != null && account.getName() != null) label += ", " + account.getName();
+        if (PrivateSession.active()) label += ", "+getString(R.string.pad_private_status);
         profile.setContentDescription(label);
         android.graphics.drawable.Drawable fallback = androidx.core.content.ContextCompat
                 .getDrawable(this, R.drawable.browse_title_account).mutate();
-        fallback.setTint(0xffc7c7cd);
+        fallback.setTint(TabletTheme.of(this).muted);
         Glide.with(this).load(account == null ? null : account.getAvatarImageUrl())
                 .circleCrop().placeholder(fallback)
                 .error(fallback).into(profile);
@@ -196,14 +257,14 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
     private void highlight(Button button, boolean selected) {
         if (button.isSelected() == selected) return;
         button.setSelected(selected);
-        int color = selected ? 0xffff8279 : 0xffc7c7cd;
+        int color = selected ? TabletTheme.of(this).accent : TabletTheme.of(this).muted;
         button.setTextColor(color);
         button.getCompoundDrawablesRelative()[0].setTint(color);
         android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
         pill.setCornerRadius(dp(24));
-        pill.setColor(selected ? 0xff412427 : 0x00000000);
+        pill.setColor(selected ? TabletTheme.of(this).selected : 0x00000000);
         button.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x33ffffff), pill, null));
+                android.content.res.ColorStateList.valueOf(TabletTheme.of(this).ripple), pill, null));
     }
 
 }

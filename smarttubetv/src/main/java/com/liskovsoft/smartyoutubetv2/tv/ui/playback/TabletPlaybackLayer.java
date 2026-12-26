@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme;
 import android.graphics.Rect;
 import android.view.*;
 import android.widget.*;
@@ -11,9 +12,12 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 final class TabletPlaybackLayer extends FrameLayout {
     private final PlaybackActivity host;
     private final LinearLayout author, prompt;
-    private final TextView name, headline;
+    private final TextView name, headline, finishTime;
     private final Button follow, primary, secondary;
-    private final ProgressBar progress;
+    private final SeekBar progress;
+    private final Button mute, rate;
+    private boolean scrubbing;
+    private long pausedRemaining = -1;
     private final GestureDetector taps;
     private PlaybackFragment player;
     private Video current, tapped;
@@ -25,23 +29,61 @@ final class TabletPlaybackLayer extends FrameLayout {
     TabletPlaybackLayer(PlaybackActivity host) {
         super(host);
         this.host = host;
+        finishTime = label(15);
+        finishTime.setBackgroundColor(0x99151518);
+        finishTime.setVisibility(GONE);
+        LayoutParams clock = new LayoutParams(-2,-2,Gravity.TOP | Gravity.START);
+        clock.setMargins(dp(20),dp(20),dp(20),0);
+        addView(finishTime,clock);
         author = new LinearLayout(host);
         author.setGravity(Gravity.CENTER_VERTICAL);
         author.setBackgroundColor(0xa6101015);
         name = label(16);
+        name.setMinHeight(dp(48));
+        name.setGravity(Gravity.CENTER_VERTICAL);
         name.setMaxLines(1);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         name.setOnClickListener(v -> player.shortAction(R.id.action_channel));
         author.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        Button comments = button(author);
+        comments.setMinWidth(dp(48));
+        comments.setMinimumWidth(dp(48));
+        comments.setContentDescription(host.getString(R.string.open_comments));
+        android.graphics.drawable.Drawable bubble = androidx.core.content.ContextCompat.getDrawable(host,R.drawable.action_chat).mutate();
+        bubble.setBounds(0,0,dp(24),dp(24));
+        androidx.core.graphics.drawable.DrawableCompat.setTint(bubble,comments.getCurrentTextColor());
+        comments.setCompoundDrawables(bubble,null,null,null);
+        comments.setOnClickListener(v -> player.shortAction(R.id.action_chat));
+        rate = button(author);
+        rate.setContentDescription(host.getString(R.string.video_speed));
+        rate.setOnClickListener(v -> player.chooseSpeed());
+        mute = button(author);
+        mute.setOnClickListener(v -> {
+            player.toggleShortMute();
+        });
         follow = button(author);
         follow.setOnClickListener(v -> player.shortAction(R.id.action_subscribe));
         LayoutParams bottom = new LayoutParams(-1,-2,Gravity.BOTTOM);
-        bottom.setMargins(dp(20),0,dp(20),dp(16));
+        bottom.setMargins(dp(20),0,dp(20),dp(48));
         addView(author,bottom);
-        progress = new ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);
+        progress = new SeekBar(host);
+        progress.setContentDescription(host.getString(R.string.pad_position));
+        progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            private Video target;
+            public void onStartTrackingTouch(SeekBar bar) { scrubbing = true; target = current; }
+            public void onProgressChanged(SeekBar bar,int value,boolean user) {
+                if (user && !scrubbing && valid(current) && player.getDurationMs() > 0)
+                    player.setPositionMs(player.getDurationMs()*value/1000);
+            }
+            public void onStopTrackingTouch(SeekBar bar) {
+                scrubbing = false;
+                if (valid(target) && player.getDurationMs() > 0)
+                    player.setPositionMs(player.getDurationMs()*bar.getProgress()/1000);
+            }
+        });
         progress.setMax(1000);
         progress.setProgressTintList(android.content.res.ColorStateList.valueOf(0xffff8279));
-        addView(progress,new LayoutParams(-1,dp(6),Gravity.BOTTOM));
+        addView(progress,new LayoutParams(-1,dp(48),Gravity.BOTTOM));
 
         prompt = new LinearLayout(host);
         prompt.setOrientation(LinearLayout.VERTICAL);
@@ -64,7 +106,7 @@ final class TabletPlaybackLayer extends FrameLayout {
         author.setVisibility(GONE);
         progress.setVisibility(GONE);
         taps = new GestureDetector(host,new GestureDetector.SimpleOnGestureListener() {
-            @Override public boolean onDown(MotionEvent e) { tapped = current; return true; }
+            @Override public boolean onDown(MotionEvent e) { return true; }
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
                 if (!valid(tapped)) return false;
                 boolean play = !player.getPlayWhenReady();
@@ -74,6 +116,7 @@ final class TabletPlaybackLayer extends FrameLayout {
             }
             @Override public boolean onDoubleTap(MotionEvent e) {
                 if (!valid(tapped)) return false;
+                if (!TouchControls.enabled(host,"shortLike")) return false;
                 if (player.getButtonState(R.id.action_thumbs_up) != PlayerUI.BUTTON_ON)
                     player.shortAction(R.id.action_thumbs_up);
                 feedback();
@@ -114,6 +157,7 @@ final class TabletPlaybackLayer extends FrameLayout {
     private void update() {
         if (!isAttachedToWindow() || player == null) return;
         if (!player.isEngineInitialized() || !player.isResumed() || host.isInPipMode()) {
+            finishTime.setVisibility(GONE);
             author.setVisibility(GONE);
             progress.setVisibility(GONE);
             postDelayed(tick,500);
@@ -123,13 +167,33 @@ final class TabletPlaybackLayer extends FrameLayout {
         if (current != video) {
             dismiss();
             current = video;
+            scrubbing = false;
         }
         boolean shorts = video != null && (video.isShorts || video.belongsToShorts()) && !player.isSuggestionsShown();
-        author.setVisibility(shorts && !ended && !player.isOverlayShown() && (video.channelId != null || !android.text.TextUtils.isEmpty(video.getAuthor())) ? VISIBLE : GONE);
-        progress.setVisibility(shorts && !ended ? VISIBLE : GONE);
+        boolean clock = video != null && !shorts && !video.isLive && !player.isSuggestionsShown()
+                && player.isOverlayShown() && player.getDurationMs() > 0 && getWidth() > dp(910);
+        finishTime.setVisibility(clock ? VISIBLE : GONE);
+        if (clock) {
+            long time = System.currentTimeMillis() + Math.round((player.getDurationMs()-player.getPositionMs())
+                    /Math.max(.1d,player.getSpeed()));
+            String value = host.getString(R.string.pad_finish_time,android.text.format.DateFormat.getTimeFormat(host)
+                    .format(new java.util.Date(time)));
+            if (!value.contentEquals(finishTime.getText())) finishTime.setText(value);
+        }
+        author.setVisibility(shorts && !ended && !player.isOverlayShown() ? VISIBLE : GONE);
+        progress.setVisibility(shorts && !ended && !player.isOverlayShown() ? VISIBLE : GONE);
         if (shorts) {
+            android.content.SharedPreferences prefs = host.getSharedPreferences("tablet_ui",0);
+            if (!prefs.getBoolean("shortsIntro",false) && TouchControls.enabled(host,"shortSwipe") && !ended) {
+                prefs.edit().putBoolean("shortsIntro",true).apply();
+                Toast.makeText(host,R.string.pad_swipe_hint,Toast.LENGTH_LONG).show();
+            }
             long length = player.getDurationMs();
-            progress.setProgress(length > 0 ? (int)(1000L*player.getPositionMs()/length) : 0);
+            String speed = player.getSpeed()+"×";
+            if (!speed.contentEquals(rate.getText())) rate.setText(speed);
+            String sound = host.getString(player.getVolume() == 0 ? R.string.pad_unmute : R.string.pad_mute);
+            if (!sound.contentEquals(mute.getText())) mute.setText(sound);
+            if (!scrubbing) progress.setProgress(length > 0 ? (int)(1000L*player.getPositionMs()/length) : 0);
             follow.setVisibility(video.channelId == null ? GONE : VISIBLE);
             String title = video.getAuthor();
             if (title == null || title.isEmpty()) title = video.channelId;
@@ -139,6 +203,11 @@ final class TabletPlaybackLayer extends FrameLayout {
             if (!host.getString(action).contentEquals(follow.getText())) follow.setText(action);
         }
         if (advance != null) {
+            if (pausedRemaining >= 0) {
+                deadline = android.os.SystemClock.elapsedRealtime()+pausedRemaining;
+                pausedRemaining = -1;
+                prompt.setVisibility(VISIBLE);
+            }
             long remaining = deadline - android.os.SystemClock.elapsedRealtime();
             if (player.isPlaying()) dismiss();
             else if (remaining <= 0) playNext();
@@ -154,7 +223,7 @@ final class TabletPlaybackLayer extends FrameLayout {
 
     void tap(MotionEvent e) {
         if (player == null) return;
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) current = player.getVideo();
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) tapped = player.getVideo();
         taps.onTouchEvent(e);
     }
 
@@ -164,13 +233,14 @@ final class TabletPlaybackLayer extends FrameLayout {
         if (surface == null) return;
         surface.animate().cancel();
         surface.setTranslationY(dp(forward ? 84 : -84));
-        surface.animate().translationY(0).setDuration(220).start();
+        surface.animate().translationY(0).setDuration(TabletTheme.duration(surface,220)).start();
     }
 
     boolean hits(MotionEvent e) {
         if (getVisibility() != VISIBLE) return false;
         if (prompt.isShown()) return true;
         Rect bounds = new Rect();
+        if (progress.isShown() && progress.getGlobalVisibleRect(bounds) && bounds.contains((int)e.getX(),(int)e.getY())) return true;
         return author.isShown() && author.getGlobalVisibleRect(bounds) && bounds.contains((int)e.getX(),(int)e.getY());
     }
 
@@ -205,6 +275,18 @@ final class TabletPlaybackLayer extends FrameLayout {
         return true;
     }
 
+    void pauseCountdown(boolean backgroundPlayback) {
+        if (advance == null) return;
+        if (!backgroundPlayback) {
+            if (pausedRemaining < 0) pausedRemaining = Math.max(0,deadline-android.os.SystemClock.elapsedRealtime());
+            prompt.setVisibility(GONE);
+            return;
+        }
+        Runnable action = advance;
+        dismiss();
+        if (player != null && player.getVideo() == current && !player.isPlaying()) action.run();
+    }
+
     private void playNext() {
         Runnable action = advance;
         dismiss();
@@ -212,6 +294,7 @@ final class TabletPlaybackLayer extends FrameLayout {
     }
 
     void dismiss() {
+        pausedRemaining = -1;
         advance = null;
         ended = false;
         prompt.setVisibility(GONE);

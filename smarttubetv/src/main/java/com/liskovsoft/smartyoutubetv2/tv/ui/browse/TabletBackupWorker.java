@@ -14,7 +14,7 @@ public final class TabletBackupWorker extends Worker {
     static final int REQUEST = 5313;
     public TabletBackupWorker(Context context,WorkerParameters params) { super(context,params); }
 
-    private static SharedPreferences prefs(Context context) {
+    static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences("tablet_backup",0);
     }
     private static String key(Context context) { return AppPrefs.instance(context).tabletAccountKey("daily_backup"); }
@@ -23,7 +23,9 @@ public final class TabletBackupWorker extends Worker {
         if (!enabled(context)) return context.getString(R.string.pad_daily_hint);
         String owner = key(context);
         long time = prefs(context).getLong(owner+"_time",0);
-        if (prefs(context).getBoolean(owner+"_error",false)) return context.getString(R.string.tablet_doc_error);
+        if (prefs(context).getBoolean(owner+"_error",false)) return context.getString(R.string.pad_backup_failed)
+                + (time == 0 ? "" : "\n" + context.getString(R.string.pad_last_backup,
+                        java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(time))));
         if (time == 0) return context.getString(R.string.tablet_queued);
         return context.getString(R.string.pad_last_backup,java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(time)));
     }
@@ -85,9 +87,11 @@ public final class TabletBackupWorker extends Worker {
                 if (out == null) throw new java.io.IOException();
                 out.write(data);
             }
+            if (!uri.equals(prefs(context).getString(owner,null))) return Result.success();
             prefs(context).edit().putLong(owner+"_time",System.currentTimeMillis()).remove(owner+"_error").apply();
             return Result.success();
         } catch (Exception e) {
+            if (!uri.equals(prefs(context).getString(owner,null))) return Result.success();
             prefs(context).edit().putBoolean(owner+"_error",true).apply();
             return getRunAttemptCount() < 3 ? Result.retry() : Result.failure();
         }

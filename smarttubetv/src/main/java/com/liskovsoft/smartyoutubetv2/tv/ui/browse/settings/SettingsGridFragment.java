@@ -37,7 +37,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
     private final DownloadCardPresenter downloadCards = new DownloadCardPresenter();
     private boolean downloads;
     private android.view.View emptyLibrary;
-    private Boolean wasOffline;
+    private int emptyState = -1;
 
     public boolean hasDownloads() {
         return downloads && mSettingsAdapter != null && mSettingsAdapter.size() > 0;
@@ -56,6 +56,11 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
             emptyLibrary = getLayoutInflater().inflate(R.layout.tablet_empty_downloads, root, false);
             root.addView(emptyLibrary);
             emptyLibrary.findViewById(R.id.find_videos).setOnClickListener(v -> {
+                if (OfflineVideos.localOnly(requireContext())) {
+                    OfflineVideos.localOnly(requireContext(),false);
+                    updateEmptyLibrary();
+                    return;
+                }
                 if (getActivity() instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity)
                     ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity) getActivity()).findVideos();
                 else com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter.instance(requireContext()).startSearch(null);
@@ -63,19 +68,23 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
         }
         getBrowseGrid().setVisibility(android.view.View.GONE);
         emptyLibrary.setVisibility(android.view.View.VISIBLE);
-        boolean offline = OfflineVideos.disconnected(requireContext()) || OfflineVideos.localOnly(requireContext());
-        if (wasOffline == null || wasOffline != offline) {
-            wasOffline = offline;
+        boolean offline = OfflineVideos.disconnected(requireContext());
+        boolean local = OfflineVideos.localOnly(requireContext());
+        int state = local ? 2 : offline ? 1 : 0;
+        if (state != emptyState) {
+            emptyState = state;
             android.widget.TextView message = emptyLibrary.findViewById(R.id.empty_explanation);
-            message.setText(offline ? R.string.tablet_empty_offline : R.string.tablet_empty);
-            emptyLibrary.findViewById(R.id.find_videos).setVisibility(offline ? android.view.View.GONE : android.view.View.VISIBLE);
+            message.setText(local ? R.string.pad_local_empty : offline ? R.string.tablet_empty_offline : R.string.tablet_empty);
+            android.widget.Button action = emptyLibrary.findViewById(R.id.find_videos);
+            action.setVisibility(offline && !local ? android.view.View.GONE : android.view.View.VISIBLE);
+            action.setText(local ? R.string.pad_leave_local : R.string.tablet_find);
         }
     }
 
     @Override public void onDestroyView() {
         refresh.removeCallbacks(updateDownloads);
         emptyLibrary = null;
-        wasOffline = null;
+        emptyState = -1;
         super.onDestroyView();
     }
     private long revision = -1;

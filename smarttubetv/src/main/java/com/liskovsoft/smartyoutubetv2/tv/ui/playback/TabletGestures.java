@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme;
 import android.app.Activity;
 import android.provider.Settings;
 import android.view.MotionEvent;
@@ -18,9 +19,36 @@ final class TabletGestures {
     private boolean adjusting, brightness, eligible, centerSwipe;
     private TextView feedback;
     private long seekStart, seekTo;
+    private android.widget.ImageView thumbnail;
+    private int previewIndex = -1;
+    private void preview(long time) {
+        androidx.leanback.widget.PlaybackSeekDataProvider source = player.touchPreviews();
+        long[] times = source == null ? null : source.getSeekPositions();
+        if (times == null || times.length == 0) return;
+        int found = java.util.Arrays.binarySearch(times,time);
+        int target = found < 0 ? Math.max(0,-found-2) : found;
+        if (target == previewIndex) return;
+        previewIndex = target;
+        if (thumbnail == null && player.getActivity() != null) {
+            thumbnail = new android.widget.ImageView(root.getContext());
+            int unit = Math.round(root.getResources().getDisplayMetrics().density*8);
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(unit*20,unit*12,Gravity.CENTER);
+            thumbnail.setTranslationY(-unit*11);
+            player.getActivity().addContentView(thumbnail,params);
+        }
+        source.getThumbnail(target,new androidx.leanback.widget.PlaybackSeekDataProvider.ResultCallback() {
+            @Override public void onThumbnailLoaded(android.graphics.Bitmap bitmap,int index) {
+                if (!seeking || thumbnail == null || index != previewIndex || bitmap == null || bitmap.isRecycled()) return;
+                thumbnail.setImageBitmap(bitmap);
+                thumbnail.setVisibility(View.VISIBLE);
+            }
+        });
+    }
+
     private boolean seeking;
+    private float sensitivity;
     private final Runnable hide = () -> {
-        if (feedback != null) feedback.animate().alpha(0).setDuration(150).start();
+        if (feedback != null) feedback.animate().alpha(0).setDuration(TabletTheme.duration(feedback,150)).start();
     };
 
     TabletGestures(PlaybackFragment player, View root) {
@@ -54,7 +82,8 @@ final class TabletGestures {
             player.getActivity().addContentView(feedback,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         }
         feedback.removeCallbacks(hide);
-        if (feedback.getAlpha() == 0) feedback.animate().alpha(1).setDuration(100).start();
+        feedback.animate().cancel();
+        if (feedback.getAlpha() == 0) feedback.animate().alpha(1).setDuration(TabletTheme.duration(feedback,100)).start();
         else feedback.setAlpha(1);
         feedback.setText(message);
         feedback.postDelayed(hide,900);
@@ -62,6 +91,11 @@ final class TabletGestures {
 
     void reset() {
         root.removeCallbacks(boost);
+        previewIndex = -1;
+        if (thumbnail != null) {
+            thumbnail.setImageDrawable(null);
+            thumbnail.setVisibility(View.GONE);
+        }
         if (speed > 0) player.setSpeed(speed);
         speed = 0;
         eligible = adjusting = centerSwipe = seeking = false;
@@ -69,6 +103,9 @@ final class TabletGestures {
 
     void release() {
         reset();
+        if (thumbnail != null && thumbnail.getParent() instanceof android.view.ViewGroup)
+            ((android.view.ViewGroup)thumbnail.getParent()).removeView(thumbnail);
+        thumbnail = null;
         if (feedback != null) {
             feedback.removeCallbacks(hide);
             if (feedback.getParent() instanceof android.view.ViewGroup)
@@ -84,7 +121,8 @@ final class TabletGestures {
             x = event.getX();
             y = event.getY();
             eligible = true;
-            root.postDelayed(boost, ViewConfiguration.getLongPressTimeout());
+            sensitivity = TouchControls.sensitivity(root.getContext());
+            if (TouchControls.enabled(root.getContext(),"boost")) root.postDelayed(boost, ViewConfiguration.getLongPressTimeout());
             return false;
         }
         if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP || event.getPointerCount() > 1) {
@@ -106,17 +144,18 @@ final class TabletGestures {
             eligible = false;
             root.removeCallbacks(boost);
             if (speed > 0) return true;
-            if (Math.abs(dx) > 1.5f*Math.abs(dy) && x > root.getWidth()*.06f && player.getDurationMs() > 0
+            if (TouchControls.enabled(activity,"swipeSeek") && Math.abs(dx) > 1.5f*Math.abs(dy) && x > root.getWidth()*.06f && player.getDurationMs() > 0
                     && player.getVideo() != null && !player.getVideo().isLive) {
                 seekStart = player.getPositionMs();
                 seeking = true;
             } else if (Math.abs(dy) < 1.5f * Math.abs(dx)) return false;
             if (!seeking) {
             if (x > root.getWidth() * .32f && x < root.getWidth() * .68f) {
-                centerSwipe = dy > 0;
+                centerSwipe = dy > 0 && TouchControls.enabled(activity,"showRows");
                 return centerSwipe;
             }
             brightness = x < root.getWidth() / 2f;
+            if (!TouchControls.enabled(activity,brightness ? "lightSwipe" : "soundSwipe")) return false;
             initial = brightness ? params.screenBrightness : player.getVolume();
             if (brightness && initial < 0) initial = Settings.System.getInt(activity.getContentResolver(),
                     Settings.System.SCREEN_BRIGHTNESS, 128) / 255f;
@@ -126,13 +165,14 @@ final class TabletGestures {
         if (seeking) {
             long duration = player.getDurationMs();
             long span = Math.min(300000L,duration);
-            seekTo = Math.max(0,Math.min(duration,seekStart - Math.round(dx*span/root.getWidth())));
+            seekTo = Math.max(0,Math.min(duration,seekStart - Math.round(dx*span*sensitivity/root.getWidth())));
+            preview(seekTo);
             show(android.text.format.DateUtils.formatElapsedTime(seekTo/1000) + "   " +
                     (seekTo >= seekStart ? "+" : "−") + android.text.format.DateUtils.formatElapsedTime(Math.abs(seekTo-seekStart)/1000));
             return true;
         }
         if (adjusting) {
-            float level = Math.max(brightness ? .02f : 0f, Math.min(1f, initial + dy * 1.6f / root.getHeight()));
+            float level = Math.max(brightness ? .02f : 0f, Math.min(1f, initial + dy * 1.6f * sensitivity / root.getHeight()));
             show(root.getContext().getString(brightness ? R.string.pad_light : R.string.pad_loudness,Math.round(level*100)));
             if (brightness) {
                 params.screenBrightness = level;

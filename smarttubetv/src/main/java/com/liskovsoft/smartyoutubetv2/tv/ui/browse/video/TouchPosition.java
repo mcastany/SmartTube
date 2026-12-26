@@ -67,9 +67,78 @@ public final class TouchPosition {
         return fallback;
     }
 
+    private TouchPosition(int index,int offset,int row,boolean horizontal) {
+        this.index = index;
+        this.offset = offset;
+        this.row = row;
+        this.horizontal = horizontal;
+    }
+
+    public static int[] saveRows(BaseGridView grid) {
+        TouchPosition position = capture(grid);
+        if (position == null || position.index < 0) return null;
+        int[] values = new int[2+position.rows.size()*3];
+        values[0] = position.index;
+        values[1] = position.offset;
+        int i = 2;
+        for (TouchPosition child : position.rows) {
+            values[i++] = child.index;
+            values[i++] = child.offset;
+            values[i++] = child.row;
+        }
+        return values;
+    }
+
+    public static void restoreRows(BaseGridView grid,int[] values) {
+        if (grid == null || values == null || values.length < 2) return;
+        TouchPosition position = new TouchPosition(values[0],values[1],0,false);
+        for (int i=2;i+2<values.length;i+=3) {
+            if (values[i]>=0 && values[i+2]>=0)
+                position.rows.add(new TouchPosition(values[i],values[i+1],values[i+2],true));
+        }
+        position.afterLayout(grid,0);
+    }
+
+    // Leanback binds the row, measures the cards and posts a second layout for adaptive widths.
+    private void afterLayout(BaseGridView grid,int pass) {
+        if (grid == null || index < 0 || pass > 12) return;
+        grid.postOnAnimation(() -> {
+            if (!grid.isAttachedToWindow() || grid.getScrollState()!=RecyclerView.SCROLL_STATE_IDLE) return;
+            if (pass < 2 || grid.isLayoutRequested() || grid.hasPendingAdapterUpdates() ||
+                    grid.getAdapter() == null || grid.getAdapter().getItemCount()==0) {
+                afterLayout(grid,pass+1);
+                return;
+            }
+            int target = Math.min(index,grid.getAdapter().getItemCount()-1);
+            grid.setSelectedPosition(target,holder -> grid.postOnAnimation(() -> {
+                if (!grid.isAttachedToWindow() || grid.getScrollState()!=RecyclerView.SCROLL_STATE_IDLE ||
+                        holder == null || holder.getAdapterPosition() != target) return;
+                int delta = (horizontal ? holder.itemView.getLeft() : holder.itemView.getTop())-offset;
+                if (delta != 0) grid.setSelectedPosition(target,delta);
+                for (TouchPosition child : rows) {
+                    RecyclerView.ViewHolder visible = grid.findViewHolderForAdapterPosition(child.row);
+                    if (visible != null) child.afterLayout(findRow(visible.itemView),0);
+                }
+            }));
+        });
+    }
+
     private TouchPosition(BaseGridView grid) {
         horizontal = grid instanceof HorizontalGridView;
         View first = grid.getChildAt(0);
+        // Leanback keeps the previously focused item attached even many screens offscreen.
+        int edge = horizontal ? grid.getPaddingLeft() : grid.getPaddingTop();
+        int nearest = Integer.MAX_VALUE;
+        for (int i=0;i<grid.getChildCount();i++) {
+            View child = grid.getChildAt(i);
+            if (grid.getChildAdapterPosition(child) < 0 || child.getVisibility()!=View.VISIBLE) continue;
+            int start = horizontal ? child.getLeft() : child.getTop();
+            int end = horizontal ? child.getRight() : child.getBottom();
+            if (end > edge && Math.abs(start-edge) < nearest) {
+                first = child;
+                nearest = Math.abs(start-edge);
+            }
+        }
         index = grid.getChildAdapterPosition(first);
         offset = horizontal ? first.getLeft() : first.getTop();
         if (horizontal) return;

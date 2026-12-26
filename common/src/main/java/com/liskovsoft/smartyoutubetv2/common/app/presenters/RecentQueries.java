@@ -12,7 +12,7 @@ public final class RecentQueries {
         return AppPrefs.instance(context).tabletAccountKey("queries");
     }
     private static boolean allowed(Context context) {
-        return !SearchData.instance(context).isSearchHistoryDisabled()
+        return !PrivateSession.active() && !SearchData.instance(context).isSearchHistoryDisabled()
                 && GeneralData.instance(context).getHistoryState() != GeneralData.HISTORY_DISABLED
                 && AccountsData.instance(context).isPasswordAccepted();
     }

@@ -1,5 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.presenter;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
 import com.liskovsoft.smartyoutubetv2.tv.util.TabletUi;
 import android.app.Activity;
 import android.content.Context;
@@ -135,36 +137,116 @@ public class VideoCardPresenter extends LongClickPresenter {
         more.setOnClickListener(v -> card.performLongClick());
         android.widget.RelativeLayout.LayoutParams params =
                 new android.widget.RelativeLayout.LayoutParams(size, size);
-        params.addRule(android.widget.RelativeLayout.ALIGN_PARENT_END);
+        boolean rtl = context.getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        params.addRule(rtl ? android.widget.RelativeLayout.ALIGN_PARENT_LEFT : android.widget.RelativeLayout.ALIGN_PARENT_RIGHT);
         image.addView(more, params);
+        // Leanback measures the wrapper with an unspecified width on the first pass.
+        image.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            int target = rtl ? 0 : Math.max(0,r-l-size);
+            more.setTranslationX(target-more.getLeft());
+        });
         android.widget.TextView transfer = new android.widget.TextView(context);
         transfer.setTag("download_state");
+        transfer.setSingleLine(true);
+        transfer.setEllipsize(android.text.TextUtils.TruncateAt.END);
         transfer.setTextSize(12);
         transfer.setTextColor(0xffffffff);
         transfer.setPadding(size/6,size/12,size/6,size/12);
         transfer.setBackgroundColor(0xdd17171a);
         android.widget.RelativeLayout.LayoutParams badge = new android.widget.RelativeLayout.LayoutParams(-2,-2);
-        badge.addRule(android.widget.RelativeLayout.ALIGN_PARENT_BOTTOM);
-        badge.addRule(android.widget.RelativeLayout.ALIGN_PARENT_START);
+        badge.addRule(android.widget.RelativeLayout.ALIGN_PARENT_TOP);
+        badge.topMargin = size/8;
+        badge.leftMargin = rtl ? size : size/8;
+        badge.rightMargin = rtl ? size/8 : size;
+        badge.addRule(rtl ? android.widget.RelativeLayout.ALIGN_PARENT_RIGHT : android.widget.RelativeLayout.ALIGN_PARENT_LEFT);
         image.addView(transfer,badge);
         OfflineVideos.observe(transfer, () -> renderTransfer(transfer));
+        transfer.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            private final Runnable update = () -> {
+                Video video = (Video)transfer.getTag(R.id.title_text);
+                if (video != null && transfer.isActivated() != Playlist.instance().containsAfterCurrent(video))
+                    renderTransfer(transfer);
+            };
+            @Override public void onViewAttachedToWindow(View view) {
+                Playlist.instance().observe(update);
+            }
+            @Override public void onViewDetachedFromWindow(View view) {
+                Playlist.instance().unobserve(update);
+            }
+        });
+    }
+
+    private static void fitBadges(android.widget.TextView label) {
+        CharSequence full = label.getContentDescription();
+        if (full == null) return;
+        CharSequence display = full;
+        int available = label.getMaxWidth() - label.getCompoundPaddingLeft() - label.getCompoundPaddingRight();
+        if (available > 0 && label.getPaint().measureText(full.toString()) > available) {
+            String compact = (String)label.getTag(R.id.content_text);
+            if (compact != null) display = compact;
+        }
+        if (!display.toString().contentEquals(label.getText())) label.setText(display);
     }
 
     private static void renderTransfer(android.widget.TextView label) {
         String id = (String) label.getTag(R.id.main_image_wrapper);
-        String status = id != null ? OfflineVideos.progress(id) : null;
+        String status = id != null ? OfflineVideos.progress(label.getContext(),id) : null;
         Video item = (Video)label.getTag(R.id.title_text);
         Context context = label.getContext();
         java.util.List<String> badges = new java.util.ArrayList<>();
+        boolean saved = status == null && id != null && OfflineVideos.saved(context,id);
+        boolean watched = item != null && item.percentWatched >= 95;
         if (status != null) badges.add("↓ " + OfflineVideos.statusLabel(context,status));
-        else if (OfflineVideos.saved(context,id)) badges.add("↓ " + context.getString(R.string.pad_complete));
-        if (item != null && item.percentWatched >= 95) badges.add("✓ " + context.getString(R.string.pad_seen));
-        if (item != null && com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist.instance().containsAfterCurrent(item))
+        else if (saved) badges.add("↓ " + context.getString(R.string.pad_complete));
+        if (watched) badges.add("✓ " + context.getString(R.string.pad_seen));
+        label.setActivated(item != null && Playlist.instance().containsAfterCurrent(item));
+        if (label.isActivated())
             badges.add(context.getString(R.string.tablet_queued));
         label.setVisibility(badges.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
         label.setMaxLines(1);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        label.setText(android.text.TextUtils.join(" · ",badges));
+        String text = android.text.TextUtils.join(" · ",badges);
+        if (!android.text.TextUtils.equals(label.getContentDescription(),text)) label.setContentDescription(text);
+        String compact = (saved ? "↓ " : "") + (watched ? "✓ " : "");
+        if (label.isActivated()) compact += "▶ ";
+        if (status != null) compact += OfflineVideos.statusLabel(context,status);
+        label.setTag(R.id.content_text,compact.trim());
+        int percent = -1;
+        if (status != null && status.matches("[0-9]{1,3}%"))
+            percent = Math.min(100,Integer.parseInt(status.substring(0,status.length()-1)));
+        if (percent >= 0) {
+            android.graphics.drawable.Drawable icon = label.getCompoundDrawablesRelative()[0];
+            if (!(icon instanceof TransferRing)) {
+                icon = new TransferRing(label);
+                label.setCompoundDrawablesRelative(icon,null,null,null);
+                label.setCompoundDrawablePadding(icon.getBounds().width()/4);
+            }
+            icon.setLevel(percent);
+        } else if (label.getCompoundDrawablesRelative()[0] != null) {
+            label.setCompoundDrawablesRelative(null,null,null,null);
+        }
+        fitBadges(label);
+    }
+
+    private static final class TransferRing extends android.graphics.drawable.Drawable {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        TransferRing(View view) {
+            int size = Math.round(16*view.getResources().getDisplayMetrics().density);
+            setBounds(0,0,size,size);
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeWidth(size/7f);
+        }
+        @Override public void draw(android.graphics.Canvas canvas) {
+            float center = getBounds().width()/2f, radius = center-paint.getStrokeWidth()/2;
+            paint.setColor(0x66ffffff);
+            canvas.drawCircle(center,center,radius,paint);
+            paint.setColor(0xffff9588);
+            canvas.drawArc(center-radius,center-radius,center+radius,center+radius,-90,getLevel()*3.6f,false,paint);
+        }
+        @Override protected boolean onLevelChange(int level) { invalidateSelf(); return true; }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) { paint.setColorFilter(filter); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     private void quickMenu(android.view.View anchor,ComplexImageCardView card,Video video) {
@@ -175,22 +257,28 @@ public class VideoCardPresenter extends LongClickPresenter {
             return;
         }
         android.widget.PopupMenu popup = new android.widget.PopupMenu(new android.view.ContextThemeWrapper(
-                context,android.R.style.Theme_Material),anchor);
+                context,TabletTheme.of(context).light ? android.R.style.Theme_Material_Light : android.R.style.Theme_Material),anchor);
         android.view.Menu menu = popup.getMenu();
-        if (!video.isLive && !video.isUpcoming && !OfflineVideos.saved(context,video.videoId)
-                && OfflineVideos.progress(video.videoId) == null)
+        if (!com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active() && !video.isLive && !video.isUpcoming && !OfflineVideos.saved(context,video.videoId)
+                && OfflineVideos.progress(context,video.videoId) == null)
             menu.add(R.string.tablet_download_one).setOnMenuItemClickListener(i -> {
                 OfflineVideos.save(context,video);
                 return true;
             });
-        com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist queue =
-                com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist.instance();
-        if (!video.equals(queue.getCurrent()) && MainUIData.instance(context).isMenuItemEnabled(MainUIData.MENU_ITEM_ADD_TO_QUEUE)) {
+        Playlist queue = Playlist.instance();
+        MainUIData options = MainUIData.instance(context);
+        if (!video.equals(queue.getCurrent()) && queue.getCurrent() != null && !video.equals(queue.getNext())
+                && options.isMenuItemEnabled(MainUIData.MENU_ITEM_PLAY_NEXT)) {
+            menu.add(R.string.play_next).setOnMenuItemClickListener(i -> {
+                if (!video.equals(queue.getCurrent())) queue.next(video);
+                return true;
+            });
+        }
+        if (!video.equals(queue.getCurrent()) && options.isMenuItemEnabled(MainUIData.MENU_ITEM_ADD_TO_QUEUE)) {
             boolean queued = queue.containsAfterCurrent(video);
             menu.add(queued ? R.string.remove_from_playback_queue : R.string.add_to_playback_queue).setOnMenuItemClickListener(i -> {
+                if (video.equals(queue.getCurrent())) return true;
                 if (queued) queue.remove(video); else queue.add(video);
-                android.widget.TextView badge = card.findViewWithTag("download_state");
-                if (badge != null) renderTransfer(badge);
                 return true;
             });
         }
@@ -201,6 +289,30 @@ public class VideoCardPresenter extends LongClickPresenter {
                 manager.addToWatchLaterPlaylist(video);
                 return true;
             });
+        if (context instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity) {
+            com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter home =
+                    com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter.instance(context);
+            if (home.isResumeItem(video) || home.canHideHome(video)) {
+                menu.add(home.isResumeItem(video) ? R.string.pad_hide_row : R.string.pad_hide_home)
+                        .setOnMenuItemClickListener(i -> {
+                            home.hideHome(video);
+                            return true;
+                        });
+            }
+        }
+        if (com.liskovsoft.smartyoutubetv2.common.app.presenters.VideoReminders.allowed(context)) {
+            menu.add(R.string.pad_remind_me).setOnMenuItemClickListener(i -> {
+                com.liskovsoft.smartyoutubetv2.common.app.presenters.VideoReminders.choose(context,video);
+                return true;
+            });
+            if (context instanceof Activity && !android.text.TextUtils.isEmpty(video.channelId)) {
+                menu.add(R.string.pad_channel_playback).setOnMenuItemClickListener(i -> {
+                    new com.liskovsoft.smartyoutubetv2.tv.ui.playback.ChannelPlaybackDialog((Activity)context)
+                            .edit(video.channelId,video.getAuthor());
+                    return true;
+                });
+            }
+        }
         menu.add(R.string.pad_more_actions).setOnMenuItemClickListener(i -> card.performLongClick());
         popup.show();
     }
@@ -214,7 +326,18 @@ public class VideoCardPresenter extends LongClickPresenter {
                 title.setTextSize(15);
                 title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             }
-            if (subtitle != null) subtitle.setTextSize(12);
+            cardView.setTitleLinesNum(cardView.getContext().getSharedPreferences("tablet_ui",0)
+                    .getBoolean("compactTitles",false) ? 2 : 3);
+            if (subtitle != null) {
+                subtitle.setTextSize(12);
+                subtitle.setPaddingRelative(subtitle.getPaddingStart(),Math.round(4*cardView.getResources().getDisplayMetrics().density),
+                        subtitle.getPaddingEnd(),subtitle.getPaddingBottom());
+            }
+            android.widget.ProgressBar bar = cardView.findViewById(R.id.clip_progress);
+            if (bar != null && android.os.Build.VERSION.SDK_INT >= 21) {
+                bar.setProgressTintList(android.content.res.ColorStateList.valueOf(0xffff847b));
+                bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xe5202025));
+            }
             cardView.enableTextAutoScroll(false);
         }
     }
@@ -224,6 +347,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         if (tablet && view.isInTouchMode()) selected = false;
         int backgroundColor = selected ? mSelectedBackgroundColor : mDefaultBackgroundColor;
         int textColor = selected ? mSelectedTextColor : mDefaultTextColor;
+        if (tablet && TabletTheme.of(view.getContext()).light) textColor = TabletTheme.of(view.getContext()).text;
 
         // Both background colors should be set because the view's
         // background is temporarily visible during animations.
@@ -241,7 +365,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         }
         TextView contentText = view.findViewById(R.id.content_text);
         if (contentText != null) {
-            contentText.setTextColor(tablet && !selected ? 0xffb7b7bf : textColor);
+            contentText.setTextColor(tablet && !selected ? TabletTheme.of(view.getContext()).muted : textColor);
         }
     }
 
@@ -259,8 +383,16 @@ public class VideoCardPresenter extends LongClickPresenter {
         cardView.setTitleText(video.getTitle());
         cardView.setContentText(video.getSecondTitle());
         if (TabletUi.enabled(context)) {
+            cardView.bindHoldPreview(video.hasVideo() && !video.isUpcoming && !video.isLive &&
+                    !video.isPlaylistAsChannel() && !video.isChapter ? video.previewUrl : null);
+            cardView.getMainImageView().setAlpha(video.percentWatched >= 95 &&
+                    context.getSharedPreferences("tablet_ui",0).getBoolean("dimSeen",false) ? .58f : 1f);
             android.widget.TextView transfer = cardView.findViewWithTag("download_state");
             if (transfer != null) {
+                // Cap before Leanback's first unspecified measure. A long label must not widen its own card.
+                int target = Math.round(52 * context.getResources().getDisplayMetrics().density);
+                int maxBadge = Math.max(0,mWidth-target-target/8);
+                if (transfer.getMaxWidth() != maxBadge) transfer.setMaxWidth(maxBadge);
                 transfer.setTag(R.id.main_image_wrapper,video.videoId);
                 transfer.setTag(R.id.title_text,video);
                 renderTransfer(transfer);
@@ -332,6 +464,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         ComplexImageCardView cardView = (ComplexImageCardView) viewHolder.view;
 
         // Remove references to images so that the garbage collector can free up memory.
+        cardView.bindHoldPreview(null);
         cardView.setBadgeImage(null);
         cardView.setMainImage(null);
 

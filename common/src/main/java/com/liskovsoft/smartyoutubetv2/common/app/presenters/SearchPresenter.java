@@ -43,26 +43,56 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
     private int mTypeOptions;
     private int mFeatureOptions;
     private int mSortingOptions;
-    public static final int ALL = 0, VIDEOS = 1, CHANNELS = 2, PLAYLISTS = 3, LIVE = 4, SHORTS = 5, SUBSCRIPTIONS = 6;
+    public static final int ALL = 0, VIDEOS = 1, CHANNELS = 2, PLAYLISTS = 3, LIVE = 4, SHORTS = 5, SUBSCRIPTIONS = 6, MOVIES = 7;
     private int scope;
+    private boolean unwatched, excludeShorts;
+    private int features;
+    private String channel = "";
+    private String language = "";
+    private TitleLanguage detector;
+
+    public void titleLanguage(String code) {
+        language = android.os.Build.VERSION.SDK_INT >= 29 && !PrivateSession.active() ? code : "";
+    }
+
+    private <T> io.reactivex.Observable<T> classified(io.reactivex.Observable<T> source) {
+        return detector == null ? source : detector.prepare(source);
+    }
+
+    public void narrow(boolean unseen,boolean noShorts,String author,int date,int duration) {
+        unwatched = unseen;
+        excludeShorts = noShorts;
+        channel = author.trim().toLowerCase(java.util.Locale.ROOT);
+        mUploadDateOptions = date;
+        mDurationOptions = duration;
+    }
     private boolean longestFirst;
+
+    public void features(boolean uhd,boolean hdr) {
+        features = (uhd ? SearchOptions.FEATURE_4K : 0) | (hdr ? SearchOptions.FEATURE_HDR : 0);
+    }
 
     public void filter(int scope,int order) {
         this.scope = scope;
         mTypeOptions = scope == VIDEOS ? SearchOptions.TYPE_VIDEO : scope == CHANNELS ? SearchOptions.TYPE_CHANNEL :
-                scope == PLAYLISTS ? SearchOptions.TYPE_PLAYLIST : 0;
-        mFeatureOptions = scope == LIVE ? SearchOptions.FEATURE_LIVE : 0;
+                scope == PLAYLISTS ? SearchOptions.TYPE_PLAYLIST : scope == MOVIES ? SearchOptions.TYPE_MOVIE : 0;
+        mFeatureOptions = features | (scope == LIVE ? SearchOptions.FEATURE_LIVE : 0);
         mSortingOptions = order == 1 ? SearchOptions.SORT_BY_UPLOAD_DATE :
-                order == 2 ? SearchOptions.SORT_BY_VIEW_COUNT : 0;
+                order == 2 ? SearchOptions.SORT_BY_VIEW_COUNT : order == 4 ? SearchOptions.SORT_BY_RATING : 0;
         longestFirst = order == 3;
     }
 
     private void refine(VideoGroup group,int first) {
         if (group.isEmpty() || getView() == null || !getView().isTabletSearch()) return;
-        if (scope == ALL && !longestFirst) return;
-        group.refinePage(first,video -> scope == SHORTS && !video.isShorts && !video.belongsToShorts()
+        if (detector == null && scope == ALL && !longestFirst && !unwatched && !excludeShorts && channel.isEmpty()) return;
+        group.refinePage(first,video -> detector != null && !detector.accepts(video.title)
+                    || unwatched && video.percentWatched > 0
+                    || excludeShorts && (video.isShorts || video.belongsToShorts())
+                    || !channel.isEmpty() && !String.valueOf(video.getAuthor()).toLowerCase(java.util.Locale.ROOT).contains(channel)
+                        && !channel.equalsIgnoreCase(video.channelId)
+                    || scope == SHORTS && !video.isShorts && !video.belongsToShorts()
                     || scope == LIVE && !video.isLive
-                    || scope == VIDEOS && (!video.hasVideo() || video.isShorts)
+                    || scope == VIDEOS && (!video.hasVideo() || video.isShorts || video.belongsToShorts())
                     || scope == CHANNELS && (!video.hasChannel() || video.hasVideo())
                     || scope == PLAYLISTS && !video.hasPlaylist()
                     || scope == SUBSCRIPTIONS && !(video.title+" "+video.getAuthor()).toLowerCase(java.util.Locale.ROOT)
@@ -70,18 +100,42 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
                 longestFirst ? (a,b) -> Long.compare(b.getDurationMs(),a.getDurationMs()) : null);
     }
 
-    private io.reactivex.Observable<List<MediaGroup>> subscriptions(ContentService service) {
-        return io.reactivex.Observable.fromCallable(() -> {
-            MediaGroup page = service.getSubscriptions();
-            List<MediaGroup> result = new ArrayList<>();
-            for (int i=0;i<5 && page != null && page.getMediaItems() != null && !page.getMediaItems().isEmpty();i++) {
-                result.add(page);
-                if (page.getNextPageKey() == null || i == 4 || Thread.interrupted()) break;
-                page = service.continueGroup(page);
-            }
-            return result;
-        }).subscribeOn(io.reactivex.schedulers.Schedulers.io()).observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread());
+    private SubscriptionPages<MediaGroup> history;
+    private VideoGroup subscriptionResults;
+    private final java.util.Set<String> subscriptionIds = new java.util.HashSet<>();
+    private boolean scanning;
+
+    public boolean moreHistory() { return history != null && history.more() && !scanning; }
+    public int historyPages() { return history == null ? 0 : history.count(); }
+
+    public void searchOlder() {
+        if (scope != SUBSCRIPTIONS || !moreHistory() || getView() == null || PrivateSession.active()) return;
+        scanning = true;
+        getView().showProgressBar(true);
+        getView().searchStatus(mSearchText,true,false);
+        mLoadAction = classified(history.batch(5).subscribeOn(io.reactivex.schedulers.Schedulers.io()))
+                .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread(),true)
+                .subscribe(page -> {
+                    if (getView() == null) return;
+                    if (subscriptionResults == null) {
+                        subscriptionResults = VideoGroup.from(new ArrayList<Video>());
+                        subscriptionResults.setTitle(getContext().getString(R.string.header_subscriptions));
+                    }
+                    int first = subscriptionResults.getVideos().size();
+                    VideoGroup.from(subscriptionResults,page);
+                    subscriptionResults.refinePage(first,v -> !v.hasVideo() || !subscriptionIds.add(v.videoId),null);
+                    refine(subscriptionResults,first);
+                    if (subscriptionResults.getVideos().size() > first) getView().updateSearch(subscriptionResults);
+                },error -> finishHistory(true),() -> finishHistory(false));
     }
+
+    private void finishHistory(boolean error) {
+        scanning = false;
+        if (getView() == null) return;
+        getView().showProgressBar(false);
+        getView().searchStatus(mSearchText,false,error);
+    }
+
     private Video mCurrentVideo;
 
     /** A tablet keeps its search session alongside Browse, independent of standalone searches. */
@@ -143,6 +197,9 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
         mTypeOptions = 0;
         mFeatureOptions = 0;
         mSortingOptions = 0;
+        language = "";
+        features(false,false);
+        narrow(false,false,"",0,0);
         scope = ALL;
         longestFirst = false;
         mIsVoice = false;
@@ -212,6 +269,11 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
         return RxHelper.isAnyActionRunning(mLoadAction, mScrollAction);
     }
 
+    public void restoreQuery(String query) {
+        if (!PrivateSession.active() && !getSearchData().isSearchHistoryDisabled() && query != null && !query.isEmpty())
+            mSearchText = query;
+    }
+
     public void onSearch(String searchText) {
         // Restore the search in case the view unloaded from the memory
         mSearchText = searchText;
@@ -241,36 +303,40 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
             return;
         }
 
-        mLoadAction = (scope == SUBSCRIPTIONS && getView().isTabletSearch() ? subscriptions(contentService) :
-                contentService.getSearchObserve(searchText,
-                mUploadDateOptions | mDurationOptions | mTypeOptions | mFeatureOptions | mSortingOptions))
+        detector = language.isEmpty() || PrivateSession.active() ? null : new TitleLanguage(getContext(),language);
+        int options = mUploadDateOptions | mDurationOptions | mTypeOptions | mFeatureOptions | mSortingOptions;
+        if (scope == SUBSCRIPTIONS && getView().isTabletSearch() && !PrivateSession.active()) {
+            history = new SubscriptionPages<>(new SubscriptionPages.Source<MediaGroup>() {
+                public MediaGroup load(MediaGroup previous) {
+                    return previous == null ? contentService.getSubscriptions() : contentService.continueGroup(previous);
+                }
+                public String next(MediaGroup page) { return page.getNextPageKey(); }
+            });
+            searchOlder();
+            return;
+        }
+        mLoadAction = classified(PrivateSession.active() ? PrivateSearch.search(searchText,options) :
+                contentService.getSearchObserve(searchText,options))
+                .concatMap(mediaGroups -> {
+                    List<VideoGroup> visible = new ArrayList<>();
+                    VideoGroup candidate = null;
+                    for (MediaGroup page : mediaGroups) {
+                        VideoGroup group = VideoGroup.from(page);
+                        refine(group,0);
+                        if (!group.isEmpty()) visible.add(group);
+                        else if (candidate == null && !android.text.TextUtils.isEmpty(group.getNextPageKey())) candidate = group;
+                    }
+                    if (!visible.isEmpty() || candidate == null || getView() == null || !getView().isTabletSearch())
+                        return io.reactivex.Observable.fromIterable(visible);
+                    VideoGroup first = candidate;
+                    return nextVisible(first,0).firstMatch().map(page -> first);
+                })
                 .subscribe(
-                        mediaGroups -> {
-
-                            if (scope == SUBSCRIPTIONS && getView().isTabletSearch()) {
-                                List<Video> videos = new ArrayList<>();
-                                java.util.Set<String> ids = new java.util.HashSet<>();
-                                for (MediaGroup source : mediaGroups) {
-                                    VideoGroup group = VideoGroup.from(source);
-                                    for (Video item : group.getVideos()) if (item.hasVideo() && ids.add(item.videoId)) {
-                                        item.setGroup(null);
-                                        videos.add(item);
-                                    }
-                                }
-                                VideoGroup result = VideoGroup.from(videos);
-                                result.setTitle(getContext().getString(R.string.header_subscriptions));
-                                refine(result,0);
-                                if (!result.isEmpty()) getView().updateSearch(result);
-                                return;
-                            }
-                            for (MediaGroup mediaGroup : mediaGroups) {
-                                VideoGroup group = VideoGroup.from(mediaGroup);
-                                refine(group,0);
-                                if (group.isEmpty()) continue;
-                                startPlayFirstVideo(group);
-                                getView().updateSearch(group);
-                                mBrowseProcessor.process(group);
-                            }
+                        group -> {
+                            if (getView() == null) return;
+                            startPlayFirstVideo(group);
+                            getView().updateSearch(group);
+                            mBrowseProcessor.process(group);
                         },
                         error -> {
                             Log.e(TAG, "loadSearchData error: %s", error.getMessage());
@@ -292,7 +358,27 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
         continueGroup(item.getGroup(), onFailure);
     }
 
+    private PageContinuation<MediaGroup> nextVisible(VideoGroup group,int previous) {
+        return new PageContinuation<>(new PageContinuation.Source<MediaGroup>() {
+            public String cursor() { return group.getNextPageKey(); }
+            public io.reactivex.Observable<MediaGroup> fetch() {
+                return classified(PrivateSession.active() ? PrivateSearch.more(group.getNextPageKey()) :
+                        getContentService().continueGroupObserve(group.getMediaGroup()));
+            }
+            public boolean visible(MediaGroup page) {
+                VideoGroup.from(group,page);
+                refine(group,previous);
+                return !group.isEmpty() && group.getVideos().size() > previous;
+            }
+        },5);
+    }
+
     private void continueGroup(VideoGroup group, Runnable onFailure) {
+        if (scope == SUBSCRIPTIONS && history != null) {
+            if (group == subscriptionResults && moreHistory()) searchOlder();
+            else if (onFailure != null && !scanning) onFailure.run();
+            return;
+        }
         if (RxHelper.isAnyActionRunning(mScrollAction)) {
             if (onFailure != null) onFailure.run();
             return;
@@ -306,18 +392,13 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
 
         getView().showProgressBar(true);
 
-        MediaGroup mediaGroup = group.getMediaGroup();
-
-        ContentService contentService = getContentService();
-
-        mScrollAction = contentService.continueGroupObserve(mediaGroup)
-                .subscribe(
-                        continueMediaGroup -> {
-                            int previous = group.getVideos().size();
-                            VideoGroup newGroup = VideoGroup.from(group, continueMediaGroup);
-                            refine(newGroup,previous);
-                            getView().updateSearch(newGroup);
-                            mBrowseProcessor.process(newGroup);
+        int previous = group.isEmpty() ? 0 : group.getVideos().size();
+        mScrollAction = nextVisible(group,previous).load().subscribe(
+                        page -> {
+                            if (getView() == null) return;
+                            getView().showProgressBar(false);
+                            getView().updateSearch(group);
+                            mBrowseProcessor.process(group);
                         },
                         error -> {
                             Log.e(TAG, "continueGroup error: %s", error.getMessage());
@@ -414,10 +495,15 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
 
     public void disposeActions() {
         RxHelper.disposeActions(mLoadAction, mScrollAction);
+        history = null;
+        scanning = false;
+        subscriptionResults = null;
+        subscriptionIds.clear();
+        detector = null;
         if (getView() != null) {
             getView().showProgressBar(false);
         }
-        if (getSearchData().isSearchHistoryDisabled()) {
+        if (!PrivateSession.active() && getSearchData().isSearchHistoryDisabled()) {
             MediaServiceManager.instance().clearSearchHistory();
         }
         mBrowseProcessor.dispose();

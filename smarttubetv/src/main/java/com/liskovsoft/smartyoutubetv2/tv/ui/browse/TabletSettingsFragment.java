@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.res.ColorStateList;
@@ -33,7 +34,7 @@ import static com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.Optio
 
 public final class TabletSettingsFragment extends Fragment implements SettingsSection,
         BrowseSupportFragment.MainFragmentAdapterProvider, AppDialogPresenter.PageHost {
-    private static final int ACCENT = 0xffff948a, MUTED = 0xffb5b5c0, SURFACE = 0xff19191e;
+    private int ACCENT, MUTED, SURFACE;
     private final BrowseSupportFragment.MainFragmentAdapter<Fragment> adapter =
             new BrowseSupportFragment.MainFragmentAdapter<>(this);
     private final Map<Integer,Integer> offsets = new HashMap<>();
@@ -104,6 +105,9 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
     private static final class Page {
         CharSequence title;
         List<OptionCategory> groups, source;
+        OptionCategory pickerGroup;
+        Page parent;
+        String filter = "";
         Runnable finish;
         final java.util.IdentityHashMap<OptionCategory,Integer> choices = new java.util.IdentityHashMap<>();
         int offset;
@@ -125,10 +129,15 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
 
     @Override public View onCreateView(LayoutInflater inflater,ViewGroup parent,Bundle state) {
         host = requireActivity();
+        TabletTheme theme = TabletTheme.of(host);
+        ACCENT = theme.accent;
+        MUTED = theme.muted;
+        SURFACE = theme.surface;
         presenter = new AppDialogPresenter(host,this);
         root = new LinearLayout(host);
         com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.AppUpdatePresenter.updatePrefs(host)
                 .registerOnSharedPreferenceChangeListener(updates);
+        TabletBackupWorker.prefs(host).registerOnSharedPreferenceChangeListener(updates);
         root.setPadding(dp(18),dp(78),dp(18),dp(12));
         root.setFocusableInTouchMode(true);
         root.requestFocus();
@@ -138,9 +147,10 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         field.setBackground(shape(SURFACE,24));
         search = new EditText(host);
         search.setSingleLine();
+        search.setMinHeight(dp(48));
         search.setHint(R.string.pad_search_settings);
         search.setHintTextColor(MUTED);
-        search.setTextColor(Color.WHITE);
+        search.setTextColor(TabletTheme.of(host).text);
         search.setTextSize(16);
         search.setBackground(null);
         search.setPadding(dp(16),dp(10),0,dp(10));
@@ -190,6 +200,10 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             }
         });
         search.setOnEditorActionListener((v,id,event) -> { hideKeyboard(); return true; });
+        if (host instanceof BrowseActivity) {
+            Bundle saved = ((BrowseActivity)host).consumeSettingsSnapshot();
+            if (state == null && saved != null && recentKey().equals(saved.getString("owner"))) state = saved;
+        }
         if (state != null) {
             current = state.getInt("category");
             returning = state.getBoolean("detail");
@@ -212,8 +226,20 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         }
     }
 
+    static final String REOPEN_APPEARANCE = "tablet.reopenAppearance";
+
     private void bind() {
         pages = new SettingsPages(host,data.getItems(),this::refresh);
+        if (host.getIntent().getBooleanExtra(REOPEN_APPEARANCE,false)) {
+            host.getIntent().removeExtra(REOPEN_APPEARANCE);
+            for (int i = 0; i < pages.categories.size(); i++) {
+                if (pages.categories.get(i).imageResId == R.drawable.settings_main_ui) {
+                    current = i;
+                    returning = true;
+                    break;
+                }
+            }
+        }
         current = Math.min(current,pages.categories.size()-1);
         unlocked = GeneralData.instance(host).getSettingsPassword() == null;
         index.clear();
@@ -282,11 +308,12 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
 
     private final Runnable redrawUpdates = () -> {
         index.clear();
-        if (pages == null || !selected || stack.size() != 1 ||
-                pages.categories.get(current).imageResId != R.drawable.settings_about) return;
+        if (pages == null || !selected || stack.size() != 1) return;
+        int icon = pages.categories.get(current).imageResId;
+        if (icon != R.drawable.settings_about && icon != R.drawable.settings_backup) return;
         Page page = stack.peek();
         page.offset = scroll.getScrollY();
-        page.groups = pages.organize(R.drawable.settings_about,page.source);
+        page.groups = pages.organize(icon,page.source);
         renderPage();
     };
 
@@ -295,6 +322,33 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         root.removeCallbacks(redrawUpdates);
         root.post(redrawUpdates);
     };
+
+    private AlertDialog pendingReset;
+
+    private void scheduleReset(int icon) {
+        String owner = recentKey();
+        AlertDialog dialog = new AlertDialog.Builder(host,R.style.TabletDialog)
+                .setMessage(R.string.pad_reset_pending)
+                .setNegativeButton(R.string.pad_undo_reset,null)
+                .setPositiveButton(R.string.tablet_reset,(d,i) -> {
+                    if (root == null || !owner.equals(recentKey())) return;
+                    TabletDefaults.apply(host,icon);
+                    index.clear();
+                    refresh();
+                }).show();
+        pendingReset = dialog;
+        Runnable commit = () -> {
+            if (dialog.isShowing()) dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        };
+        dialog.setOnDismissListener(d -> {
+            if (root != null) root.removeCallbacks(commit);
+            if (pendingReset == dialog) pendingReset = null;
+        });
+        android.view.accessibility.AccessibilityManager manager =
+                (android.view.accessibility.AccessibilityManager) host.getSystemService(Activity.ACCESSIBILITY_SERVICE);
+        if (manager == null || !manager.isEnabled()) root.postDelayed(commit,5000);
+        else dialog.setMessage(getString(TabletDefaults.summary(icon)));
+    }
 
     void refresh() {
         if (root != null && selected && unlocked) open(current,-1);
@@ -385,6 +439,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             return;
         }
         if (stack.size() > 1) {
+            if (stack.peek().pickerGroup != null) hideKeyboard();
             stack.pop().finish.run();
             renderPage();
             return;
@@ -408,6 +463,12 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
 
     @Override public void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        savePage(out);
+    }
+
+    void savePage(Bundle out) {
+        if (host == null || !unlocked) return;
+        out.putString("owner",recentKey());
         out.putInt("category",current);
         out.putBoolean("detail",selected);
         if (search != null) out.putString("query",search.getText().toString());
@@ -422,11 +483,15 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
     @Override public void onDestroyView() {
         com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.AppUpdatePresenter.updatePrefs(host)
                 .unregisterOnSharedPreferenceChangeListener(updates);
+        TabletBackupWorker.prefs(host).unregisterOnSharedPreferenceChangeListener(updates);
         root.removeCallbacks(redrawUpdates);
         root.removeCallbacks(searchTask);
         if (picker != null) picker.dismiss();
+        if (pendingReset != null) pendingReset.dismiss();
         leave();
         presenter.releasePage();
+        searchAliases.clear();
+        english = spanish = null;
         pages = null;
         root = null;
         index.clear();
@@ -436,7 +501,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         if (root == null || pages == null) return;
         int offset = menu.getScrollY();
         categories.removeAllViews();
-        String term = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+        String term = normalize(search.getText());
         if (!term.isEmpty() && !unlocked) {
             row(categories,getString(R.string.pad_unlock_settings),"",android.R.drawable.ic_lock_lock,false,
                     () -> unlock(this::renderMenu));
@@ -460,7 +525,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         for (int i=0;i<pages.categories.size();i++) {
             SettingsItem item = pages.categories.get(i);
             int id = i;
-            if (term.isEmpty() || item.title.toLowerCase(Locale.ROOT).contains(term)) {
+            if (term.isEmpty() || normalize(item.title).contains(term)) {
                 row(categories,item.title,wide ? "" : pages.hint(item.imageResId),item.imageResId,
                         selected && current == i,() -> unlock(() -> open(id,-1)));
             }
@@ -478,7 +543,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
     }
 
     private int score(Hit hit,String query) {
-        String title = hit.title.toLowerCase(Locale.ROOT);
+        String title = normalize(hit.title);
         if (title.equals(query)) return 0;
         if (title.startsWith(query)) return 1;
         if (hit.preferred) return 2;
@@ -495,11 +560,11 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
                 else for (int id : new int[]{R.string.dialog_add_account,R.string.dialog_account_list,
                         R.string.dialog_remove_account,R.string.protect_account_with_password,
                         R.string.multi_profiles,R.string.select_account_on_boot}) {
-                    if ((id == R.string.dialog_account_list || id == R.string.dialog_remove_account)
+                    if ((id == R.string.dialog_account_list || id == R.string.dialog_remove_account || id == R.string.protect_account_with_password)
                             && com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.instance().getSelectedAccount() == null) continue;
                     Hit hit = new Hit();
                     hit.title = getString(id);
-                    hit.terms = hit.title.toLowerCase(Locale.ROOT);
+                    hit.terms = normalize(hit.title+" "+aliases(hit.title));
                     hit.category = current;
                     hit.position = -1;
                     index.add(hit);
@@ -511,13 +576,72 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         }
     }
 
+    private static String normalize(CharSequence text) {
+        return java.text.Normalizer.normalize(text.toString().trim().toLowerCase(Locale.ROOT),
+                java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+","");
+    }
+
+    private android.content.res.Resources english,spanish;
+    private android.content.res.Resources localized(String language) {
+        android.content.res.Configuration config = new android.content.res.Configuration(getResources().getConfiguration());
+        config.setLocale(new Locale(language));
+        return host.createConfigurationContext(config).getResources();
+    }
+
+    private final Map<String,String> searchAliases = new java.util.HashMap<>();
+
+    private void alias(int label,int... terms) {
+        StringBuilder text = new StringBuilder(english.getString(label)).append(' ').append(spanish.getString(label));
+        for (int id : terms) text.append(' ').append(english.getString(id)).append(' ').append(spanish.getString(id));
+        searchAliases.put(getString(label),text.toString());
+    }
+
     private String aliases(CharSequence title) {
-        int[] controls = {R.string.tablet_wifi,R.string.tablet_cleanup,R.string.tablet_storage,
-                R.string.pad_limit,R.string.video_speed,R.string.subtitle_category_title};
-        int[] words = {R.string.pad_wifi_terms,R.string.pad_cleanup_terms,R.string.pad_storage_terms,
-                R.string.pad_limit_terms,R.string.pad_speed_terms,R.string.pad_sub_terms};
-        for (int i=0;i<controls.length;i++) if (TextUtils.equals(title,getString(controls[i]))) return getString(words[i]);
-        return "";
+        if (searchAliases.isEmpty()) {
+            english = localized("en");
+            spanish = localized("es");
+            for (int id : new int[]{R.string.pad_appearance_label,R.string.pad_playback_label,R.string.pad_privacy_label,
+                    R.string.dialog_add_account,R.string.dialog_account_list,R.string.dialog_remove_account,
+                    R.string.protect_account_with_password,R.string.multi_profiles,R.string.select_account_on_boot,
+                    R.string.pad_channel_playback,R.string.pad_auto_channels,R.string.pad_charging,R.string.pad_window,
+                    R.string.pad_dim_seen,R.string.pad_history_opt,R.string.pad_local_history,R.string.pad_hold_preview,
+                    R.string.pad_measure,R.string.pad_normalize,R.string.pad_personal_downloads,R.string.pad_preload,
+                    R.string.pad_reset_hidden_home,R.string.pad_short_network,R.string.pad_short_titles,R.string.pad_vibrate,
+                    R.string.pad_advanced,R.string.pad_auto_shorts,R.string.pad_autoplay_timer,R.string.pad_hide_shorts,
+                    R.string.pad_double_seek,R.string.pad_swipe_seek,R.string.pad_boost,R.string.pad_light_swipe,
+                    R.string.pad_sound_swipe,R.string.pad_rows_swipe,R.string.pad_mini_swipe,R.string.pad_short_swipe,
+                    R.string.pad_short_dismiss,R.string.pad_short_like,R.string.pad_seek_step,R.string.pad_sensitivity}) alias(id);
+            alias(R.string.tablet_wifi,R.string.pad_wifi_terms);
+            alias(R.string.tablet_cleanup,R.string.pad_cleanup_terms);
+            alias(R.string.tablet_storage,R.string.pad_storage_terms);
+            alias(R.string.pad_destination,R.string.pad_storage_terms);
+            alias(R.string.pad_limit,R.string.pad_limit_terms);
+            alias(R.string.video_speed,R.string.pad_speed_terms);
+            alias(R.string.subtitle_category_title,R.string.pad_sub_terms);
+            alias(R.string.pad_caption_downloads,R.string.pad_sub_terms);
+            alias(R.string.pad_keys,R.string.pad_key_terms);
+            alias(R.string.pad_diagnostics,R.string.pad_report_terms);
+            alias(R.string.pad_stats,R.string.pad_stats_terms);
+            alias(R.string.pad_calendar,R.string.pad_stats_terms);
+            alias(R.string.pad_bandwidth,R.string.pad_rate_terms);
+            alias(R.string.pad_quality_default,R.string.pad_quality_terms);
+            alias(R.string.check_for_updates,R.string.pad_update_terms);
+            alias(R.string.pad_update_channel,R.string.pad_stable_channel,R.string.pad_preview_channel);
+            alias(R.string.tablet_auto,R.string.pad_update_banner,R.string.pad_update_popup);
+            alias(R.string.pad_updates_history);
+            alias(R.string.pad_local_only,R.string.pad_offline_terms);
+            alias(R.string.pad_theme_mode,R.string.pad_classic_theme,R.string.pad_light_theme,R.string.pad_black_theme,
+                    R.string.pad_system_theme,R.string.pad_theme_terms);
+            alias(R.string.pad_card_size,R.string.pad_compact,R.string.pad_roomy,R.string.pad_large_cards);
+            alias(R.string.pad_parental_limits,R.string.pad_parental_terms);
+            alias(R.string.pad_reduce_motion,R.string.pad_motion_terms);
+            alias(R.string.pad_sync,R.string.pad_sync_terms);
+            alias(R.string.pad_daily_backup);
+            alias(R.string.tablet_import);
+            alias(R.string.tablet_export);
+        }
+        String result = searchAliases.get(String.valueOf(title));
+        return result == null ? "" : result;
     }
 
     private void addIndex(int category,List<OptionCategory> groups) {
@@ -532,8 +656,8 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
                 String detail = option.getDescription() == null ? "" : option.getDescription().toString();
                 hit.preferred = TextUtils.equals(hit.title,getString(R.string.video_speed)) ||
                         TextUtils.equals(hit.title,getString(R.string.tablet_storage));
-                hit.terms = (hit.title + " " + detail + " " + aliases(hit.title)
-                        + " " + aliases(pages.categories.get(category).title)).toLowerCase(Locale.ROOT);
+                hit.terms = normalize(hit.title + " " + detail + " " + aliases(hit.title)
+                        + " " + aliases(pages.categories.get(category).title));
                 index.add(hit);
                 if (radio) break;
             }
@@ -577,15 +701,22 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             CharSequence parent = stack.size() > 1 ? stack.toArray(new Page[0])[1].title :
                     getString(previousQuery != null ? R.string.pad_search_settings : R.string.pad_section_back);
             TextView up = text("‹   " + parent,16,ACCENT);
+            up.setContentDescription(getString(R.string.pad_back_to,parent));
             up.setMinHeight(dp(48));
             up.setGravity(Gravity.CENTER_VERTICAL);
             up.setOnClickListener(v -> back());
             content.addView(up);
         }
-        TextView title = text(page.title,24,Color.WHITE);
+        TextView title = text(page.title,24,TabletTheme.of(host).text);
+        androidx.core.view.ViewCompat.setAccessibilityPaneTitle(content,page.title);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(title,true);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setPadding(dp(6),dp(6),0,dp(8));
         content.addView(title);
+        if (page.pickerGroup != null) {
+            renderChoices(page);
+            return;
+        }
         if (stack.size() == 1) {
             String hint = pages.hint(pages.categories.get(current).imageResId);
             if (!hint.isEmpty()) {
@@ -628,21 +759,9 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
                 if (toggle) {
                     line.removeViewAt(line.getChildCount()-1);
                     Switch control = new Switch(host);
-                    control.setClickable(false);
-                    control.setFocusable(false);
-                    control.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                     control.setChecked(option.isSelected());
-                    control.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},
-                            new int[]{ACCENT,0xffaaaaaf}));
+                    TabletTheme.of(host).switchRow(line,control);
                     line.addView(control);
-                    line.setAccessibilityDelegate(new View.AccessibilityDelegate() {
-                        @Override public void onInitializeAccessibilityNodeInfo(View view,android.view.accessibility.AccessibilityNodeInfo info) {
-                            super.onInitializeAccessibilityNodeInfo(view,info);
-                            info.setClassName(Switch.class.getName());
-                            info.setCheckable(true);
-                            info.setChecked(control.isChecked());
-                        }
-                    });
                     switches.put(option,control);
                 }
                 if (position++ == highlight) target = line;
@@ -652,13 +771,9 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             int icon = pages.categories.get(current).imageResId;
             int summary = TabletDefaults.summary(icon);
             if (summary != 0) row(content,getString(R.string.pad_defaults),getString(summary),0,false,() ->
-                    new AlertDialog.Builder(host,R.style.TabletDialog)
+                    new AlertDialog.Builder(host)
                             .setTitle(R.string.pad_defaults).setMessage(summary).setNegativeButton(android.R.string.cancel,null)
-                            .setPositiveButton(R.string.tablet_reset,(d,i) -> {
-                                TabletDefaults.apply(host,icon);
-                                index.clear();
-                                refresh();
-                            }).show());
+                            .setPositiveButton(R.string.tablet_reset,(d,i) -> scheduleReset(icon)).show());
         }
         highlight = -1;
         View match = target;
@@ -667,7 +782,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             scroll.scrollTo(0,match == null ? page.offset : Math.max(0,match.getTop()-dp(48)));
             if (match != null) {
                 match.setSelected(true);
-                match.setBackground(shape(0xff683837,14));
+                match.setBackground(shape(TabletTheme.of(host).focused,16));
                 match.postDelayed(() -> {
                     match.setSelected(false);
                     match.setBackground(surface(SURFACE));
@@ -691,6 +806,67 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             entry.getValue().setChecked(entry.getKey().isSelected());
     }
 
+    private void renderChoices(Page page) {
+        OptionCategory group = page.pickerGroup;
+        EditText filter = new EditText(host);
+        filter.setSingleLine();
+        filter.setMinHeight(dp(48));
+        filter.setHint(R.string.pad_filter_options);
+        filter.setHintTextColor(MUTED);
+        filter.setTextColor(TabletTheme.of(host).text);
+        filter.setBackground(shape(SURFACE,20));
+        filter.setPadding(dp(16),dp(12),dp(16),dp(12));
+        filter.setText(page.filter);
+        content.addView(filter,-1,-2);
+        LinearLayout results = column();
+        content.addView(results);
+        Runnable draw = () -> {
+            results.removeAllViews();
+            String query = normalize(page.filter);
+            for (int i=0;i<group.options.size();i++) {
+                OptionItem option = group.options.get(i);
+                if (!normalize(String.valueOf(option.getTitle())).contains(query)) continue;
+                int index = i;
+                boolean selected = page.parent.choices.containsKey(group)
+                        ? page.parent.choices.get(group) == i : option.isSelected();
+                LinearLayout line = row(results,option.getTitle(),option.getDescription(),0,selected,() -> {
+                    back();
+                    if (selected || stack.peek() != page.parent) return;
+                    page.parent.choices.put(group,index);
+                    choose(option,false);
+                    changed(group.title);
+                    if (stack.peek() == page.parent) renderPage();
+                });
+                if (line.getChildCount() > 1) line.removeViewAt(1);
+                line.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                    @Override public void onInitializeAccessibilityNodeInfo(View view,android.view.accessibility.AccessibilityNodeInfo info) {
+                        super.onInitializeAccessibilityNodeInfo(view,info);
+                        info.setClassName(RadioButton.class.getName());
+                        info.setCheckable(true);
+                        info.setChecked(selected);
+                    }
+                });
+                if (selected) {
+                    TextView mark = text("✓",20,ACCENT);
+                    mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                    line.addView(mark);
+                }
+            }
+            if (results.getChildCount() == 0) results.addView(heading(getString(R.string.pad_no_match)));
+        };
+        filter.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence value,int start,int count,int after) {}
+            public void onTextChanged(CharSequence value,int start,int before,int count) {}
+            public void afterTextChanged(Editable value) {
+                page.filter = value.toString();
+                draw.run();
+                scroll.scrollTo(0,0);
+            }
+        });
+        draw.run();
+        scroll.post(() -> { if (stack.peek() == page) scroll.scrollTo(0,page.offset); });
+    }
+
     private View radio(Page page, OptionCategory group) {
         CharSequence[] names = new CharSequence[group.options.size()];
         int[] selectedIndex = {-1};
@@ -704,7 +880,19 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         LinearLayout line = row(content,group.title,value,0,false,() -> {});
         TextView summary = (TextView)((LinearLayout)line.getChildAt(0)).getChildAt(1);
         line.setOnClickListener(v -> {
-            picker = new AlertDialog.Builder(host,R.style.TabletDialog).setTitle(group.title)
+            if (names.length > 8) {
+                page.offset = scroll.getScrollY();
+                Page choices = new Page();
+                choices.parent = page;
+                choices.pickerGroup = group;
+                choices.groups = Collections.emptyList();
+                choices.title = group.title;
+                choices.finish = () -> {};
+                stack.push(choices);
+                renderPage();
+                return;
+            }
+            picker = new AlertDialog.Builder(host).setTitle(group.title)
                     .setSingleChoiceItems(names,selectedIndex[0],(dialog,i) -> {
                         dialog.dismiss();
                         if (selectedIndex[0] == i) return;
@@ -725,7 +913,8 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         row.setPadding(dp(16),dp(12),dp(14),dp(12));
         row.setMinimumHeight(dp(parent == categories ? 54 : 62));
         row.setSelected(active);
-        row.setBackground(surface(active ? 0xff44282a : parent == categories ? 0xff101014 : SURFACE));
+        row.setBackground(surface(active ? TabletTheme.of(host).selected : parent == categories ? TabletTheme.of(host).rail : SURFACE));
+        androidx.core.view.ViewCompat.setScreenReaderFocusable(row,true);
         row.setFocusable(true);
         row.setOnClickListener(v -> click.run());
         if (icon != 0) {
@@ -737,7 +926,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             row.addView(image,lp);
         }
         LinearLayout labels = column();
-        labels.addView(text(title,16,active ? ACCENT : Color.WHITE));
+        labels.addView(text(title,16,active ? ACCENT : TabletTheme.of(host).text));
         TextView subtitle = text(detail,14,MUTED);
         subtitle.setPadding(0,dp(4),0,0);
         subtitle.setVisibility(TextUtils.isEmpty(detail) ? View.GONE : View.VISIBLE);
@@ -749,13 +938,14 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             row.addView(arrow);
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,-2);
-        lp.topMargin = dp(5);
+        lp.topMargin = dp(8);
         parent.addView(row,lp);
         return row;
     }
 
     private TextView heading(CharSequence label) {
         TextView view = text(label,15,ACCENT);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(view,true);
         view.setPadding(dp(8),dp(20),dp(8),dp(6));
         return view;
     }
@@ -777,9 +967,9 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
 
     private RippleDrawable surface(int color) {
         android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_focused},shape(0xff503437,14));
-        bg.addState(new int[]{},shape(color,14));
-        return new RippleDrawable(ColorStateList.valueOf(0x33ffffff),bg,null);
+        bg.addState(new int[]{android.R.attr.state_focused},shape(TabletTheme.of(host).focused,16));
+        bg.addState(new int[]{},shape(color,16));
+        return new RippleDrawable(ColorStateList.valueOf(TabletTheme.of(host).ripple),bg,null);
     }
 
     private LinearLayout column() {

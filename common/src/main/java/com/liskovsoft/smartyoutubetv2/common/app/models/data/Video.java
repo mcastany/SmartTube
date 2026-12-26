@@ -766,7 +766,10 @@ public final class Video {
         if (metadata.getDescription() != null) {
             description = metadata.getDescription();
         }
-        channelId = metadata.getChannelId();
+        // Partial responses may omit the channel already supplied by the feed.
+        if (metadata.getChannelId() != null && !metadata.getChannelId().isEmpty()) {
+            channelId = metadata.getChannelId();
+        }
         nextMediaItem = findNextVideo(metadata);
         shuffleMediaItem = metadata.getShuffleVideo();
         playlistInfo = metadata.getPlaylistInfo();
@@ -775,7 +778,9 @@ public final class Video {
         dislikeCount = metadata.getDislikeCount();
         subscriberCount = metadata.getSubscriberCount();
         notificationStates = metadata.getNotificationStates();
-        author = metadata.getAuthor();
+        if (metadata.getAuthor() != null && !metadata.getAuthor().isEmpty()) {
+            author = metadata.getAuthor();
+        }
         durationMs = metadata.getDurationMs();
         mediaItem = toMediaItem(); // Fix subscribe during playback (see PlayerUIController.callMediaItemObservable)
         isSynced = true;

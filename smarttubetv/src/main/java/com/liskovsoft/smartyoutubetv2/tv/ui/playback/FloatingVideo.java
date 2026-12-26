@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme;
 import android.app.Activity;
 import android.app.PictureInPictureParams;
 import android.graphics.Color;
@@ -33,41 +34,63 @@ public final class FloatingVideo extends FrameLayout {
     private final android.widget.ProgressBar progress;
     private final ImageButton queue;
     private final ImageButton play, close, previous, next;
-    private static float scale = 1f;
+    private static boolean audioOnly;
+    private float scale = 1f;
+    private String scaleKey;
+    private boolean tucked, wasPortrait;
+    private final ImageButton restore;
+    private final android.widget.TextView audioTitle;
+    private final ImageButton videoMode;
     private float pinchDistance, pinchWidth;
     private boolean pinching;
     private long touched = android.os.SystemClock.uptimeMillis();
     private boolean faded, revealing;
     private int keyboard;
+    private boolean windowCovered;
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (windowCovered == !focused) return;
+        windowCovered = !focused;
+        if (isAttachedToWindow() && !pip && !tucked) position(false);
+    }
     private final android.widget.TextView count;
     private final android.widget.ProgressBar spinner;
 
     private void savePosition() {
         host.getSharedPreferences("floating",0).edit().putBoolean("right",right)
-                .putBoolean("bottom",bottom).putFloat("scale",scale).apply();
+                .putBoolean("bottom",bottom).putFloat(scaleKey == null ? "scale" : scaleKey,scale).apply();
     }
 
     private void fade(boolean hide) {
         if (faded == hide) return;
         faded = hide;
         for (android.view.View v : new android.view.View[]{play,close,next,previous,queue,count}) {
-            v.animate().alpha(hide ? 0f : 1f).setDuration(160).start();
+            v.animate().alpha(hide ? 0f : 1f).setDuration(TabletTheme.duration(v,160)).start();
         }
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         touched = android.os.SystemClock.uptimeMillis();
+        if (tucked && !pip) return super.dispatchTouchEvent(event);
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) revealing = faded;
         fade(false);
         if (revealing) {
-            if (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL)
+            // A hidden control must never steal the first drag or pinch.
+            boolean handled = onTouchEvent(event);
+            if (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
                 revealing = false;
-            return true;
+                removeCallbacks(expand);
+                // Keep the tap pending just long enough for a second tap to expand.
+                if (tapPending) postDelayed(clearTap,ViewConfiguration.getDoubleTapTimeout());
+            }
+            return handled;
         }
         return super.dispatchTouchEvent(event);
     }
     private long downTime;
     private boolean tapPending, secondTap;
+    private final Runnable clearTap = () -> tapPending = false;
     private final Runnable expand = () -> {
         tapPending = false;
         performClick();
@@ -84,7 +107,8 @@ public final class FloatingVideo extends FrameLayout {
     private float downX, downY, startX, startY;
     private int leftLimit, topLimit, rightLimit, bottomLimit;
 
-    static void begin(PlaybackFragment player) {
+    static void begin(PlaybackFragment player, boolean sound) {
+        audioOnly = sound;
         player.blockEngine(true);
         session = new WeakReference<>(player);
     }
@@ -102,8 +126,13 @@ public final class FloatingVideo extends FrameLayout {
         if (player == null) return;
         FloatingVideo old = current.get();
         if (host == player.getActivity()) {
-            if (old != null) old.detach();
-            player.routeVideo(null);
+            if (old != null) {
+                old.removeCallbacks(old.tick);
+                old.removeCallbacks(old.expand);
+                player.restoreFullVideo(old::detach);
+            } else player.routeVideo(null);
+            player.audioMini(false);
+            audioOnly = false;
             session.clear();
             return;
         }
@@ -117,6 +146,7 @@ public final class FloatingVideo extends FrameLayout {
         FloatingVideo window = new FloatingVideo(host);
         current = new WeakReference<>(window);
         player.routeVideo(window.surface.getHolder());
+        player.audioMini(audioOnly);
         window.decor.addView(window, new LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
         window.decor.addOnLayoutChangeListener(window.resize);
         window.position(false);
@@ -168,6 +198,27 @@ public final class FloatingVideo extends FrameLayout {
                 sync();
             }
         });
+        audioTitle = new android.widget.TextView(host);
+        audioTitle.setTextColor(Color.WHITE);
+        audioTitle.setSingleLine();
+        audioTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        audioTitle.setGravity(Gravity.CENTER);
+        LayoutParams title = new LayoutParams(-1,dp(48),Gravity.TOP);
+        title.setMargins(dp(52),0,dp(52),0);
+        addView(audioTitle,title);
+        videoMode = button(android.R.drawable.ic_menu_slideshow,R.string.pad_restore_video,Gravity.BOTTOM | Gravity.START);
+        videoMode.setOnClickListener(v -> {
+            audioOnly = false;
+            PlaybackFragment player = session.get();
+            if (player != null) player.audioMini(false);
+            position(false);
+        });
+        restore = button(android.R.drawable.ic_media_play,R.string.pad_restore_mini,Gravity.CENTER);
+        restore.setOnClickListener(v -> {
+            tucked = false;
+            touched = android.os.SystemClock.uptimeMillis();
+            position(false);
+        });
         setContentDescription(host.getString(R.string.tablet_expand));
         setOnClickListener(v -> ViewManager.instance(host).startView(PlaybackView.class));
     }
@@ -204,10 +255,19 @@ public final class FloatingVideo extends FrameLayout {
             detach();
             return;
         }
-        fitSurface();
-        player.checkFloatingFrames(surface.getHolder());
+        if (audioOnly) {
+            player.audioMini(true);
+            if (player.getVideo() != null) {
+                String title = player.getVideo().getTitle();
+                if (!android.text.TextUtils.equals(title,audioTitle.getText())) audioTitle.setText(title);
+            }
+        } else {
+            if (!pip && !dragging && !pinching && !tucked && wasPortrait != (player.floatingAspect() < 1f)) position(false);
+            fitSurface();
+            if (!tucked || pip) player.checkFloatingFrames(surface.getHolder());
+        }
         long duration = player.getDurationMs();
-        progress.setVisibility(pip || duration <= 0 ? GONE : VISIBLE);
+        progress.setVisibility(windowCovered || tucked || pip || duration <= 0 ? GONE : VISIBLE);
         if (duration > 0) progress.setProgress((int) (player.getPositionMs() * 1000L / duration));
         boolean playing = player.getPlayWhenReady();
         int ime = 0;
@@ -221,11 +281,11 @@ public final class FloatingVideo extends FrameLayout {
         if (keyboard != ime) { keyboard = ime; position(false); }
         android.view.accessibility.AccessibilityManager access = (android.view.accessibility.AccessibilityManager)
                 host.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE);
-        fade(playing && !pip && !dragging && !hasFocus() && !access.isTouchExplorationEnabled()
+        fade(!audioOnly && !tucked && playing && !pip && !dragging && !hasFocus() && !access.isTouchExplorationEnabled()
                 && android.os.SystemClock.uptimeMillis() - touched > 3200);
-        spinner.setVisibility(!pip && player.bufferingNow() ? VISIBLE : GONE);
+        spinner.setVisibility(!windowCovered && !pip && !tucked && (player.bufferingNow() || player.awaitingFrame()) ? VISIBLE : GONE);
         int size = PlayerPanel.queueSize();
-        count.setVisibility(!pip && size > 0 ? VISIBLE : GONE);
+        count.setVisibility(!windowCovered && !tucked && !audioOnly && !pip && size > 0 ? VISIBLE : GONE);
         count.setText(String.valueOf(size));
         queue.setContentDescription(host.getString(R.string.pad_up_next) + " " + size);
         if (player.getVideo() != null) setContentDescription(host.getString(R.string.tablet_expand) + " · "
@@ -262,6 +322,12 @@ public final class FloatingVideo extends FrameLayout {
     private void position(boolean animate) {
         int w = decor.getWidth(), h = decor.getHeight();
         if (w == 0 || h == 0) return;
+        String orientation = w > h ? "landscapeScale" : "portraitScale";
+        if (!pip && !orientation.equals(scaleKey)) {
+            scaleKey = orientation;
+            android.content.SharedPreferences prefs = host.getSharedPreferences("floating",0);
+            scale = prefs.getFloat(scaleKey,prefs.getFloat("scale",1f));
+        }
         boolean browse = host instanceof com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletNavigationActivity;
         boolean rail = browse && w >= dp(740) && w > h && h >= dp(360);
         boolean rtl = decor.getLayoutDirection() == LAYOUT_DIRECTION_RTL;
@@ -274,9 +340,44 @@ public final class FloatingVideo extends FrameLayout {
         width = Math.max(1, width);
         int height = width * 9 / 16;
         PlaybackFragment player = session.get();
-        if (player != null && player.floatingAspect() < 1f) {
+        wasPortrait = player != null && player.floatingAspect() < 1f;
+        boolean tab = tucked && !pip;
+        // Dialogs and popups have their own focused window. Temporarily reserve the center
+        // without hiding the video surface or overwriting the user's saved size and corner.
+        boolean compact = windowCovered && !pip && !tab && !audioOnly;
+        boolean controls = !pip && !tab && !compact;
+        restore.setVisibility(tab ? VISIBLE : GONE);
+        restore.setRotation(right ? 180 : 0);
+        surface.setVisibility(tab || audioOnly ? INVISIBLE : VISIBLE);
+        videoMode.setVisibility(audioOnly && controls ? VISIBLE : GONE);
+        audioTitle.setVisibility(audioOnly && !tab ? VISIBLE : GONE);
+        queue.setVisibility(controls ? VISIBLE : GONE);
+        close.setVisibility(controls ? VISIBLE : GONE);
+        next.setVisibility(controls ? VISIBLE : GONE);
+        play.setVisibility(controls ? VISIBLE : GONE);
+        previous.setVisibility(controls && !audioOnly ? VISIBLE : GONE);
+        if (!controls) {
+            count.setVisibility(GONE);
+            spinner.setVisibility(GONE);
+            progress.setVisibility(GONE);
+        }
+        if (tab) {
+            width = dp(48);
+            height = dp(64);
+        } else if (audioOnly) {
+            height = dp(104);
+            width = Math.min(end-leftLimit,Math.max(dp(240),width));
+        } else if (wasPortrait) {
             height = Math.min(width, Math.max(dp(96), base - topLimit));
             width = Math.min(width, Math.max(dp(176), Math.round(height * player.floatingAspect())));
+        }
+        if (compact) {
+            int sideSpace = w / 2 - dp(308) - (right ? w - end : leftLimit);
+            int verticalSpace = h / 2 - dp(264) - (bottom ? h - base : topLimit);
+            float fit = Math.max(sideSpace / (float)width, verticalSpace / (float)Math.max(1,height));
+            float ratio = Math.min(1f,Math.max(fit,dp(96) / (float)Math.max(width,height)));
+            width = Math.max(1,Math.round(width*ratio));
+            height = Math.max(1,Math.round(height*ratio));
         }
         rightLimit = Math.max(leftLimit, end - width);
         bottomLimit = Math.max(topLimit, base - height);
@@ -289,7 +390,7 @@ public final class FloatingVideo extends FrameLayout {
         float x = pip ? 0 : right ? rightLimit : leftLimit;
         float y = pip ? 0 : bottom ? bottomLimit : topLimit;
         animate().cancel();
-        if (animate) animate().x(x).y(y).setDuration(160).start();
+        if (animate) animate().x(x).y(y).setDuration(TabletTheme.duration(this,160)).start();
         else { setX(x); setY(y); }
     }
 
@@ -306,7 +407,7 @@ public final class FloatingVideo extends FrameLayout {
             float span = (float) Math.hypot(event.getX(1) - event.getX(0), event.getY(1) - event.getY(0));
             if (!pinching) {
                 pinchDistance = Math.max(1f, span);
-                pinchWidth = getWidth();
+                pinchWidth = defaultWidth()*scale;
                 pinching = true;
             } else if (action == MotionEvent.ACTION_MOVE) {
                 scale = Math.max((float) dp(176) / defaultWidth(),
@@ -325,6 +426,7 @@ public final class FloatingVideo extends FrameLayout {
                 animate().cancel();
                 startX = getX(); startY = getY();
                 downX = event.getRawX(); downY = event.getRawY();
+                removeCallbacks(clearTap);
                 secondTap = tapPending;
                 tapPending = false;
                 removeCallbacks(expand);
@@ -349,15 +451,22 @@ public final class FloatingVideo extends FrameLayout {
                 float overshoot = Math.max(leftLimit - startX - dx, startX + dx - rightLimit);
                 if (overshoot > dp(80) && Math.abs(dx) > Math.abs(dy) * 1.5f
                         && Math.abs(dx) * 1000 > dp(900) * (event.getEventTime() - downTime)) {
-                    dismiss();
+                    right = dx > 0;
+                    bottom = getY() >= (topLimit + bottomLimit)/2f;
+                    tucked = true;
+                    dragging = false;
+                    position(true);
+                    restore.announceForAccessibility(host.getString(R.string.pad_restore_mini));
                     return true;
                 }
                 right = getX() >= (leftLimit + rightLimit) / 2f;
                 bottom = getY() >= (topLimit + bottomLimit) / 2f;
+                dragging = false;
                 savePosition();
                 position(true);
                 break;
             case MotionEvent.ACTION_CANCEL:
+                dragging = false;
                 position(true);
                 break;
         }
@@ -381,12 +490,12 @@ public final class FloatingVideo extends FrameLayout {
 
     public static void leave(Activity host) {
         FloatingVideo window = current.get();
-        if (window == null || window.host != host || window.pip || Build.VERSION.SDK_INT < 26 ||
+        if (audioOnly || window == null || window.host != host || window.pip || Build.VERSION.SDK_INT < 26 ||
                 !host.getPackageManager().hasSystemFeature("android.software.picture_in_picture")) return;
         window.setPip(true);
         try {
             if (host.enterPictureInPictureMode(new PictureInPictureParams.Builder()
-                    .setAspectRatio(new Rational(16, 9)).build())) return;
+                    .setAspectRatio(window.wasPortrait ? new Rational(9,16) : new Rational(16, 9)).build())) return;
         } catch (IllegalStateException | IllegalArgumentException ignored) { }
         window.setPip(false);
     }
@@ -411,6 +520,7 @@ public final class FloatingVideo extends FrameLayout {
     }
 
     private void detach() {
+        removeCallbacks(clearTap);
         removeCallbacks(expand);
         removeCallbacks(tick);
         decor.removeOnLayoutChangeListener(resize);
@@ -423,6 +533,8 @@ public final class FloatingVideo extends FrameLayout {
         session.clear();
         detach();
         if (player == null) return;
+        player.audioMini(false);
+        audioOnly = false;
         player.blockEngine(false);
         player.routeVideo(null);
         player.onFinish();

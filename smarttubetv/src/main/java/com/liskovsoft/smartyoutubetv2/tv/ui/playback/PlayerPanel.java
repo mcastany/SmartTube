@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
 import android.app.Activity;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.SuggestionsController;
 import android.app.AlertDialog;
 import android.widget.EditText;
@@ -8,6 +10,7 @@ import android.widget.Toast;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.OrderEditor;
@@ -57,8 +60,15 @@ public final class PlayerPanel {
             actions.add(() -> {
                 List<Video> copy = new ArrayList<>(queue);
                 copy.add(0,playing);
-                save(host,owner,copy);
+                save(host,owner,copy,null);
             });
+        }
+        if (playing != null && !PrivateSession.active() && !android.text.TextUtils.isEmpty(playing.channelId)) {
+            String id = playing.channelId;
+            String name = playing.getAuthor();
+            ChannelPlaybackDialog editor = new ChannelPlaybackDialog(host);
+            labels.add(host.getString(R.string.pad_channel_playback));
+            actions.add(() -> editor.edit(id,name));
         }
         JSONObject stored = read(host,owner);
         if (stored.length() > 0) {
@@ -140,6 +150,14 @@ public final class PlayerPanel {
     static int queueSize() {
         List<Video> next = Playlist.instance().getAllAfterCurrent();
         return next == null ? 0 : next.size();
+    }
+
+    static void transcript(Activity host,PlaybackFragment player) {
+        Video video = player.getVideo();
+        if (video == null) return;
+        com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo source =
+                com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.captionSource(video.videoId);
+        if (source != null) loadTranscript(host,player,video,source);
     }
 
     static void timeline(Activity host, PlaybackFragment player) {
@@ -287,6 +305,153 @@ public final class PlayerPanel {
                 }).show();
     }
 
+    public static final int EXPORT_MARKS = 5314;
+    private static final java.util.WeakHashMap<Activity,String> exports = new java.util.WeakHashMap<>();
+
+    private static void exportMarks(Activity host,String owner) {
+        if (!owner.equals(AppPrefs.instance(host).tabletAccountKey("moments"))) return;
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("application/json")
+                .putExtra(android.content.Intent.EXTRA_TITLE,"SmartTube-bookmarks.json");
+        try {
+            exports.put(host,owner);
+            host.startActivityForResult(intent,EXPORT_MARKS);
+        } catch (android.content.ActivityNotFoundException e) {
+            exports.remove(host);
+            Toast.makeText(host,R.string.tablet_no_picker,Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    public static void writeMarks(Activity host,android.net.Uri uri) {
+        String owner = exports.remove(host);
+        if (!AppPrefs.instance(host).tabletAccountKey("moments").equals(owner) ||
+                !"content".equals(uri.getScheme())) {
+            Toast.makeText(host,R.string.tablet_doc_error,Toast.LENGTH_SHORT).show();
+            return;
+        }
+        JSONObject moments = read(host,owner);
+        new Thread(() -> {
+            try {
+                JSONArray rows = new JSONArray();
+                for (java.util.Iterator<String> it=moments.keys();it.hasNext();) {
+                    JSONObject entry = moments.optJSONObject(it.next());
+                    if (entry == null) continue;
+                    Video video = Video.fromString(entry.optString("video"));
+                    if (video == null || !video.hasVideo()) continue;
+                    long ms = Math.max(0,entry.optLong("ms"));
+                    rows.put(new JSONObject().put("title",video.getTitle()).put("positionMs",ms)
+                            .put("note",entry.optString("note"))
+                            .put("url","https://youtu.be/"+android.net.Uri.encode(video.videoId)+"?t="+ms/1000));
+                }
+                byte[] data = rows.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                try (java.io.OutputStream out = host.getContentResolver().openOutputStream(uri,"wt")) {
+                    if (out == null) throw new java.io.IOException();
+                    out.write(data);
+                }
+                host.runOnUiThread(() -> Toast.makeText(host,R.string.pad_saved_marks,Toast.LENGTH_SHORT).show());
+            } catch (Exception e) {
+                host.runOnUiThread(() -> Toast.makeText(host,R.string.tablet_doc_error,Toast.LENGTH_SHORT).show());
+            }
+        },"Export bookmarks").start();
+    }
+
+    private static List<Video> decode(JSONArray rows) {
+        List<Video> videos = new ArrayList<>();
+        for (int i=0;rows != null && i<rows.length();i++) {
+            Video video = Video.fromString(rows.optString(i));
+            if (video != null && video.hasVideo()) videos.add(video);
+        }
+        return videos;
+    }
+
+    public static void offlineLists(Activity host,List<OfflineVideos.Card> selection,Runnable done) {
+        String owner = AppPrefs.instance(host).tabletAccountKey(KEY);
+        JSONObject data = read(host,owner);
+        List<String> labels = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        List<Video> additions = new ArrayList<>();
+        for (OfflineVideos.Card card : selection) {
+            String id = card.key().replaceFirst("[.]mp4$","");
+            if (!OfflineVideos.saved(host,id)) continue;
+            Video video = Video.from(id);
+            video.title = card.title;
+            video.secondTitle = card.channel;
+            additions.add(video);
+        }
+        if (!selection.isEmpty() && additions.isEmpty()) return;
+        if (!additions.isEmpty()) {
+            labels.add(host.getString(R.string.pad_save_queue));
+            actions.add(() -> save(host,owner,additions,done));
+        }
+        for (java.util.Iterator<String> it=data.keys();it.hasNext();) {
+            String name = it.next();
+            List<Video> videos = decode(data.optJSONArray(name));
+            java.util.Set<String> ids = new java.util.HashSet<>();
+            int available = 0;
+            for (Video video : videos) {
+                ids.add(video.videoId);
+                if (OfflineVideos.saved(host,video.videoId)) available++;
+            }
+            labels.add(name+" · "+host.getString(R.string.pad_available_offline,available,videos.size()));
+            actions.add(() -> {
+                if (additions.isEmpty()) {
+                    manage(host,owner,name,videos,true);
+                    return;
+                }
+                for (Video video : additions) if (ids.add(video.videoId)) videos.add(video);
+                writeList(host,owner,name,name,videos,true);
+                done.run();
+            });
+        }
+        AlertDialog.Builder picker = new AlertDialog.Builder(host,R.style.TabletDialog)
+                .setTitle(additions.isEmpty() ? R.string.pad_offline_lists : R.string.pad_add_list)
+                .setNegativeButton(android.R.string.cancel,null);
+        if (actions.isEmpty()) picker.setMessage(R.string.pad_select_list_help);
+        else picker.setItems(labels.toArray(new String[0]),(dialog,index) -> {
+            if (owner.equals(AppPrefs.instance(host).tabletAccountKey(KEY))) actions.get(index).run();
+        });
+        picker.show();
+    }
+
+    private static void smartLists(Activity host, String owner, JSONObject data) {
+        AppPrefs prefs = AppPrefs.instance(host);
+        if (!owner.equals(prefs.tabletAccountKey(KEY))) return;
+        List<Video> fresh = new ArrayList<>(), started = new ArrayList<>(), downloaded = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        VideoStateService states = VideoStateService.instance(host);
+        for (java.util.Iterator<String> it = data.keys(); it.hasNext();) {
+            for (Video video : decode(data.optJSONArray(it.next()))) {
+                if (!seen.add(video.videoId)) continue;
+                if (OfflineVideos.saved(host,video.videoId)) downloaded.add(video);
+                if (PrivateSession.active()) continue;
+                VideoStateService.State state = states.getByVideoId(video.videoId);
+                float progress = state != null && state.durationMs > 0
+                        ? 100f * state.positionMs / state.durationMs : video.percentWatched;
+                if (progress <= 0) fresh.add(video);
+                else if (progress < 95) started.add(video);
+            }
+        }
+        List<String> labels = new ArrayList<>();
+        List<List<Video>> groups = new ArrayList<>();
+        if (!PrivateSession.active()) {
+            groups.add(fresh);
+            labels.add(host.getString(R.string.pad_unwatched));
+            groups.add(started);
+            labels.add(host.getString(R.string.pad_started_list));
+        }
+        groups.add(downloaded);
+        labels.add(host.getString(R.string.pad_play_downloaded));
+        for (int i=0; i<groups.size(); i++) labels.set(i,labels.get(i)+" · "+groups.get(i).size());
+        new AlertDialog.Builder(host).setTitle(R.string.pad_smart_lists)
+                .setItems(labels.toArray(new String[0]),(dialog,index) -> {
+                    if (!owner.equals(prefs.tabletAccountKey(KEY))) return;
+                    List<Video> items = groups.get(index);
+                    if (items.isEmpty()) Toast.makeText(host,R.string.pad_filter_empty,Toast.LENGTH_SHORT).show();
+                    else if (items == downloaded) OfflineVideos.playSaved(host,items);
+                    else if (!PrivateSession.active()) playList(host,items);
+                }).setNegativeButton(android.R.string.cancel,null).show();
+    }
+
     public static void library(Activity host) {
         AppPrefs prefs = AppPrefs.instance(host);
         String owner = prefs.tabletAccountKey(KEY);
@@ -313,16 +478,11 @@ public final class PlayerPanel {
         JSONObject data = read(host,owner);
         for (java.util.Iterator<String> it=data.keys();it.hasNext();) {
             String name = it.next();
-            JSONArray rows = data.optJSONArray(name);
-            List<Video> videos = new ArrayList<>();
-            for (int i=0;rows != null && i<rows.length();i++) {
-                Video video = Video.fromString(rows.optString(i));
-                if (video != null && video.hasVideo()) videos.add(video);
-            }
+            List<Video> videos = decode(data.optJSONArray(name));
             if (videos.isEmpty()) continue;
             covers.add(videos.get(0));
             labels.add(name + " · " + videos.size());
-            actions.add(() -> manage(host,owner,name,videos));
+            actions.add(() -> manage(host,owner,name,videos,false));
         }
         JSONObject moments = read(host,marks);
         for (java.util.Iterator<String> it=moments.keys();it.hasNext();) {
@@ -351,6 +511,8 @@ public final class PlayerPanel {
         AlertDialog.Builder dialog = new AlertDialog.Builder(host).setTitle(host.getString(R.string.pad_lists)
                 + " · " + host.getString(owner.startsWith("tablet_guest_") ? R.string.tablet_guest : R.string.pad_library_profile))
                 .setNegativeButton(android.R.string.cancel,null);
+        if (data.length() > 0) dialog.setPositiveButton(R.string.pad_smart_lists,(d,i) -> smartLists(host,owner,data));
+        if (moments.length() > 0) dialog.setNeutralButton(R.string.pad_export_marks,(d,i) -> exportMarks(host,marks));
         if (labels.isEmpty()) dialog.setMessage(R.string.pad_empty_lists);
         else dialog.setAdapter(new android.widget.ArrayAdapter<String>(host,android.R.layout.simple_list_item_1,labels) {
             @Override public android.view.View getView(int index, android.view.View recycled, android.view.ViewGroup parent) {
@@ -369,7 +531,7 @@ public final class PlayerPanel {
     }
 
     private static void playList(Activity host,List<Video> videos) {
-        if (com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.disconnected(host)) {
+        if (OfflineVideos.localOnly(host) || OfflineVideos.disconnected(host)) {
             com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.playSaved(host,videos);
             return;
         }
@@ -379,16 +541,17 @@ public final class PlayerPanel {
         PlaybackPresenter.instance(host).openVideo(videos.get(0));
     }
 
-    private static void manage(Activity host,String owner,String name,List<Video> videos) {
-        String[] options = {host.getString(R.string.pad_all_videos),host.getString(R.string.pad_edit_list),
+    private static void manage(Activity host,String owner,String name,List<Video> videos,boolean offline) {
+        String[] options = {host.getString(offline ? R.string.pad_play_downloaded : R.string.pad_all_videos),host.getString(R.string.pad_edit_list),
                 host.getString(R.string.pad_rename_list),host.getString(R.string.tablet_delete)};
         new AlertDialog.Builder(host).setTitle(name).setItems(options,(dialog,index) -> {
             if (!owner.equals(AppPrefs.instance(host).tabletAccountKey(KEY))) return;
             if (index == 0) {
-                playList(host,videos);
+                if (offline) OfflineVideos.playSaved(host,videos);
+                else playList(host,videos);
             } else if (index == 1) {
                 new OrderEditor<>(host,videos,PlayerPanel::describe,true).show(host,R.string.pad_edit_list,
-                        draft -> { if (!draft.isEmpty()) writeList(host,owner,name,name,draft); },null);
+                        draft -> { if (!draft.isEmpty()) writeList(host,owner,name,name,draft,offline); },null);
             } else if (index == 2) {
                 EditText title = new EditText(host);
                 title.setSingleLine();
@@ -402,15 +565,15 @@ public final class PlayerPanel {
                         return;
                     }
                     edit.dismiss();
-                    writeList(host,owner,name,next,videos);
+                    writeList(host,owner,name,next,videos,offline);
                 });
             } else new AlertDialog.Builder(host).setMessage(R.string.pad_delete_list)
                     .setNegativeButton(android.R.string.cancel,null)
-                    .setPositiveButton(R.string.tablet_delete,(d,i) -> writeList(host,owner,name,null,videos)).show();
+                    .setPositiveButton(R.string.tablet_delete,(d,i) -> writeList(host,owner,name,null,videos,offline)).show();
         }).show();
     }
 
-    private static void writeList(Activity host,String owner,String name,String next,List<Video> videos) {
+    private static void writeList(Activity host,String owner,String name,String next,List<Video> videos,boolean offline) {
         if (!owner.equals(AppPrefs.instance(host).tabletAccountKey(KEY))) return;
         JSONObject data = read(host,owner);
         data.remove(name);
@@ -420,7 +583,8 @@ public final class PlayerPanel {
             try { data.put(next,rows); } catch (JSONException ignored) { return; }
         }
         AppPrefs.instance(host).setData(owner,data.toString());
-        library(host);
+        if (offline) offlineLists(host,new ArrayList<>(),null);
+        else library(host);
     }
 
     private static String describe(Video video) {
@@ -436,7 +600,7 @@ public final class PlayerPanel {
         return new JSONObject();
     }
 
-    private static void save(Activity host, String owner, List<Video> videos) {
+    private static void save(Activity host, String owner, List<Video> videos,Runnable done) {
         EditText name = new EditText(host);
         name.setSingleLine();
         name.setHint(R.string.pad_list_name);
@@ -463,6 +627,7 @@ public final class PlayerPanel {
             catch (JSONException e) {name.setError(e.getMessage());return;}
             AppPrefs.instance(host).setData(owner,data.toString());
             dialog.dismiss();
+            if (done != null) done.run();
             Toast.makeText(host,R.string.saved_to_playlists,Toast.LENGTH_SHORT).show();
         });
     }

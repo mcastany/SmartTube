@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -60,7 +61,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
             if (!(fragment instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.interfaces.VideoSection)
                     && !(fragment instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.interfaces.SettingsSection)) return;
             view.setAlpha(.65f);
-            view.animate().alpha(1f).setDuration(160).start();
+            view.animate().alpha(1f).setDuration(TabletTheme.duration(view,160)).start();
         }
     };
     private boolean mIsFragmentCreated;
@@ -121,10 +122,14 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
 
         prepareEntranceTransition();
 
+        boolean reopeningAppearance = getActivity().getIntent().getBooleanExtra(
+                TabletSettingsFragment.REOPEN_APPEARANCE,false);
         mBrowsePresenter.onViewInitialized();
 
         // Restore state after crash
         mCrashRestorer.restoreHeader((idx, video) -> {
+            // Toggling Shorts changes menu indices. Keep the section selected by ID.
+            if (reopeningAppearance) return;
             selectSection(idx, true);
             selectSectionItem(video);
         });
@@ -332,6 +337,11 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
     }
 
     @Override
+    public void offerUndo(Runnable undo) {
+        if (getActivity() instanceof BrowseActivity) ((BrowseActivity)getActivity()).offerUndo(undo);
+    }
+
+    @Override
     public void updateSection(VideoGroup group) {
         restoreMainFragment();
 
@@ -416,12 +426,14 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
             android.widget.TextView label = row.findViewById(R.id.header_label);
             if (label == null) continue;
             boolean selected = grid.getChildAdapterPosition(row) == getSelectedPosition();
-            int color = selected ? 0xffff8279 : 0xffeeeeef;
+            com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme palette =
+                    com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme.of(requireContext());
+            int color = selected ? palette.accent : palette.text;
             if (label.getCurrentTextColor() != color) label.setTextColor(color);
             android.widget.ImageView icon = row.findViewById(R.id.header_icon);
-            if (icon != null && icon.isSelected() != selected) {
+            if (icon != null && (palette.light || icon.isSelected() != selected)) {
                 icon.setSelected(selected);
-                if (selected) icon.setColorFilter(color);
+                if (selected || palette.light) icon.setColorFilter(color);
                 else icon.clearColorFilter();
             }
         }

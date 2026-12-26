@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse.dialog;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme;
 import android.os.Bundle;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -76,12 +77,13 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
             scroll.addView(body);
             TextView detail = new TextView(host);
             detail.setText(mDialogData.getMessage());
+            detail.setTextColor(TabletTheme.of(host).text);
             detail.setGravity(Gravity.CENTER);
             detail.setTextSize(18);
             detail.setPadding(0,0,0,unit*2);
             body.addView(detail);
             action(body,getString(R.string.tablet_retry),mDialogData::onAction,true,unit);
-            if (com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.used(host) > 0) {
+            if (com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.hasSavedVideos(host)) {
                 action(body,getString(R.string.pad_open_downloads),() -> BrowsePresenter.instance(host)
                         .selectSection(com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.SECTION),false,unit);
             }
@@ -91,6 +93,30 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
             BrowsePresenter presenter = BrowsePresenter.instance(requireContext());
             boolean home = presenter.isHomeSection();
             int section = presenter.getCurrentSection() == null ? -1 : presenter.getCurrentSection().getId();
+            if (section == MediaGroup.TYPE_TRENDING) {
+                BrowseActivity host = (BrowseActivity)getActivity();
+                int unit = Math.round(8*getResources().getDisplayMetrics().density);
+                ScrollView scroll = new ScrollView(host);
+                scroll.setFillViewport(true);
+                LinearLayout body = new LinearLayout(host);
+                body.setOrientation(LinearLayout.VERTICAL);
+                body.setGravity(Gravity.CENTER);
+                body.setPadding(unit*3,unit*10,unit*3,unit*3);
+                scroll.addView(body);
+                TextView hint = new TextView(host);
+                hint.setText(R.string.pad_trend_fallback);
+                hint.setTextColor(TabletTheme.of(requireContext()).text);
+                hint.setTextSize(18);
+                hint.setGravity(Gravity.CENTER);
+                body.addView(hint);
+                for (int id : new int[]{R.string.header_music,R.string.header_gaming,R.string.header_sports}) {
+                    String query = getString(R.string.header_trending)+" "+getString(id);
+                    action(body,query,() -> com.liskovsoft.smartyoutubetv2.common.app.presenters.SearchPresenter
+                            .instance(host).startSearch(query),false,unit);
+                }
+                action(body,getString(R.string.tablet_retry),() -> presenter.refresh(false),true,unit);
+                return scroll;
+            }
             if (home || section == MediaGroup.TYPE_SUBSCRIPTIONS || section == MediaGroup.TYPE_USER_PLAYLISTS) {
                 return guestPage((BrowseActivity) getActivity(), home, section == MediaGroup.TYPE_USER_PLAYLISTS);
             }
@@ -111,18 +137,26 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
         title.setGravity(Gravity.CENTER);
         title.setText(home ? R.string.pad_discover : playlists ? R.string.header_playlists : R.string.pad_follow);
         title.setTextSize(24);
-        title.setTextColor(0xffffffff);
+        title.setTextColor(TabletTheme.of(requireContext()).text);
         body.addView(title);
         TextView detail = new TextView(host);
         detail.setText(home ? R.string.pad_guest_home : playlists ? R.string.pad_guest_lists : R.string.pad_guest_subs);
         detail.setTextSize(16);
         detail.setGravity(Gravity.CENTER);
-        detail.setTextColor(0xffc7c7cd);
+        detail.setTextColor(TabletTheme.of(requireContext()).muted);
         detail.setPadding(0, unit, 0, unit * 2);
         body.addView(detail);
         if (home) {
             action(body, getString(R.string.pad_find), host::findVideos, true, unit);
             action(body, getString(R.string.pad_explore), host::explore, false, unit);
+            com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData general =
+                    com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(host);
+            if (!general.isChildModeEnabled()) {
+                action(body,getString(R.string.header_trending),host::trends,false,unit);
+                if (general.getSettingsPassword()==null &&
+                        com.liskovsoft.smartyoutubetv2.common.app.presenters.LocalHistory.allowed(host))
+                    action(body,getString(R.string.pad_local_history),host::recentTitles,false,unit);
+            }
         }
         else if (playlists) action(body, getString(R.string.pad_lists),
                 () -> com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlayerPanel.library(host), false, unit);
@@ -136,12 +170,12 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
         button.setAllCaps(false);
         button.setText(label);
         button.setTextSize(16);
-        button.setTextColor(primary ? 0xff241210 : 0xffffffff);
+        button.setTextColor(primary ? 0xff241210 : TabletTheme.of(requireContext()).text);
         button.setPadding(unit * 3, 0, unit * 3, 0);
         button.setMinWidth(unit * 24);
         button.setMinHeight(unit * 6);
         android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
-        pill.setColor(primary ? 0xffff8279 : 0xff27272d);
+        pill.setColor(primary ? 0xffff8279 : TabletTheme.of(requireContext()).surface);
         pill.setCornerRadius(unit * 3);
         button.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x33ffffff), pill, null));

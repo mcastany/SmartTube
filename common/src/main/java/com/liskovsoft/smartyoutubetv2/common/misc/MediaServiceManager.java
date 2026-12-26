@@ -362,6 +362,7 @@ public class MediaServiceManager implements OnAccountChange {
 
     public void clearHistory(Context context, Runnable onFinish) {
         RxHelper.runAsyncUser(mContentService::clearHistory, onFinish);
+        com.liskovsoft.smartyoutubetv2.common.app.presenters.LocalHistory.clear(context);
         VideoStateService.instance(context).clear(); // even for the logged users this needed too
     }
 
@@ -374,6 +375,7 @@ public class MediaServiceManager implements OnAccountChange {
     }
 
     public void updateHistory(Video video, long positionMs) {
+        if (com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active()) return;
         if (video == null || RxHelper.isAnyActionRunning(mHistoryAction)) {
             return;
         }

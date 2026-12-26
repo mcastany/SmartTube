@@ -11,6 +11,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerU
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.ChannelPlayback;
 import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.ScreensaverManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
@@ -37,8 +38,34 @@ public class VideoStateController extends BasePlayerController {
     private boolean mIsPlayBlocked;
     private int mTickleCount;
     private boolean mIncognito;
+    private boolean privateVideo;
+    private ChannelPlayback defaults = ChannelPlayback.NONE;
+    private String defaultsChannel;
+    private boolean loaded, targeted, introChecked, restoringSpeed;
+    private float sessionSpeed;
 
-    public boolean isPrivateSession() { return mIncognito || getGeneralData().getHistoryState() == GeneralData.HISTORY_DISABLED; }
+    private boolean loadDefaults(Video item) {
+        if (item == null || item.isRemote || item.channelId == null || item.channelId.isEmpty() ||
+                item.channelId.equals(defaultsChannel) || privateBrowsing() || isEmbedPlayer()) return false;
+        defaultsChannel = item.channelId;
+        defaults = ChannelPlayback.read(getContext(),defaultsChannel);
+        return defaults != ChannelPlayback.NONE;
+    }
+
+    private void skipIntro() {
+        Video video = getVideo();
+        if (!loaded || introChecked || video == null || defaults.intro == 0 || getPlayer() == null) return;
+        introChecked = true;
+        long pos = defaults.introPosition(getPlayer().getDurationMs(),getPlayer().getPositionMs(),
+                targeted || video.pendingPosMs > 0,video.isLive,video.isShorts);
+        if (pos > 0) getPlayer().setPositionMs(pos);
+    }
+
+    private boolean privateBrowsing() {
+        return privateVideo || com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active();
+    }
+
+    public boolean isPrivateSession() { return privateBrowsing() || mIncognito || getGeneralData().getHistoryState() == GeneralData.HISTORY_DISABLED; }
     private final Runnable mUpdateHistory = this::saveState;
     private long mNewVideoTimeMs;
     @Nullable
@@ -81,6 +108,12 @@ public class VideoStateController extends BasePlayerController {
 
         getPlayerData().setTempVideoFormat(null);
 
+        privateVideo = com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active();
+        defaults = ChannelPlayback.NONE;
+        defaultsChannel = null;
+        loaded = introChecked = false;
+        sessionSpeed = 0;
+        targeted = item.pendingPosMs > 0;
         enableIncognitoIfNeeded(item);
 
         // Don't do reset on videoLoaded state because this will influences minimized music videos.
@@ -197,6 +230,11 @@ public class VideoStateController extends BasePlayerController {
             restoreSubtitleFormat();
         }
 
+        if (loadDefaults(getVideo())) {
+            if (defaults.height > 0) restoreVideoFormat();
+            if (loaded && defaults.normalization != 0) restoreVolume();
+            skipIntro();
+        }
         // Need to contain channel id
         restoreSpeedAndPositionIfNeeded();
 
@@ -235,11 +273,19 @@ public class VideoStateController extends BasePlayerController {
         //restoreFormats();
 
         // In this state video length is not undefined.
+        if (loadDefaults(item) && defaults.height > 0) restoreVideoFormat();
         restoreState();
+        if (defaults.speed > 0 && !item.isLive && !item.isShorts) restoreSpeedAndPositionIfNeeded();
+        loaded = true;
+        skipIntro();
     }
 
     @Override
     public void onPlay() {
+        Video playing = getVideo();
+        if (playing!=null && "app.smarttube.fdroid".equals(getContext().getPackageName()))
+            com.liskovsoft.smartyoutubetv2.common.app.presenters.LocalHistory.record(getContext(),playing.videoId,
+                    playing.getTitle(),isPrivateSession() || isEmbedPlayer());
         stats.start(getContext(),isPrivateSession() || isEmbedPlayer());
         setPlayEnabled(true);
         showHideScreensaver(false);
@@ -305,6 +351,7 @@ public class VideoStateController extends BasePlayerController {
     @Override
     public void onSourceChanged(Video item) {
         // At this stage video isn't loaded yet. So format switch isn't take any resources.
+        loadDefaults(item);
         restoreFormats();
     }
 
@@ -314,6 +361,11 @@ public class VideoStateController extends BasePlayerController {
             return;
         }
 
+        if (restoringSpeed) return;
+        if (defaults.speed > 0 && !getVideo().isLive && !getVideo().isShorts) {
+            sessionSpeed = speed;
+            return;
+        }
         getPlayerData().setSpeed(getVideo().channelId, speed);
     }
 
@@ -343,7 +395,7 @@ public class VideoStateController extends BasePlayerController {
             lastSpeed = getPlayerData().getLastSpeed();
         }
         State state = getStateService().getByVideoId(getVideo() != null ? getVideo().videoId : null);
-        if (state != null && getPlayerData().isSpeedPerVideoEnabled()) {
+        if (!isPrivateSession() && state != null && getPlayerData().isSpeedPerVideoEnabled()) {
             lastSpeed = !Helpers.floatEquals(1.0f, state.speed) ? state.speed : lastSpeed;
             getStateService().save(new State(state.video, state.positionMs, state.durationMs, enabled ? 1.0f : lastSpeed));
         }
@@ -366,7 +418,7 @@ public class VideoStateController extends BasePlayerController {
 
         settingsPresenter.showDialog(getContext().getString(R.string.video_speed), () -> {
             State state = getStateService().getByVideoId(getVideo() != null ? getVideo().videoId : null);
-            if (state != null && getPlayerData().isSpeedPerVideoEnabled()) {
+            if (!isPrivateSession() && state != null && getPlayerData().isSpeedPerVideoEnabled()) {
                 getStateService().save(new State(state.video, state.positionMs, state.durationMs, getPlayerData().getSpeed(getVideo().channelId)));
             }
         });
@@ -375,6 +427,7 @@ public class VideoStateController extends BasePlayerController {
     @Override
     public void onFinish() {
         mIncognito = false;
+        privateVideo = false;
     }
 
     private void clearStateOfNextVideo() {
@@ -426,6 +479,7 @@ public class VideoStateController extends BasePlayerController {
     }
 
     private void resetPosition(Video video) {
+        if (privateBrowsing() || mIncognito) return;
         if (video == null) {
             return;
         }
@@ -462,6 +516,8 @@ public class VideoStateController extends BasePlayerController {
 
         if (getPlayerData().getTempVideoFormat() != null) {
             getPlayer().setFormat(getPlayerData().getTempVideoFormat());
+        } else if (defaults.height > 0) {
+            getPlayer().setFormat(defaults.format());
         } else {
             getPlayer().setFormat(getPlayerData().getFormat(FormatItem.TYPE_VIDEO));
         }
@@ -492,7 +548,7 @@ public class VideoStateController extends BasePlayerController {
 
     private void saveState() {
         // Skip mini player, but don't save for the previews (mute enabled)
-        if (isMutedEmbed()) {
+        if (isMutedEmbed() || privateBrowsing() || mIncognito) {
             return;
         }
 
@@ -530,7 +586,7 @@ public class VideoStateController extends BasePlayerController {
     private void savePosition() {
         // Private playback must not surface later as a Home recommendation.
         if ("app.smarttube.fdroid".equals(getContext().getPackageName()) &&
-                (mIncognito || getGeneralData().getHistoryState() == GeneralData.HISTORY_DISABLED)) return;
+                isPrivateSession()) return;
         Video video = getVideo();
 
         if (video == null || getPlayer() == null || !getPlayer().containsMedia()) {
@@ -561,6 +617,7 @@ public class VideoStateController extends BasePlayerController {
     }
 
     private void restorePosition() {
+        if (privateBrowsing() || mIncognito) return;
         Video item = getVideo();
 
         if (getPlayer() == null || item == null) {
@@ -586,6 +643,7 @@ public class VideoStateController extends BasePlayerController {
 
         // Do I need to check that item isn't live? (state != null && !item.isLive)
         if (state != null) {
+            if (state.positionMs > 0) targeted = true;
             getPlayer().setPositionMs(state.positionMs);
         }
 
@@ -601,7 +659,7 @@ public class VideoStateController extends BasePlayerController {
     private void updateHistory() {
         Video video = getVideo();
 
-        if (video == null || mIncognito || getPlayer() == null || !getPlayer().containsMedia()
+        if (video == null || privateBrowsing() || mIncognito || getPlayer() == null || !getPlayer().containsMedia()
                 || (video.isRemote && getRemoteControlData().isRemoteHistoryDisabled())
                 || getGeneralData().getHistoryState() == GeneralData.HISTORY_DISABLED) {
             return;
@@ -621,6 +679,7 @@ public class VideoStateController extends BasePlayerController {
         Video item = getVideo();
 
         if (item.pendingPosMs > 0) {
+            targeted = true;
             getPlayer().setPositionMs(item.pendingPosMs);
             item.pendingPosMs = 0;
         }
@@ -641,7 +700,12 @@ public class VideoStateController extends BasePlayerController {
         }
 
         // Speed
-        if (liveEnd || isMusicVideo()) {
+        if (defaults.speed > 0 && !item.isLive && !item.isShorts) {
+            restoringSpeed = true;
+            try {
+                getPlayer().setSpeed(sessionSpeed > 0 ? sessionSpeed : defaults.speed / 100f);
+            } finally { restoringSpeed = false; }
+        } else if (liveEnd || isMusicVideo()) {
             getPlayer().setSpeed(1.0f);
         } else {
             State state = getStateService().getByVideoId(item.videoId);
@@ -673,7 +737,7 @@ public class VideoStateController extends BasePlayerController {
 
         float newVolume = getPlayerData().getPlayerVolume();
 
-        if (getPlayerTweaksData().isPlayerAutoVolumeEnabled()) {
+        if (defaults.normalize(getPlayerTweaksData().isPlayerAutoVolumeEnabled())) {
             //newVolume *= getVideo().volume;
             //newVolume = getVideo().volume;
             if (newVolume < 1f) {
@@ -754,6 +818,7 @@ public class VideoStateController extends BasePlayerController {
     }
 
     private void syncWithPlaylists() {
+        if (isPrivateSession()) return;
         Video video = getVideo();
 
         if (video == null) {

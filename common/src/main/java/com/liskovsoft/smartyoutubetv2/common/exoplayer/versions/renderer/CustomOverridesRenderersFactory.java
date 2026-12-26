@@ -151,6 +151,10 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
         super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, drmSessionManager, playClearSamplesWithoutKeys,
                 enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out);
         
+        // Recreating the decoder on every surface change leaves the video waiting for a keyframe.
+        // On modern touch devices allow ExoPlayer to switch in place, retaining its codec denylist.
+        boolean forceReset = android.os.Build.VERSION.SDK_INT < 29 ||
+                !com.liskovsoft.smartyoutubetv2.common.app.presenters.TabletPolicy.enabled(context);
         if (!mPlayerTweaksData.isAmazonFrameDropFixEnabled() && !mPlayerTweaksData.isSonyFrameDropFixEnabled() && !mPlayerTweaksData.isAmlogicFixEnabled()) {
             // Improve performance a bit by eliminating some if conditions presented in tweaks.
             // But we need to obtain codec real name somehow. So use interceptor below.
@@ -159,7 +163,7 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
                     new DebugInfoMediaCodecVideoRenderer(context, mediaCodecSelector, allowedVideoJoiningTimeMs, drmSessionManager,
                         playClearSamplesWithoutKeys, enableDecoderFallback, eventHandler, eventListener, MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY);
 
-            videoRenderer.enableSetOutputSurfaceWorkaround(true); // Force enable?
+            videoRenderer.enableSetOutputSurfaceWorkaround(forceReset);
 
             replaceVideoRenderer(out, videoRenderer);
 
@@ -173,7 +177,7 @@ public class CustomOverridesRenderersFactory extends CustomRenderersFactoryBase 
         videoRenderer.enableFrameDropFix(mPlayerTweaksData.isAmazonFrameDropFixEnabled());
         videoRenderer.enableFrameDropSonyFix(mPlayerTweaksData.isSonyFrameDropFixEnabled());
         videoRenderer.enableAmlogicFix(mPlayerTweaksData.isAmlogicFixEnabled());
-        videoRenderer.enableSetOutputSurfaceWorkaround(true); // Force enable?
+        videoRenderer.enableSetOutputSurfaceWorkaround(forceReset);
 
         replaceVideoRenderer(out, videoRenderer);
     }

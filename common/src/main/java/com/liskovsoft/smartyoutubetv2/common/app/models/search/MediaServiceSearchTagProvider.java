@@ -26,7 +26,7 @@ public class MediaServiceSearchTagProvider implements SearchTagsProvider {
     public void search(String query, ResultsCallback callback) {
         RxHelper.disposeActions(mTagsAction);
 
-        if (mIgnoreEmptyQuery && TextUtils.isEmpty(query)) {
+        if (com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active() || mIgnoreEmptyQuery && TextUtils.isEmpty(query)) {
             callback.onResults(null);
             return;
         }

@@ -52,6 +52,7 @@ android {
 }
 
 dependencies {
+    implementation 'com.squareup.retrofit2:retrofit:' + retrofitVersion
     implementation fileTree(dir: 'libs', include: ['*.jar'])
 
     implementation 'androidx.appcompat:appcompat:' + appCompatXVersion

@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu;
 
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.VideoReminders;
 import com.liskovsoft.mediaserviceinterfaces.MediaItemService;
 import com.liskovsoft.mediaserviceinterfaces.ServiceManager;
 import com.liskovsoft.mediaserviceinterfaces.data.FeedbackReasons.FeedbackItem;
@@ -249,9 +250,15 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
             }));
             mDialogPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.pad_hide_row), item -> {
                 closeDialog();
-                browse.hideResume(resume);
+                browse.hideHome(resume);
+            }));
+        } else if (browse.canHideHome(resume)) {
+            mDialogPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.pad_hide_home), item -> {
+                closeDialog();
+                browse.hideHome(resume);
             }));
         }
+        if (com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active()) return;
         if (mVideo != null && mVideo.hasPlaylist() && !mVideo.playlistId.startsWith("RD")
                 && (mVideo.hasVideo() || mVideo.getReloadPageKey() != null)) {
             Video playlist = mVideo;
@@ -261,6 +268,13 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
             }));
         }
         Video selected = mVideo;
+        if (selected != null && selected.hasVideo() && !selected.isPlaylistAsChannel() && !selected.isChapter
+                && VideoReminders.allowed(getContext())) {
+            mDialogPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.pad_remind_me), option -> {
+                closeDialog();
+                VideoReminders.choose(getContext(),selected);
+            }));
+        }
         if (selected == null || !selected.hasVideo() || selected.isPlaylistAsChannel()
                 || selected.isLive || selected.isUpcoming || selected.isChapter) return;
         mDialogPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.tablet_download_one), option -> {
@@ -622,6 +636,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
     }
 
     private void appendMarkAsWatchedButton() {
+        if (com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active()) return;
         if (mVideo == null || !mVideo.hasVideo() || !mIsMarkAsWatchedButtonEnabled) {
             return;
         }

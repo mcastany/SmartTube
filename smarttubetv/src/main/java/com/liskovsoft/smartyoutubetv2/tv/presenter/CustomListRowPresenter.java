@@ -1,5 +1,11 @@
 package com.liskovsoft.smartyoutubetv2.tv.presenter;
 
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.Button;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
+import com.liskovsoft.smartyoutubetv2.tv.R;
 import androidx.leanback.widget.ListRowPresenter;
 import androidx.leanback.widget.HorizontalGridView;
 import androidx.leanback.widget.ListRow;
@@ -17,7 +23,7 @@ public class CustomListRowPresenter extends ListRowPresenter {
         if (!TabletUi.enabled(holder.view.getContext())) return;
         HorizontalGridView grid = ((ViewHolder) holder).getGridView();
         Runnable fit = new Runnable() {
-            private int previousWidth;
+            private int previousWidth, previousHeight;
             private ObjectAdapter previousAdapter;
 
             @Override public void run() {
@@ -27,11 +33,13 @@ public class CustomListRowPresenter extends ListRowPresenter {
                 Presenter presenter = adapter.getPresenter(adapter.get(0));
                 if (presenter.getClass() != VideoCardPresenter.class && !(presenter instanceof ShortsCardPresenter)) return;
                 int available = grid.getWidth() - grid.getPaddingLeft() - grid.getPaddingRight();
-                if (available <= 0 || (previousWidth == available && previousAdapter == adapter)) return;
-                previousWidth = available;
-                previousAdapter = adapter;
+                if (available <= 0) return;
                 TabletCardLayout layout = new TabletCardLayout(grid.getContext(), available,
                         grid.getHorizontalSpacing(), presenter instanceof ShortsCardPresenter);
+                if (previousWidth == layout.width && previousHeight == layout.height && previousAdapter == adapter) return;
+                previousWidth = layout.width;
+                previousHeight = layout.height;
+                previousAdapter = adapter;
                 ((VideoCardPresenter) presenter).setGridSize(layout.width, layout.height);
                 grid.setClipToPadding(true);
                 if (grid.getAdapter() != null) grid.getAdapter().notifyDataSetChanged();
@@ -49,6 +57,9 @@ public class CustomListRowPresenter extends ListRowPresenter {
         android.view.View header = holder.getHeaderViewHolder().view;
         android.content.Context context = header.getContext();
         if (!(context instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity) || !TabletUi.enabled(context)) return;
+        holder.view.setVisibility(View.VISIBLE);
+        Button toggle = header.findViewWithTag("home_fold");
+        if (toggle != null) toggle.setVisibility(View.GONE);
         ListRow row = (ListRow)item;
         ObjectAdapter adapter = row.getAdapter();
         if (!(adapter instanceof VideoGroupObjectAdapter) || row.getHeaderItem() == null) return;
@@ -56,7 +67,55 @@ public class CustomListRowPresenter extends ListRowPresenter {
         android.widget.TextView label = header.findViewById(androidx.leanback.R.id.row_header);
         if (label == null && header instanceof android.widget.TextView) label = (android.widget.TextView)header;
         if (label == null) return;
+        label.setTextColor(com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme.of(context).text);
         label.setText(title + "    ›  " + context.getString(com.liskovsoft.smartyoutubetv2.tv.R.string.pad_all_row));
+        header.setContentDescription(label.getText());
+        if (header instanceof LinearLayout && BrowsePresenter.instance(context).isHomeSection()) {
+            LinearLayout container = (LinearLayout)header;
+            if (toggle == null) {
+                container.setOrientation(LinearLayout.HORIZONTAL);
+                container.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                int size = Math.round(48 * context.getResources().getDisplayMetrics().density);
+                toggle = new Button(context,null,android.R.attr.borderlessButtonStyle);
+                toggle.setTag("home_fold");
+                toggle.setPadding(0,0,0,0);
+                toggle.setTextColor(com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme.of(context).muted);
+                toggle.setTextSize(21);
+                container.addView(toggle,new LinearLayout.LayoutParams(size,size));
+            }
+            toggle.setVisibility(View.VISIBLE);
+            String owner = AppPrefs.instance(context).tabletAccountKey("folded_rows");
+            android.content.SharedPreferences prefs = context.getSharedPreferences(owner,0);
+            Button fold = toggle;
+            Runnable apply = () -> {
+                boolean collapsed = prefs.getBoolean(title,false);
+                holder.view.setVisibility(collapsed ? View.GONE : View.VISIBLE);
+                fold.setText(collapsed ? "+" : "−");
+                fold.setContentDescription(context.getString(collapsed ? R.string.pad_expand_home :
+                        R.string.pad_collapse_home,title));
+            };
+            apply.run();
+            fold.setOnClickListener(v -> {
+                if (!owner.equals(AppPrefs.instance(context).tabletAccountKey("folded_rows"))) return;
+                if (prefs.getBoolean(title,false)) prefs.edit().remove(title).apply();
+                else prefs.edit().putBoolean(title,true).apply();
+                int[] before = new int[2];
+                header.getLocationInWindow(before);
+                apply.run();
+                android.view.ViewParent ancestor = header.getParent();
+                while (ancestor != null && !(ancestor instanceof androidx.leanback.widget.VerticalGridView))
+                    ancestor = ancestor.getParent();
+                if (ancestor instanceof androidx.leanback.widget.VerticalGridView) {
+                    androidx.leanback.widget.VerticalGridView rows = (androidx.leanback.widget.VerticalGridView)ancestor;
+                    rows.postOnAnimation(() -> rows.postOnAnimation(() -> {
+                        if (!header.isAttachedToWindow() || holder.getRow()!=row) return;
+                        int[] after = new int[2];
+                        header.getLocationInWindow(after);
+                        rows.scrollBy(0,after[1]-before[1]);
+                    }));
+                }
+            });
+        }
         header.setOnClickListener(v ->
                 ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity)context)
                         .showShelf(title,(VideoGroupObjectAdapter)adapter));

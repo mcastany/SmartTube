@@ -74,6 +74,15 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         View root = super.onCreateView(inflater, container, savedInstanceState);
 
+        if (com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active()) {
+            android.widget.EditText query = root.findViewById(androidx.leanback.R.id.lb_search_text_editor);
+            if (query!=null) {
+                query.setSaveEnabled(false);
+                query.setImeOptions(query.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+                if (android.os.Build.VERSION.SDK_INT>=26)
+                    query.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            }
+        }
         mProgressBarManager.setRootView((ViewGroup) root);
 
         return root;
@@ -188,7 +197,10 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
         }
     }
 
+    private int suggestionRevision;
+
     protected void loadSearchTags(String searchQuery) {
+        suggestionRevision++;
         searchTaggedPosts(searchQuery);
     }
 
@@ -205,7 +217,9 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
         }
 
         String query = adapter.getAdapterOptions().get(PaginationAdapter.KEY_TAG);
+        int revision = suggestionRevision;
         mSearchTagsProvider.search(query, results -> {
+            if (isTabletSearch() && revision != suggestionRevision) return;
             if (isTabletSearch() && (!isAdded() || !android.text.TextUtils.equals(query, getSearchBarText()))) return;
             adapter.addAllItems(results);
             attachAdapter(0, adapter);
@@ -267,6 +281,7 @@ public abstract class SearchTagsFragmentBase extends SearchSupportFragment
     }
 
     protected void clearTags() {
+        suggestionRevision++;
         if (containsAdapter(mSearchTagsAdapter)) {
             detachAdapter(0);
         }

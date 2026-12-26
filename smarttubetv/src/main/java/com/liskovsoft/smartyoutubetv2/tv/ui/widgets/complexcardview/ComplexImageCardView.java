@@ -17,6 +17,65 @@ public class ComplexImageCardView extends ImageCardView {
     private Handler mHandler;
     private boolean mIsCardTextAutoScrollEnabled;
     private boolean mIsBadgeEnabled;
+    private String holdUrl;
+    private boolean touching;
+    private android.widget.ImageView heldPreview;
+
+    public void bindHoldPreview(String url) {
+        endHold();
+        holdUrl = url;
+    }
+
+    private void endHold() {
+        touching = false;
+        if (heldPreview == null) return;
+        com.bumptech.glide.Glide.with(getContext().getApplicationContext()).clear(heldPreview);
+        mComplexImageView.removeView(heldPreview);
+        heldPreview = null;
+    }
+
+    @Override public boolean onTouchEvent(android.view.MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN:
+                touching = holdUrl != null;
+                break;
+            case android.view.MotionEvent.ACTION_UP:
+            case android.view.MotionEvent.ACTION_CANCEL:
+                endHold();
+                break;
+        }
+        return super.onTouchEvent(event);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        endHold();
+        super.onDetachedFromWindow();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused) endHold();
+    }
+
+    private boolean showHeldPreview() {
+        Context context = getContext();
+        if (!touching || holdUrl == null || !holdUrl.startsWith("https://") ||
+                !context.getSharedPreferences("tablet_ui",0).getBoolean("holdPreview",false) ||
+                com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active() ||
+                com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.localOnly(context) ||
+                com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.disconnected(context) ||
+                com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(context).isChildModeEnabled()) return false;
+        if (heldPreview != null) return true;
+        // Rich thumbnails have no audio track and never take over the active player.
+        heldPreview = new android.widget.ImageView(context);
+        heldPreview.setScaleType(ScaleType.CENTER_CROP);
+        heldPreview.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        mComplexImageView.addView(heldPreview,new android.widget.RelativeLayout.LayoutParams(
+                mComplexImageView.getWidth(),mComplexImageView.getHeight()));
+        com.bumptech.glide.Glide.with(context.getApplicationContext()).load(holdUrl)
+                .into(heldPreview);
+        return true;
+    }
 
     public ComplexImageCardView(Context context) {
         super(context);
@@ -113,11 +172,12 @@ public class ComplexImageCardView extends ImageCardView {
     public boolean performLongClick() {
         mComplexImageView.stopPlayback(true);
 
-        return super.performLongClick();
+        return showHeldPreview() || super.performLongClick();
     }
 
     private void enableVideoPreview(boolean selected) {
-        if (selected) {
+        if (selected && !(holdUrl != null && getContext().getSharedPreferences("tablet_ui",0)
+                .getBoolean("holdPreview",false))) {
             mComplexImageView.startPlayback();
         } else {
             mComplexImageView.stopPlayback();

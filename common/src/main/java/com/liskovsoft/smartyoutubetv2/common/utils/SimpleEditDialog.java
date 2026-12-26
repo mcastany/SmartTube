@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.common.utils;
 
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData;
 import android.text.InputType;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -36,7 +37,20 @@ public class SimpleEditDialog {
         show(context, dialogTitle, dialogTitle, defaultValue, onChange, onDismiss, true);
     }
 
+    private static final java.util.concurrent.ExecutorService PASSWORD_WORKER =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    public static void showAccountPassword(Context context,AccountsData.PasswordRequest request,Runnable success) {
+        String title = context.getString(R.string.enter_account_password);
+        show(context,title,title,null,null,null,true,request,success);
+    }
+
     private static void show(Context context, String dialogTitle, String dialogHint, String defaultValue, OnChange onChange, Runnable onDismiss, boolean isPassword) {
+        show(context,dialogTitle,dialogHint,defaultValue,onChange,onDismiss,isPassword,null,null);
+    }
+
+    private static void show(Context context,String dialogTitle,String dialogHint,String defaultValue,OnChange onChange,
+                             Runnable onDismiss,boolean isPassword,AccountsData.PasswordRequest request,Runnable success) {
         AlertDialog.Builder builder = new AlertDialog.Builder(context, R.style.AppDialog);
         LayoutInflater inflater = LayoutInflater.from(context);
         View contentView = inflater.inflate(R.layout.simple_edit_dialog, null);
@@ -44,6 +58,8 @@ public class SimpleEditDialog {
         EditText editField = contentView.findViewById(R.id.simple_edit_value);
         if (isPassword) {
             editField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            editField.setSaveEnabled(false);
+            editField.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         }
         KeyHelpers.fixShowKeyboard(editField);
 
@@ -96,6 +112,41 @@ public class SimpleEditDialog {
             if (newValue.isEmpty()) {
                 // Empty fields not allowed
                 editField.setHint(R.string.enter_value);
+                return;
+            }
+
+            if (request != null) {
+                if (!view.isEnabled()) return;
+                if (!request.current()) { configDialog.dismiss(); return; }
+                view.setEnabled(false);
+                editField.setEnabled(false);
+                editField.setText("");
+                editField.setHint(R.string.pad_password_busy);
+                PASSWORD_WORKER.execute(() -> {
+                    Runnable commit = null;
+                    boolean error = false;
+                    try { commit = request.prepare(newValue); }
+                    catch (RuntimeException unavailable) { error = true; }
+                    Runnable accepted = commit;
+                    int message = error ? R.string.pad_password_failed : R.string.pad_password_invalid;
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                        if (!configDialog.isShowing() || !view.isAttachedToWindow()) return;
+                        if (context instanceof android.app.Activity && (((android.app.Activity)context).isFinishing() ||
+                                ((android.app.Activity)context).isDestroyed())) return;
+                        if (!request.current()) { configDialog.dismiss(); return; }
+                        if (accepted != null) {
+                            accepted.run();
+                            configDialog.dismiss();
+                            success.run();
+                        } else {
+                            view.setEnabled(true);
+                            editField.setEnabled(true);
+                            editField.setHint(dialogHint);
+                            editField.setError(context.getString(message));
+                            editField.requestFocus();
+                        }
+                    });
+                });
                 return;
             }
 

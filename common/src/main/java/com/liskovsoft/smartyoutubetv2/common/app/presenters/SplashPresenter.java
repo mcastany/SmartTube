@@ -132,8 +132,8 @@ public class SplashPresenter extends BasePresenter<SplashView> {
     private void checkAccountPassword() {
         AccountsData data = AccountsData.instance(getContext());
         // Block even if the password was accepted before
-        if (data.getAccountPassword() != null) {
-            data.setPasswordAccepted(false);
+        if (data.hasAccountPassword()) {
+            data.resetPasswordAcceptance();
             PlaybackPresenter.instance(getContext()).forceFinish();
             BrowsePresenter.instance(getContext()).updateSections();
         }

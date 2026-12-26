@@ -7,6 +7,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.BrowseSection;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 
 public interface BrowseView {
+    default void offerUndo(Runnable undo) {}
     void addSection(int index, BrowseSection section);
     void removeSection(BrowseSection category);
     void removeAllSections();

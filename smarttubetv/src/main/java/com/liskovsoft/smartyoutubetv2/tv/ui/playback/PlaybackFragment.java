@@ -1,6 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
-import android.media.session.PlaybackState;
+import com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme;
 import android.os.Build.VERSION;
 import android.os.Bundle;
 import android.support.v4.media.MediaMetadataCompat;
@@ -107,18 +107,38 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private SimpleExoPlayer mPlayer;
     private android.view.SurfaceHolder.Callback videoOutput;
     private android.view.SurfaceHolder floatingOutput;
+    private Runnable finishHandoff;
+
+    void restoreFullVideo(Runnable detach) {
+        if (floatingOutput == null || videoOutput == null) {
+            routeVideo(null);
+            detach.run();
+            return;
+        }
+        finishHandoff = detach;
+        // The new activity may resume before its surface exists. Keep the old surface alive
+        // until ExoPlayer has accepted the full-size one.
+        super.setSurfaceHolderCallback(routedOutput);
+    }
+
+    private void endHandoff() {
+        Runnable done = finishHandoff;
+        finishHandoff = null;
+        if (done != null) done.run();
+    }
 
     private final android.view.SurfaceHolder.Callback routedOutput = new android.view.SurfaceHolder.Callback() {
         @Override public void surfaceCreated(android.view.SurfaceHolder holder) {
-            if (videoOutput == null || (floatingOutput != null && holder != floatingOutput)) return;
-            videoOutput.surfaceCreated(holder);
-            if (holder == floatingOutput) resetFloatingFrames();
-            // A paused decoder otherwise keeps its last frame on the previous surface.
-            if (mPlayer != null && !mPlayer.getPlayWhenReady() && mPlayer.getDuration() > 0) {
-                // ExoPlayer skips seeks to the exact current millisecond.
-                long position = mPlayer.getCurrentPosition();
-                mPlayer.seekTo(position == 0 ? 1 : position - 1);
+            if (videoOutput == null) return;
+            if (floatingOutput != null && holder != floatingOutput) {
+                if (finishHandoff == null) return;
+                floatingOutput.removeCallback(this);
+                floatingOutput = null;
             }
+            videoOutput.surfaceCreated(holder);
+            if (floatingOutput == null) endHandoff();
+            if (holder == floatingOutput) resetFloatingFrames();
+            if (mPlayer != null && !mPlayer.getPlayWhenReady()) redrawAtCurrentPosition();
         }
 
         @Override public void surfaceChanged(android.view.SurfaceHolder holder, int format, int width, int height) {
@@ -146,12 +166,63 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         }
     }
 
+    private DefaultTrackSelector floatingSelector;
+    private final java.util.BitSet mutedRenderers = new java.util.BitSet();
+
+    void audioMini(boolean enabled) {
+        if (mPlayer == null || floatingSelector == null) return;
+        DefaultTrackSelector.ParametersBuilder parameters = floatingSelector.buildUponParameters();
+        boolean changed = false;
+        for (int i=0;i<mPlayer.getRendererCount();i++) {
+            if (mPlayer.getRendererType(i) != com.google.android.exoplayer2.C.TRACK_TYPE_VIDEO) continue;
+            boolean disabled = floatingSelector.getParameters().getRendererDisabled(i);
+            if (enabled && !disabled) {
+                mutedRenderers.set(i);
+                parameters.setRendererDisabled(i,true);
+                changed = true;
+            } else if (!enabled && mutedRenderers.get(i)) {
+                mutedRenderers.clear(i);
+                parameters.setRendererDisabled(i,false);
+                changed = true;
+            }
+        }
+        if (changed) floatingSelector.setParameters(parameters);
+    }
+
+    private void redrawAtCurrentPosition() {
+        if (mPlayer == null || !mPlayer.isCurrentWindowSeekable() || mPlayer.getDuration() <= 1
+                || mPlayer.getPlaybackState() == Player.STATE_ENDED || !mutedRenderers.isEmpty()) return;
+        long position = mPlayer.getCurrentPosition();
+        com.google.android.exoplayer2.SeekParameters previous = mPlayer.getSeekParameters();
+        try {
+            // ExoPlayer ignores a seek to the same millisecond. Avoid snapping to a distant sync frame.
+            mPlayer.setSeekParameters(com.google.android.exoplayer2.SeekParameters.EXACT);
+            mPlayer.seekTo(position == 0 ? 1 : position - 1);
+        } finally {
+            mPlayer.setSeekParameters(previous);
+        }
+    }
+
+    private int handoffFrames;
+    private long handoffStart;
+    boolean awaitingFrame() {
+        if (mPlayer == null || floatingOutput == null || !mutedRenderers.isEmpty()) return false;
+        if (android.os.SystemClock.elapsedRealtime()-handoffStart > 3000) return false;
+        com.google.android.exoplayer2.decoder.DecoderCounters counters = mPlayer.getVideoDecoderCounters();
+        if (counters == null) return false;
+        counters.ensureUpdated();
+        return counters.renderedOutputBufferCount == handoffFrames;
+    }
+
     private int lastFloatingFrame;
     private long floatingProgressStart;
     private boolean retriedFloatingOutput;
 
     private void resetFloatingFrames() {
         lastFloatingFrame = -1;
+        handoffStart = android.os.SystemClock.elapsedRealtime();
+        com.google.android.exoplayer2.decoder.DecoderCounters counters = mPlayer == null ? null : mPlayer.getVideoDecoderCounters();
+        handoffFrames = counters == null ? 0 : counters.renderedOutputBufferCount;
         retriedFloatingOutput = false;
     }
 
@@ -174,7 +245,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             retriedFloatingOutput = true;
             mPlayer.clearVideoSurface();
             videoOutput.surfaceCreated(holder);
-            if (mPlayer.isCurrentWindowSeekable()) mPlayer.seekTo(position - 1);
+            redrawAtCurrentPosition();
         }
     }
 
@@ -186,6 +257,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
 
     void routeVideo(android.view.SurfaceHolder output) {
+        endHandoff();
         if (floatingOutput == output) return;
         if (floatingOutput != null) floatingOutput.removeCallback(routedOutput);
         super.setSurfaceHolderCallback(null);
@@ -231,7 +303,30 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
 
     void chooseSpeed() {
-        mPlaybackPresenter.onButtonClicked(R.id.action_video_speed, getButtonState(R.id.action_video_speed));
+        if (!isAdded() || getVideo() == null) return;
+        Video playing = getVideo();
+        android.widget.SeekBar slider = new android.widget.SeekBar(requireContext());
+        slider.setMax(55);
+        slider.setProgress(Math.round((getSpeed()-.25f)*20));
+        slider.setContentDescription(getString(R.string.video_speed));
+        int pad = Math.round(24*getResources().getDisplayMetrics().density);
+        slider.setPadding(pad,pad,pad,pad);
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(requireActivity(),R.style.TabletDialog)
+                .setTitle(getString(R.string.video_speed)+" · "+getSpeed()+"×").setView(slider)
+                .setNegativeButton(android.R.string.cancel,null)
+                .setNeutralButton("1×",(d,i) -> {
+                    if (isAdded() && getVideo() == playing) setSpeed(1f);
+                }).setPositiveButton(android.R.string.ok,(d,i) -> {
+                    if (isAdded() && getVideo() == playing) setSpeed((slider.getProgress()+5)/20f);
+                }).create();
+        slider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            public void onStartTrackingTouch(android.widget.SeekBar bar) {}
+            public void onStopTrackingTouch(android.widget.SeekBar bar) {}
+            public void onProgressChanged(android.widget.SeekBar bar,int progress,boolean user) {
+                dialog.setTitle(getString(R.string.video_speed)+" · "+(progress+5)/20f+"×");
+            }
+        });
+        dialog.show();
     }
 
     void chooseCaptions() {
@@ -389,6 +484,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         }
 
         // NOTE: don't move this into another place! Multiple components rely on it.
+        refreshTouchOptions();
         mPlaybackPresenter.onViewResumed();
 
         showHideWidgets(true); // PIP mode fix
@@ -445,6 +541,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         Video video = getVideo();
         return video != null && (video.isShorts || video.belongsToShorts()) && getView() != null
                 && (!isOverlayShown() || (!isSuggestionsShown() && !hitsControl(getView(),x,y)));
+    }
+
+    androidx.leanback.widget.PlaybackSeekDataProvider touchPreviews() {
+        return mPlayerGlue == null ? null : mPlayerGlue.getSeekProvider();
     }
 
     void resetTabletGestures() {
@@ -695,8 +795,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         }
         mPlayerInitializer.release();
         // Fix access calls when player isn't initialized
+        endHandoff();
         mExoPlayerController.release();
         mPlayer = null;
+        floatingSelector = null;
         mSubtitleManager = null;
         if (mYouTubeOverlay != null) {
             mYouTubeOverlay
@@ -734,6 +836,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private void createPlayer() {
         // Use default or pass your bandwidthMeter here: bandwidthMeter = new DefaultBandwidthMeter.Builder(getContext()).build()
         DefaultTrackSelector trackSelector = new RestoreTrackSelector(new AdaptiveTrackSelection.Factory());
+        floatingSelector = trackSelector;
+        mutedRenderers.clear();
         mExoPlayerController.setTrackSelector(trackSelector);
 
         DefaultRenderersFactory renderersFactory = new CustomOverridesRenderersFactory(getContext());
@@ -808,6 +912,13 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         setPixelRatio(getPlayerTweaksData().getPixelRatio());
     }
 
+    private void refreshTouchOptions() {
+        if (mYouTubeOverlay == null || !isAdded()) return;
+        boolean tablet = com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext());
+        mYouTubeOverlay.seekSeconds(tablet ? TouchControls.seconds(requireContext()) : getPlayerData().getSeekIncrementMs() / 1_000);
+        mYouTubeOverlay.setReducedMotion(tablet && TabletTheme.duration(mYouTubeOverlay,1) == 0);
+    }
+
     private void initializeDoubleTapHandler() {
         if (getContext() == null || getView() == null || !Helpers.isTouchSupported(getContext())) {
             return;
@@ -822,14 +933,13 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             }
         }
 
+        refreshTouchOptions();
         mDoubleTapPlayerAdapter = new DoubleTapPlayerAdapter(getView());
         mDoubleTapPlayerAdapter.onSingleTap(event -> toggleVideoControls());
         mDoubleTapPlayerAdapter.controller(mYouTubeOverlay);
         mYouTubeOverlay
                 .player(mPlayer)
                 .playerView(mDoubleTapPlayerAdapter)
-                .seekSeconds(com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(getContext())
-                        ? 10 : getPlayerData().getSeekIncrementMs() / 1_000)
                 .performListener(new PerformListener() {
             @Override
             public void onAnimationStart() {
@@ -843,21 +953,15 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
             @Override
             public Boolean shouldForward(@NonNull Player player, @NonNull DoubleTapPlayerView playerView, float posX) {
-                if (player.getPlaybackState() == PlaybackState.STATE_ERROR ||
-                        player.getPlaybackState() == PlaybackState.STATE_NONE ||
-                        player.getPlaybackState() == PlaybackState.STATE_STOPPED) {
-
-                    playerView.cancelInDoubleTapMode();
-                    return false;
+                Boolean direction = null;
+                if (isAdded() && player.getPlaybackState() != Player.STATE_IDLE && player.isCurrentWindowSeekable()
+                        && (!com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())
+                        || TouchControls.enabled(requireContext(),"doubleSeek"))) {
+                    direction = com.liskovsoft.smartyoutubetv2.common.app.presenters.TabletPolicy.seekDirection(
+                            posX,playerView.getPlayerWidth(),player.getCurrentPosition(),player.getDuration());
                 }
-
-                if (player.getCurrentPosition() > 500 && posX < playerView.getPlayerWidth() * 0.35)
-                    return false;
-
-                if (player.getCurrentPosition() < player.getDuration() && posX > playerView.getPlayerWidth() * 0.65)
-                    return true;
-
-                return false;
+                if (direction == null) playerView.cancelInDoubleTapMode();
+                return direction;
             }
         });
     }
@@ -1376,8 +1480,25 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         return mExoPlayerController.getVolume();
     }
 
+    private float shortVolume = .5f;
+
+    void toggleShortMute() {
+        if (!isAdded() || getVideo() == null) return;
+        boolean mute = getVolume() > 0;
+        if (mute) shortVolume = getVolume();
+        requireContext().getSharedPreferences("tablet_ui",0).edit().putBoolean("shortsMuted",mute).apply();
+        mExoPlayerController.setVolume(mute ? 0 : shortVolume);
+    }
+
     @Override
     public void setVolume(float volume) {
+        Video video = getVideo();
+        if (volume > 0 && isAdded() && video != null && (video.isShorts || video.belongsToShorts())
+                && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())
+                && requireContext().getSharedPreferences("tablet_ui",0).getBoolean("shortsMuted",false)) {
+            shortVolume = volume;
+            volume = 0;
+        }
         mExoPlayerController.setVolume(volume);
     }
 
@@ -1483,9 +1604,15 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         return isControlsOverlayVisible() && !browsingRows && getPlayerRowIndex() == 0;
     }
 
+    private boolean animateControls() {
+        View view = getView();
+        return mIsUIAnimationsEnabled && (view == null ||
+                !com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(view.getContext()) || TabletTheme.duration(view,1) > 0);
+    }
+
     @Override
     public void showControlsOverlay(boolean runAnimation) {
-        super.showControlsOverlay(mIsUIAnimationsEnabled);
+        super.showControlsOverlay(animateControls());
         if (getActivity() != null) getActivity().getWindow().getDecorView().requestLayout();
 
         // Do throttle. Called so many times. Rely on boxing because initial state is unknown.
@@ -1509,7 +1636,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     @Override
     public void hideControlsOverlay(boolean runAnimation) {
         browsingRows = false;
-        super.hideControlsOverlay(mIsUIAnimationsEnabled);
+        super.hideControlsOverlay(animateControls());
         if (getActivity() != null) getActivity().getWindow().getDecorView().requestLayout();
 
         // Do throttle. Called so many times. Rely on boxing because initial state is unknown.

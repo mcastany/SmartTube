@@ -200,7 +200,7 @@ public class VideoGroup {
 
     public List<Video> getVideos() {
         // Use refinePage to filter or sort before delivering the page to an adapter.
-        return Collections.unmodifiableList(mVideos);
+        return mVideos == null ? Collections.emptyList() : Collections.unmodifiableList(mVideos);
     }
 
     public String getTitle() {
@@ -474,6 +474,9 @@ public class VideoGroup {
         if (mVideos == null) {
             mVideos = new ArrayList<>();
         }
+
+        if (!video.isChapter && (video.isShorts || getType() == MediaGroup.TYPE_SHORTS)
+                && com.liskovsoft.smartyoutubetv2.common.app.presenters.ShortsPolicy.hidden(GlobalPreferences.context())) return;
 
         // Group position in multi-grid fragments
         video.groupPosition = mPosition;

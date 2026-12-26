@@ -70,6 +70,19 @@ class YouTubeOverlay(context: Context, private val attrs: AttributeSet?) :
         }
     }
 
+    var reducedMotion = false
+    private val hideStaticFeedback = Runnable {
+        performListener?.onAnimationEnd()
+        visibility = View.GONE
+        secondsView.visibility = View.INVISIBLE
+        secondsView.seconds = 0
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(hideStaticFeedback)
+        super.onDetachedFromWindow()
+    }
+
     /**
      * Sets all optional XML attributes and defaults
      */
@@ -338,6 +351,24 @@ class YouTubeOverlay(context: Context, private val attrs: AttributeSet?) :
         if (player == null || playerView == null) return
 
         val shouldForward = performListener?.shouldForward(player!!, playerView!!, posX)
+
+        removeCallbacks(hideStaticFeedback)
+        if (reducedMotion) {
+            if (shouldForward == null) {
+                hideStaticFeedback.run()
+                return
+            }
+            performListener?.onAnimationStart()
+            secondsView.visibility = View.VISIBLE
+            if (secondsView.isForward != shouldForward) {
+                changeConstraints(shouldForward)
+                secondsView.isForward = shouldForward
+                secondsView.seconds = 0
+            }
+            if (shouldForward) forwarding() else rewinding()
+            postDelayed(hideStaticFeedback, 650)
+            return
+        }
 
         // YouTube behavior: show overlay on MOTION_UP
         // But check whether the first double tap is in invalid area

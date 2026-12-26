@@ -40,8 +40,11 @@ public abstract class LeanbackActivity extends MotherActivity {
         super.onCreate(savedInstanceState);
         if (TabletUi.enabled(this)) {
             getTheme().applyStyle(R.style.TabletOverlay,true);
-            getWindow().setStatusBarColor(0xff0c0c10);
-            getWindow().setNavigationBarColor(0xff0c0c10);
+            if (this instanceof TabletNavigationActivity) TabletTheme.of(this).apply(this);
+            else {
+                getWindow().setStatusBarColor(0xff0c0c10);
+                getWindow().setNavigationBarColor(0xff0c0c10);
+            }
         }
         mBackgroundManager = new UriBackgroundManager(this);
         mModeSyncManager = ModeSyncManager.instance();
@@ -191,7 +194,7 @@ public abstract class LeanbackActivity extends MotherActivity {
         if (installBrowseNavigation(bar)) {
             View content = findViewById(android.R.id.content);
             int start = content.getPaddingStart(), bottom = content.getPaddingBottom();
-            bar.setBackgroundColor(0xff151517);
+            bar.setBackgroundColor(TabletTheme.of(this).rail);
             decor.addView(bar, new FrameLayout.LayoutParams(-1, dp(64), Gravity.BOTTOM));
             View.OnLayoutChangeListener resize = (v, l, t, r, b, ol, ot, or, ob) -> {
                 boolean rail = r - l >= dp(740) && r - l > b - t && b - t >= dp(360);

@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.common.exoplayer.controller;
 
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.ViewingLimits;
 import android.content.Context;
 import android.os.Build;
 import android.os.Build.VERSION;
@@ -196,7 +197,7 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
 
     public void setPlayWhenReady(boolean play) {
         if (mPlayer != null) {
-            mPlayer.setPlayWhenReady(play);
+            mPlayer.setPlayWhenReady(play && ViewingLimits.canStart(mContext));
         }
     }
 
@@ -238,6 +239,7 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
     }
     
     public void setPlayer(SimpleExoPlayer player) {
+        ViewingLimits.state(mContext,mPlayer,false);
         mPlayer = player;
         player.addListener(this);
     }
@@ -358,6 +360,7 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
 
     @Override
     public void onPlayerError(ExoPlaybackException error) {
+        ViewingLimits.state(mContext,mPlayer,false);
         Log.e(TAG, "onPlayerError: " + error);
 
         // NOTE: Player is released at this point. So, there is no sense to restore the playback here.
@@ -374,6 +377,7 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
         }
 
         boolean isPlayPressed = Player.STATE_READY == playbackState && playWhenReady;
+        if (!ViewingLimits.state(mContext,mPlayer,isPlayPressed)) return;
         boolean isPausePressed = Player.STATE_READY == playbackState && !playWhenReady;
         boolean isPlaybackEnded = Player.STATE_ENDED == playbackState && playWhenReady;
         boolean isBuffering = Player.STATE_BUFFERING == playbackState && playWhenReady;
@@ -540,6 +544,7 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
         }
 
         try {
+            ViewingLimits.state(mContext,mPlayer,false);
             mPlayer.removeListener(this);
             mPlayer.stop(true); // Cause input lags due to high cpu load?
             mPlayer.clearVideoSurface();

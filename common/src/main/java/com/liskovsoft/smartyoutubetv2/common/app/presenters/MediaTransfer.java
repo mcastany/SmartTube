@@ -6,6 +6,7 @@ import java.net.HttpURLConnection;
 final class MediaTransfer {
     interface Progress {
         void report(long bytes, long total) throws IOException;
+        default void throttle(int bytes) throws IOException {}
         default void restarting() {}
     }
 
@@ -50,6 +51,7 @@ final class MediaTransfer {
                 long received = offset;
                 int count;
                 while ((count = in.read(buffer)) != -1) {
+                    progress.throttle(count);
                     out.write(buffer, 0, count);
                     received += count;
                     progress.report(received, expected);

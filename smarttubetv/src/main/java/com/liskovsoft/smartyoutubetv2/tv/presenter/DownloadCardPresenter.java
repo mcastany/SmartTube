@@ -33,7 +33,7 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
         view.setMainImageDimensions(size.first, size.second);
         styleTabletCard(view);
         view.setTitleText(card.title);
-        view.setContentText((card.size.isEmpty() ? statusLabel(context, card.status) + (card.estimate.isEmpty() ? "" : " · " + card.estimate) : card.size + (card.tracks.isEmpty() ? "" : " · " + card.tracks)) + (card.channel.isEmpty() ? "" : " • " + card.channel));
+        view.setContentText((card.dueSoon ? card.cleanupLabel+" · " : "") + (card.size.isEmpty() ? statusLabel(context, card.status) + (card.estimate.isEmpty() ? "" : " · " + card.estimate) : card.size + (card.tracks.isEmpty() ? "" : " · " + card.tracks)) + (card.channel.isEmpty() ? "" : " • " + card.channel));
         view.setBadgeText(card.kept ? "★ " + card.duration : card.duration);
         view.setBadgeColor(0xe6000000);
         view.setProgress(card.status.endsWith("%")
@@ -55,7 +55,7 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
                             .setTitle(card.active ? context.getString(R.string.tablet_cancel_prompt) : context.getString(R.string.tablet_delete_prompt))
                             .setMessage(card.title).setNegativeButton(context.getString(R.string.tablet_keep), null)
                             .setPositiveButton(action, (d, which) -> card.remove(context)).show();
-                } else if (card.active && index == 1) {
+                } else if (card.canPrioritize() && index == 1) {
                     card.prioritize();
                 } else if (index == 2 && context instanceof BrowseActivity) {
                     ((BrowseActivity)context).openLibrary("",true,card.key());

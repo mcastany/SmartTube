@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme;
 import android.graphics.Color;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -40,7 +41,7 @@ final class ShelfGrid extends LinearLayout {
         super(host);
         this.source = source;
         this.browse = browse;
-        setBackgroundColor(Color.BLACK);
+        setBackgroundColor(TabletTheme.of(host).background);
         setClickable(true);
         setOrientation(VERTICAL);
         setPadding(dp(12),dp(10),dp(12),0);
@@ -48,14 +49,14 @@ final class ShelfGrid extends LinearLayout {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         ImageButton up = new ImageButton(host,null,android.R.attr.borderlessButtonStyle);
         up.setImageResource(androidx.appcompat.R.drawable.abc_ic_ab_back_material);
-        up.setColorFilter(Color.WHITE);
+        up.setColorFilter(TabletTheme.of(host).text);
         up.setContentDescription(host.getString(R.string.tablet_back));
         up.setOnClickListener(v -> back.run());
         bar.addView(up,dp(52),dp(52));
         TextView heading = new TextView(host);
         heading.setText(title);
         heading.setTextSize(21);
-        heading.setTextColor(Color.WHITE);
+        heading.setTextColor(TabletTheme.of(host).text);
         heading.setMaxLines(2);
         bar.addView(heading);
         addView(bar,-1,-2);

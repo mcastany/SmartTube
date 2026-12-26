@@ -762,6 +762,14 @@ public class SearchBar extends RelativeLayout {
         }
     }
 
+    private Integer editorColor, editorHintColor;
+
+    public void setEditorColors(int text,int hint) {
+        editorColor = text;
+        editorHintColor = hint;
+        if (mSearchTextEditor != null) updateUi(hasFocus());
+    }
+
     void updateUi(boolean hasFocus) {
         if (hasFocus) {
             mBarBackground.setAlpha(mBackgroundSpeechAlpha);
@@ -778,6 +786,10 @@ public class SearchBar extends RelativeLayout {
             mSearchTextEditor.setHintTextColor(mTextHintColor);
         }
 
+        if (editorColor != null) {
+            mSearchTextEditor.setTextColor(editorColor);
+            mSearchTextEditor.setHintTextColor(editorHintColor);
+        }
         updateHint();
     }
 

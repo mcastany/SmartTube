@@ -46,6 +46,7 @@ public class CrashRestorer {
     }
 
     public void persistVideo(Bundle outState, Video currentVideo) {
+        if (com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active()) return;
         if (currentVideo == null) { // multiple crashes without user interaction
             currentVideo = mSelectedVideo;
         }
