@@ -34,6 +34,10 @@ public class SignInPresenter extends BasePresenter<SignInView> {
     @Override
     public void onViewDestroyed() {
         super.onViewDestroyed();
+        if (mPresenter != null) {
+            mPresenter.onViewDestroyed();
+            mPresenter = null;
+        }
         unhold();
     }
 

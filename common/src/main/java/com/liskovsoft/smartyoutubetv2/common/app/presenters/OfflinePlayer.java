@@ -74,6 +74,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         setContentView(root);
         selector = new com.google.android.exoplayer2.trackselection.DefaultTrackSelector();
         player = ExoPlayerFactory.newSimpleInstance(this,selector);
+        player.setAudioAttributes(com.google.android.exoplayer2.audio.AudioAttributes.DEFAULT, true);
         video.setPlayer(player);
         DefaultDataSourceFactory factory = new DefaultDataSourceFactory(this,"SmartTube");
         MediaSource media = new ProgressiveMediaSource.Factory(factory).createMediaSource(Uri.fromFile(file));

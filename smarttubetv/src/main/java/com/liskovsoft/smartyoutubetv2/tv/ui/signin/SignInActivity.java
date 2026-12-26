@@ -10,7 +10,12 @@ public class SignInActivity extends LeanbackActivity {
         super.onCreate(savedInstanceState);
 
         if (null == savedInstanceState) {
-            GuidedStepSupportFragment.addAsRoot(this, new SignInFragment(), android.R.id.content);
+            if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this)) {
+                getSupportFragmentManager().beginTransaction()
+                        .replace(android.R.id.content, new TouchSignInFragment()).commit();
+            } else {
+                GuidedStepSupportFragment.addAsRoot(this, new SignInFragment(), android.R.id.content);
+            }
         }
     }
 

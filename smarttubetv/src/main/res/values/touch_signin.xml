@@ -1,0 +1,14 @@
+<resources>
+    <string name="touch_login_title">Sign in to SmartTube</string>
+    <string name="touch_login_intro">Choose your account in the browser, approve access, then come back here.</string>
+    <string name="touch_login_open">Continue with YouTube</string>
+    <string name="touch_login_google">Continue with Google</string>
+    <string name="touch_login_manual">If asked for a code, copy this one or enter it at %1$s.</string>
+    <string name="touch_login_copy">Copy code</string>
+    <string name="touch_login_copied">Copied</string>
+    <string name="touch_login_waiting">Waiting for confirmation…</string>
+    <string name="touch_login_retry">Get a new code</string>
+    <string name="touch_login_error">Couldn’t get a code. Check your connection and try again.</string>
+    <string name="touch_login_browser">Open %1$s in your browser and enter the code above.</string>
+    <string name="touch_login_cancel">Cancel</string>
+</resources>

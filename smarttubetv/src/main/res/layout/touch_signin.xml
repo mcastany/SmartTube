@@ -1,0 +1,63 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true" android:background="#111216" android:fitsSystemWindows="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:orientation="vertical" android:padding="24dp">
+        <LinearLayout android:id="@+id/login_panel"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:gravity="center_horizontal">
+            <ImageView android:layout_width="64dp" android:layout_height="64dp"
+                android:src="@mipmap/app_icon" android:importantForAccessibility="no" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="18dp" android:text="@string/touch_login_title"
+                android:textSize="26sp" android:fontFamily="sans-serif-medium"
+                android:textColor="#FFFFFF" android:gravity="center" />
+            <TextView android:id="@+id/login_intro"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="10dp" android:text="@string/touch_login_intro"
+                android:textColor="#C5C6D0" android:textSize="16sp" android:lineSpacingExtra="3dp"
+                android:gravity="center" android:accessibilityLiveRegion="polite" />
+            <ProgressBar android:id="@+id/login_loading" android:layout_width="32dp"
+                android:layout_height="32dp" android:layout_marginTop="24dp"
+                android:indeterminateTint="#FFFFFF" />
+            <Button android:id="@+id/login_open" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:minHeight="54dp"
+                android:layout_marginTop="26dp" android:background="@drawable/touch_login_primary"
+                android:textAllCaps="false" android:textSize="17sp" android:textColor="#14151A"
+                android:padding="12dp" android:text="@string/touch_login_open" />
+            <TextView android:id="@+id/login_manual" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="24dp"
+                android:textColor="#B6B7C1" android:textSize="14sp" android:gravity="center" />
+            <LinearLayout android:id="@+id/login_code_panel"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:gravity="center"
+                android:orientation="vertical" android:paddingTop="16dp"
+                android:background="@drawable/touch_login_secondary">
+                <TextView android:id="@+id/login_code"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:textColor="#FFFFFF" android:fontFamily="monospace"
+                    android:gravity="center" android:textSize="23sp" android:letterSpacing="0.08"
+                    android:saveEnabled="false" />
+                <Button android:id="@+id/login_copy" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:minHeight="48dp"
+                    android:text="@string/touch_login_copy" android:textColor="#DBDCE6"
+                    android:textSize="15sp" android:textAllCaps="false"
+                    android:background="?android:attr/selectableItemBackground" />
+            </LinearLayout>
+            <TextView android:id="@+id/login_status" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:gravity="center"
+                android:layout_marginTop="16dp" android:textColor="#C5C6D0"
+                android:textSize="15sp" android:accessibilityLiveRegion="polite" />
+            <Button android:id="@+id/login_retry" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:minHeight="48dp"
+                android:layout_marginTop="8dp" android:text="@string/touch_login_retry"
+                android:textColor="#FFFFFF" android:textSize="15sp" android:textAllCaps="false"
+                android:background="?android:attr/selectableItemBackground" android:paddingHorizontal="16dp" />
+            <Button android:id="@+id/login_cancel" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:minHeight="48dp"
+                android:text="@string/touch_login_cancel" android:textColor="#B6B7C1"
+                android:textSize="15sp" android:textAllCaps="false"
+                android:background="?android:attr/selectableItemBackground" android:paddingHorizontal="16dp" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

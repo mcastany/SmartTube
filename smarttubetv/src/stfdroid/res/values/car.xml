@@ -1,0 +1,13 @@
+<resources>
+    <string name="car_resume">Continue listening</string>
+    <string name="car_subscriptions">Subscriptions</string>
+    <string name="car_lists">Playlists</string>
+    <string name="car_downloads">Downloads</string>
+    <string name="car_error">Audio unavailable</string>
+    <string name="car_empty">No results</string>
+    <string name="car_channel">Audio playback</string>
+    <string name="car_play">Play</string>
+    <string name="car_pause">Pause</string>
+    <string name="car_next">Next</string>
+    <string name="car_previous">Previous</string>
+</resources>
