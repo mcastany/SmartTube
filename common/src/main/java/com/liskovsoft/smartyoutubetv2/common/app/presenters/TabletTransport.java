@@ -1,4 +1,4 @@
-package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
+package com.liskovsoft.smartyoutubetv2.common.app.presenters;
 
 import android.content.res.ColorStateList;
 import android.graphics.Rect;
@@ -19,16 +19,45 @@ import androidx.core.content.ContextCompat;
 
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI;
-import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos;
-import com.liskovsoft.smartyoutubetv2.tv.R;
+import android.app.Activity;
+import com.liskovsoft.smartyoutubetv2.common.R;
 
 import java.text.DecimalFormat;
 import java.util.List;
 
 /** Touch-only overlay. The center group is laid out independently of both edge bars. */
-final class TabletTransport extends FrameLayout {
-    private final PlaybackActivity host;
-    private final PlaybackFragment player;
+public final class TabletTransport extends FrameLayout {
+    public interface Controls {
+        boolean isEngineInitialized();
+        Video getVideo();
+        boolean getPlayWhenReady();
+        void setPlayWhenReady(boolean play);
+        long getDurationMs();
+        long getPositionMs();
+        long bufferedMs();
+        void setPositionMs(long position);
+        float getSpeed();
+        void chooseSpeed();
+        void chooseCaptions();
+        boolean isOverlayShown();
+        void touchActivity();
+        int getButtonState(int id);
+        void leavePlayer();
+        void openPip();
+        default boolean hasCaptions() { return true; }
+        default boolean hasPip() { return true; }
+        default boolean offline() { return false; }
+        default boolean audioOnly() { return false; }
+        default List<Video> chapters() { return java.util.Collections.emptyList(); }
+        default void shortAction(int id) {}
+        default void openTimeline() {}
+        default void openQueue() {}
+        default void openMenu() {}
+        default void toggleVideoArea() {}
+    }
+
+    private final Activity host;
+    private final Controls player;
     private final LinearLayout header, center, footer, actions;
     private final TextView title, author, play, back, forward, time, chapter, speed, captions, pip;
     private final TextView like, save, download, queue, screen;
@@ -40,7 +69,7 @@ final class TabletTransport extends FrameLayout {
     private int step;
     private static final int RANGE = 100000;
 
-    TabletTransport(PlaybackActivity activity, PlaybackFragment fragment) {
+    public TabletTransport(Activity activity, Controls fragment) {
         super(activity);
         host = activity;
         player = fragment;
@@ -49,8 +78,8 @@ final class TabletTransport extends FrameLayout {
                 new int[]{0xb8050914,0x00050914,0x00050914,0x00050914,0xd8030812}));
 
         header = row(Gravity.TOP);
-        TextView down = button(header,R.drawable.player_down,R.string.tablet_minimize,50,() -> host.minimize(false));
-        down.setOnLongClickListener(v -> host.minimize(true));
+        TextView down = button(header,R.drawable.player_down,player.offline() ? R.string.tablet_downloads : R.string.tablet_minimize,50,player::leavePlayer);
+        if (!player.offline()) down.setOnLongClickListener(v -> player.audioOnly());
         LinearLayout metadata = new LinearLayout(host);
         metadata.setOrientation(LinearLayout.VERTICAL);
         metadata.setPadding(dp(12),0,dp(8),0);
@@ -61,17 +90,17 @@ final class TabletTransport extends FrameLayout {
         author.setTextColor(0xddffffff);
         metadata.setMinimumHeight(dp(50));
         metadata.setGravity(Gravity.CENTER_VERTICAL);
-        metadata.setOnClickListener(v -> player.shortAction(R.id.action_channel));
+        if (!player.offline()) metadata.setOnClickListener(v -> player.shortAction(R.id.action_channel));
         LinearLayout tools = new LinearLayout(host);
         tools.setGravity(Gravity.CENTER_VERTICAL);
         tools.setBackground(glass());
         header.addView(tools);
-        pip = button(tools,R.drawable.player_pip,R.string.tablet_mini,48,host::pictureInPicture);
+        pip = button(tools,R.drawable.player_pip,R.string.tablet_mini,48,player::openPip);
         captions = button(tools,R.drawable.player_cc,R.string.subtitle_category_title,48,player::chooseCaptions);
         speed = button(tools,0,R.string.video_speed,0,player::chooseSpeed);
-        button(tools,R.drawable.player_settings,R.string.pad_player_settings,48,
+        if (!player.offline()) button(tools,R.drawable.player_settings,R.string.pad_player_settings,48,
                 () -> player.shortAction(R.id.lb_control_high_quality));
-        button(tools,R.drawable.player_more,R.string.context_menu,48,host::showPlayerMenu);
+        if (!player.offline()) button(tools,R.drawable.player_more,R.string.context_menu,48,player::openMenu);
 
         center = row(Gravity.CENTER);
         center.setLayoutDirection(LAYOUT_DIRECTION_LTR);
@@ -90,7 +119,7 @@ final class TabletTransport extends FrameLayout {
         time = text(status,15);
         time.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
         time.setTextDirection(TEXT_DIRECTION_LTR);
-        chapter = button(status,R.drawable.player_chapters,R.string.chapters,0,() -> PlayerPanel.timeline(host,player));
+        chapter = button(status,R.drawable.player_chapters,R.string.chapters,0,player::openTimeline);
         seek = new SeekBar(host);
         seek.setContentDescription(host.getString(R.string.pad_position));
         seek.setMax(RANGE);
@@ -124,8 +153,9 @@ final class TabletTransport extends FrameLayout {
         save = button(actions,R.drawable.player_save,R.string.pad_player_save,0,() -> player.shortAction(R.id.action_playlist_add));
         download = button(actions,R.drawable.player_download,R.string.tablet_save,0,() -> OfflineVideos.save(host,player.getVideo()));
         actions.addView(new View(host),new LinearLayout.LayoutParams(0,1,1));
-        queue = button(actions,R.drawable.player_queue,R.string.pad_up_next,0,() -> PlayerPanel.open(host,player));
-        screen = button(actions,R.drawable.player_collapse,R.string.pad_open_split,50,host::toggleVideoArea);
+        queue = button(actions,R.drawable.player_queue,R.string.pad_up_next,0,player::openQueue);
+        screen = button(actions,R.drawable.player_collapse,R.string.pad_open_split,50,player::toggleVideoArea);
+        if (player.offline()) actions.setVisibility(GONE);
     }
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -225,12 +255,12 @@ final class TabletTransport extends FrameLayout {
         setPadding(x,y,x,y);
         boolean compact = w < dp(660)*Math.max(1,getResources().getConfiguration().fontScale);
         title.setTextSize(compact ? 16 : 20);
-        speed.setVisibility(w < dp(480) ? GONE : VISIBLE);
-        captions.setVisibility(w < dp(390) ? GONE : VISIBLE);
-        pip.setVisibility(w < dp(440) ? GONE : VISIBLE);
+        speed.setVisibility(!player.offline() && w < dp(480) ? GONE : VISIBLE);
+        captions.setVisibility(!player.hasCaptions() || !player.offline() && w < dp(390) ? GONE : VISIBLE);
+        pip.setVisibility(!player.hasPip() || !player.offline() && w < dp(440) ? GONE : VISIBLE);
         chapter.setMaxWidth(w/2);
         chapter.setMaxHeight(dp(48));
-        actions.setVisibility(h < dp(420) || w < dp(302) ? GONE : VISIBLE);
+        actions.setVisibility(player.offline() || h < dp(420) || w < dp(302) ? GONE : VISIBLE);
         header.setVisibility(h < dp(216) ? GONE : VISIBLE);
         ((View)time.getParent()).setVisibility(h < dp(310) ? GONE : VISIBLE);
         for (TextView b : new TextView[]{like,save,download,queue}) {
@@ -242,7 +272,7 @@ final class TabletTransport extends FrameLayout {
         }
     }
 
-    void show(boolean visible,boolean panel) {
+    public void show(boolean visible,boolean panel) {
         if (!visible) {
             scrubTarget = null;
             removeCallbacks(tick);
@@ -275,9 +305,9 @@ final class TabletTransport extends FrameLayout {
         if (video == null) return;
         syncPlay();
         set(title,video.getTitle());
-        set(author,video.getAuthor());
+        set(author,player.offline() ? video.author : video.getAuthor());
         set(speed,rate.format(player.getSpeed())+"×");
-        int interval = TouchControls.seconds(host);
+        int interval = host.getSharedPreferences("tablet_ui",0).getInt("seekSeconds",10);
         if (step != interval) {
             step = interval;
             for (TextView b : new TextView[]{back,forward}) {
@@ -285,8 +315,10 @@ final class TabletTransport extends FrameLayout {
                 b.setContentDescription(host.getString(b == back ? R.string.pad_player_back : R.string.pad_player_forward,step));
             }
         }
-        selected(like,R.id.action_thumbs_up);
-        selected(save,R.id.action_playlist_add);
+        if (!player.offline()) {
+            selected(like,R.id.action_thumbs_up);
+            selected(save,R.id.action_playlist_add);
+        }
         selected(captions,R.id.lb_control_closed_captioning);
         long duration = player.getDurationMs();
         long position = Math.max(0,player.getPositionMs());
@@ -332,7 +364,7 @@ final class TabletTransport extends FrameLayout {
         if (!TextUtils.equals(view.getText(),value)) view.setText(value);
     }
 
-    boolean hasShortcut(int index) {
+    public boolean hasShortcut(int index) {
         if (!isShown()) return false;
         switch (index) {
             case 0: return download.isShown();
@@ -343,7 +375,7 @@ final class TabletTransport extends FrameLayout {
         }
     }
 
-    boolean hits(MotionEvent event) {
+    public boolean hits(MotionEvent event) {
         if (!isShown()) return false;
         Rect bounds = new Rect();
         for (View row : new View[]{header,center,footer})

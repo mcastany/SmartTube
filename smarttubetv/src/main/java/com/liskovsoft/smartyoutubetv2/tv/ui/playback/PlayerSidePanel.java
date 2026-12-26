@@ -154,6 +154,8 @@ final class PlayerSidePanel extends LinearLayout {
         return b;
     }
 
+    void showRelated() { select(0); }
+
     private void select(int next) {
         tab = next;
         signature = 0;

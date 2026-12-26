@@ -132,7 +132,7 @@ final class TabletGestures {
             boolean handled = seeking || adjusting || speed > 0 || centerSwipe;
             if (seeking && action == MotionEvent.ACTION_UP && event.getPointerCount() == 1) player.setPositionMs(seekTo);
             reset();
-            if (openRows && player.isResumed()) player.showSuggestions(true);
+            if (openRows && player.isResumed()) player.browseRelated();
             return handled;
         }
         if (action != MotionEvent.ACTION_MOVE) return false;

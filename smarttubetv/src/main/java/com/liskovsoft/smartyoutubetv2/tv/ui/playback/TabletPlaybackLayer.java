@@ -11,11 +11,10 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 /** Controls owned by the foreground player. Never carry a delayed action across videos. */
 final class TabletPlaybackLayer extends FrameLayout {
     private final PlaybackActivity host;
-    private final LinearLayout author, prompt;
-    private final TextView name, headline;
-    private final Button follow, primary, secondary;
+    private final LinearLayout prompt;
+    private final TextView headline;
+    private final Button primary, secondary;
     private final SeekBar progress;
-    private final Button mute, rate;
     private boolean scrubbing;
     private long pausedRemaining = -1;
     private final GestureDetector taps;
@@ -29,37 +28,6 @@ final class TabletPlaybackLayer extends FrameLayout {
     TabletPlaybackLayer(PlaybackActivity host) {
         super(host);
         this.host = host;
-        author = new LinearLayout(host);
-        author.setGravity(Gravity.CENTER_VERTICAL);
-        author.setBackgroundColor(0xa6101015);
-        name = label(16);
-        name.setMinHeight(dp(48));
-        name.setGravity(Gravity.CENTER_VERTICAL);
-        name.setMaxLines(1);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        name.setOnClickListener(v -> player.shortAction(R.id.action_channel));
-        author.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-        Button comments = button(author);
-        comments.setMinWidth(dp(48));
-        comments.setMinimumWidth(dp(48));
-        comments.setContentDescription(host.getString(R.string.open_comments));
-        android.graphics.drawable.Drawable bubble = androidx.core.content.ContextCompat.getDrawable(host,R.drawable.action_chat).mutate();
-        bubble.setBounds(0,0,dp(24),dp(24));
-        androidx.core.graphics.drawable.DrawableCompat.setTint(bubble,comments.getCurrentTextColor());
-        comments.setCompoundDrawables(bubble,null,null,null);
-        comments.setOnClickListener(v -> player.shortAction(R.id.action_chat));
-        rate = button(author);
-        rate.setContentDescription(host.getString(R.string.video_speed));
-        rate.setOnClickListener(v -> player.chooseSpeed());
-        mute = button(author);
-        mute.setOnClickListener(v -> {
-            player.toggleShortMute();
-        });
-        follow = button(author);
-        follow.setOnClickListener(v -> player.shortAction(R.id.action_subscribe));
-        LayoutParams bottom = new LayoutParams(-1,-2,Gravity.BOTTOM);
-        bottom.setMargins(dp(20),0,dp(20),dp(48));
-        addView(author,bottom);
         progress = new SeekBar(host);
         progress.setContentDescription(host.getString(R.string.pad_position));
         progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -97,7 +65,6 @@ final class TabletPlaybackLayer extends FrameLayout {
         secondary = button(row);
         addView(prompt,new LayoutParams(-2,-2,Gravity.CENTER));
         prompt.setVisibility(GONE);
-        author.setVisibility(GONE);
         progress.setVisibility(GONE);
         taps = new GestureDetector(host,new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
@@ -151,7 +118,6 @@ final class TabletPlaybackLayer extends FrameLayout {
     private void update() {
         if (!isAttachedToWindow() || player == null) return;
         if (!player.isEngineInitialized() || !player.isResumed() || host.isInPipMode()) {
-            author.setVisibility(GONE);
             progress.setVisibility(GONE);
             postDelayed(tick,500);
             return;
@@ -163,7 +129,6 @@ final class TabletPlaybackLayer extends FrameLayout {
             scrubbing = false;
         }
         boolean shorts = video != null && (video.isShorts || video.belongsToShorts()) && !player.isSuggestionsShown();
-        author.setVisibility(shorts && !ended && !player.isOverlayShown() ? VISIBLE : GONE);
         progress.setVisibility(shorts && !ended && !player.isOverlayShown() ? VISIBLE : GONE);
         if (shorts) {
             android.content.SharedPreferences prefs = host.getSharedPreferences("tablet_ui",0);
@@ -172,18 +137,7 @@ final class TabletPlaybackLayer extends FrameLayout {
                 Toast.makeText(host,R.string.pad_swipe_hint,Toast.LENGTH_LONG).show();
             }
             long length = player.getDurationMs();
-            String speed = player.getSpeed()+"×";
-            if (!speed.contentEquals(rate.getText())) rate.setText(speed);
-            String sound = host.getString(player.getVolume() == 0 ? R.string.pad_unmute : R.string.pad_mute);
-            if (!sound.contentEquals(mute.getText())) mute.setText(sound);
             if (!scrubbing) progress.setProgress(length > 0 ? (int)(1000L*player.getPositionMs()/length) : 0);
-            follow.setVisibility(video.channelId == null ? GONE : VISIBLE);
-            String title = video.getAuthor();
-            if (title == null || title.isEmpty()) title = video.channelId;
-            if (!android.text.TextUtils.equals(name.getText(),title)) name.setText(title);
-            int action = player.getButtonState(R.id.action_subscribe) == PlayerUI.BUTTON_ON ?
-                    R.string.subscribed_to_channel : R.string.action_subscribe;
-            if (!host.getString(action).contentEquals(follow.getText())) follow.setText(action);
         }
         if (advance != null) {
             if (pausedRemaining >= 0) {
@@ -223,8 +177,8 @@ final class TabletPlaybackLayer extends FrameLayout {
         if (getVisibility() != VISIBLE) return false;
         if (prompt.isShown()) return true;
         Rect bounds = new Rect();
-        if (progress.isShown() && progress.getGlobalVisibleRect(bounds) && bounds.contains((int)e.getX(),(int)e.getY())) return true;
-        return author.isShown() && author.getGlobalVisibleRect(bounds) && bounds.contains((int)e.getX(),(int)e.getY());
+        return progress.isShown() && progress.getGlobalVisibleRect(bounds)
+                && bounds.contains((int)e.getX(),(int)e.getY());
     }
 
     boolean prompt(Video next,Runnable play) {

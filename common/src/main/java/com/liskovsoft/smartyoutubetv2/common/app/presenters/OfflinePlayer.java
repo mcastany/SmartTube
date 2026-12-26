@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.common.app.presenters;
 
 import android.app.Activity;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController;
 import android.app.AlertDialog;
 import android.app.PictureInPictureParams;
@@ -18,10 +20,14 @@ import com.google.android.exoplayer2.util.MimeTypes;
 import com.liskovsoft.smartyoutubetv2.common.R;
 import java.io.File;
 
-public final class OfflinePlayer extends Activity {
+public final class OfflinePlayer extends Activity implements TabletTransport.Controls {
     private SimpleExoPlayer player;
     private PlayerView video;
-    private LinearLayout toolbar;
+    private TabletTransport toolbar;
+    private final Video item = new Video();
+    private final Runnable hide = () -> {
+        if (player != null && player.getPlayWhenReady()) toolbar.show(false,false);
+    };
     private String name, library;
     private android.content.SharedPreferences watchState;
     private boolean accessible() {
@@ -29,7 +35,7 @@ public final class OfflinePlayer extends Activity {
                 name != null && DownloadLibraries.visible(this,name,library);
     }
     private boolean completed, resume = true;
-    private Button speed;
+
     private final ViewingStats stats = new ViewingStats();
 
     private boolean privateAtStart;
@@ -62,9 +68,9 @@ public final class OfflinePlayer extends Activity {
         FrameLayout root = new FrameLayout(this);
         video = new PlayerView(this);
         root.addView(video,new FrameLayout.LayoutParams(-1,-1));
-        toolbar = new LinearLayout(this);
-        toolbar.setBackgroundColor(0xc018181c);
-        root.addView(toolbar,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP | Gravity.START));
+        root.setBackgroundColor(0xff000000);
+        video.setUseController(false);
+        immersive();
         setContentView(root);
         selector = new com.google.android.exoplayer2.trackselection.DefaultTrackSelector();
         player = ExoPlayerFactory.newSimpleInstance(this,selector);
@@ -72,8 +78,6 @@ public final class OfflinePlayer extends Activity {
         DefaultDataSourceFactory factory = new DefaultDataSourceFactory(this,"SmartTube");
         MediaSource media = new ProgressiveMediaSource.Factory(factory).createMediaSource(Uri.fromFile(file));
         String[] codes = getSharedPreferences("offline",0).getString(name+".subtitleLanguage","").split(",");
-        action("←",R.string.tablet_downloads,this::finish);
-        speed = action("1×",R.string.video_speed,this::chooseSpeed);
         for (int i=0;i<OfflineCaptions.MAX_TRACKS;i++) {
             File sub = OfflineCaptions.track(file,i);
             if (sub == null) continue;
@@ -88,31 +92,26 @@ public final class OfflinePlayer extends Activity {
         if (!languages.isEmpty()) {
             selectedCaption = state == null ? 0 : Math.min(languages.size()-1,state.getInt("ccIndex"));
             captions = state != null && state.getBoolean("cc");
-            Button cc = action("CC",R.string.subtitle_category_title,null);
-            cc.setOnClickListener(v -> chooseCaption(cc));
-            updateCaptions(cc);
+            updateCaptions();
         }
-        if (Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture")) {
-            action("▣",R.string.tablet_mini, () -> {
-                try {
-                    if (enterPictureInPictureMode(new PictureInPictureParams.Builder().build())) return;
-                } catch (IllegalStateException | IllegalArgumentException ignored) {}
-                Toast.makeText(this,R.string.pad_pip_fail,Toast.LENGTH_SHORT).show();
-            });
-        }
-        video.setControllerVisibilityListener(visibility -> toolbar.setVisibility(pip() ? View.GONE : visibility));
+        item.title = getSharedPreferences("offline",0).getString(name,name);
+        String channel = new OfflineMetadata(this,name).data.optString("Channel");
+        item.author = (channel.isEmpty() ? "" : channel + " · ") + getString(R.string.tablet_downloads);
+        toolbar = new TabletTransport(this,this);
+        root.addView(toolbar,new FrameLayout.LayoutParams(-1,-1));
         GestureDetector gestures = new GestureDetector(this,new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) {return true;}
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
-                if (toolbar.isShown()) video.hideController(); else video.showController();
+                if (toolbar.isShown()) toolbar.show(false,false); else reveal();
                 return true;
             }
             @Override public boolean onDoubleTap(MotionEvent e) {
-                if (player == null) return true;
+                if (player == null || !getSharedPreferences("tablet_ui",0).getBoolean("doubleSeek",true)) return true;
                 long end = player.getDuration();
-                long to = player.getCurrentPosition() + (e.getX() < video.getWidth()/2f ? -10000 : 10000);
+                long step = getSharedPreferences("tablet_ui",0).getInt("seekSeconds",10)*1000L;
+                long to = player.getCurrentPosition() + (e.getX() < video.getWidth()/2f ? -step : step);
                 player.seekTo(Math.max(0,end > 0 ? Math.min(end,to) : to));
-                video.showController();
+                reveal();
                 return true;
             }
         });
@@ -121,6 +120,7 @@ public final class OfflinePlayer extends Activity {
             @Override public void onPlayerError(ExoPlaybackException error) { ViewingLimits.state(OfflinePlayer.this,player,false); fail(); }
             @Override public void onPlayerStateChanged(boolean playing, int value) {
                 if (!ViewingLimits.state(OfflinePlayer.this,player,playing && value == Player.STATE_READY)) return;
+                if (toolbar.isShown() || !playing && value == Player.STATE_READY) reveal();
                 video.setKeepScreenOn(playing && value != Player.STATE_ENDED);
                 if (playing && value == Player.STATE_READY) {
                     stats.start(OfflinePlayer.this,restricted());
@@ -155,24 +155,55 @@ public final class OfflinePlayer extends Activity {
         if (position > 0) player.seekTo(position);
     }
 
-    private Button action(String title,int label,Runnable click) {
-        Button button = new Button(this,null,android.R.attr.borderlessButtonStyle);
-        button.setText(title);
-        button.setTextColor(0xffffffff);
-        button.setTextSize(18);
-        button.setPadding(0,0,0,0);
-        button.setContentDescription(getString(label));
-        if (click != null) button.setOnClickListener(v -> click.run());
-        float dp = getResources().getDisplayMetrics().density;
-        if (android.os.Build.VERSION.SDK_INT >= 26) button.setTooltipText(button.getContentDescription());
-        toolbar.addView(button,Math.round(64*dp),Math.round(52*dp));
-        return button;
+    private void immersive() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
     }
 
-    private void chooseCaption(Button button) {
+    private void reveal() {
+        if (player == null || pip()) return;
+        toolbar.show(true,false);
+        touchActivity();
+    }
+
+    @Override public boolean offline() { return true; }
+    @Override public boolean isEngineInitialized() { return player != null; }
+    @Override public Video getVideo() { return item; }
+    @Override public long getPositionMs() { return player.getCurrentPosition(); }
+    @Override public long bufferedMs() { return player.getBufferedPosition(); }
+    @Override public long getDurationMs() { return player.getDuration(); }
+    @Override public void setPositionMs(long position) { player.seekTo(position); }
+    @Override public float getSpeed() { return player.getPlaybackParameters().speed; }
+    @Override public boolean getPlayWhenReady() { return player.getPlayWhenReady(); }
+    @Override public void setPlayWhenReady(boolean play) { player.setPlayWhenReady(play); }
+    @Override public boolean isOverlayShown() { return toolbar.isShown(); }
+    @Override public void touchActivity() {
+        toolbar.removeCallbacks(hide);
+        if (player != null && player.getPlayWhenReady()) toolbar.postDelayed(hide,4000);
+    }
+    @Override public int getButtonState(int id) {
+        return captions && id == R.id.lb_control_closed_captioning ? PlayerUI.BUTTON_ON : PlayerUI.BUTTON_OFF;
+    }
+    @Override public void leavePlayer() { finish(); }
+    @Override public boolean hasCaptions() { return !languages.isEmpty(); }
+    @Override public boolean hasPip() {
+        return Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture");
+    }
+    @Override public void openPip() {
+        if (Build.VERSION.SDK_INT >= 26 && hasPip()) {
+            try {
+                if (enterPictureInPictureMode(new PictureInPictureParams.Builder().build())) return;
+            } catch (IllegalStateException | IllegalArgumentException ignored) {}
+        }
+        Toast.makeText(this,R.string.pad_pip_fail,Toast.LENGTH_SHORT).show();
+    }
+
+    @Override public void chooseCaptions() {
+        if (languages.isEmpty()) return;
         if (languages.size()==1) {
             captions = !captions;
-            updateCaptions(button);
+            updateCaptions();
             return;
         }
         String[] labels = new String[languages.size()+1];
@@ -183,19 +214,14 @@ public final class OfflinePlayer extends Activity {
                 .setSingleChoiceItems(labels,captions ? selectedCaption+1 : 0,(dialog,i) -> {
                     captions = i>0;
                     if (captions) selectedCaption = i-1;
-                    updateCaptions(button);
+                    updateCaptions();
                     dialog.dismiss();
                 }).setNegativeButton(android.R.string.cancel,null).show();
     }
 
-    private void updateCaptions(Button button) {
+    private void updateCaptions() {
         selector.setParameters(selector.buildUponParameters().setPreferredTextLanguage(languages.get(selectedCaption)));
-        if (languages.size()>1) button.setText(captions ? OfflineCaptions.base(languages.get(selectedCaption)) : "CC");
         if (video.getSubtitleView() != null) video.getSubtitleView().setVisibility(captions ? View.VISIBLE : View.GONE);
-        button.setTextColor(captions ? 0xffff8279 : 0xffffffff);
-        button.setContentDescription(languages.size()>1 ? getString(R.string.subtitle_category_title)+" · "+
-                (captions ? languages.get(selectedCaption) : getString(R.string.tablet_off)) :
-                getString(captions ? R.string.pad_cc_hide : R.string.pad_cc_show));
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
@@ -215,7 +241,7 @@ public final class OfflinePlayer extends Activity {
         return super.dispatchKeyEvent(event);
     }
 
-    private void chooseSpeed() {
+    @Override public void chooseSpeed() {
         float[] values = {.5f,.75f,1f,1.25f,1.5f,1.75f,2f};
         String[] labels = new String[values.length];
         for (int i=0;i<values.length;i++) labels[i] = values[i]+"×";
@@ -223,7 +249,6 @@ public final class OfflinePlayer extends Activity {
     }
 
     private void setSpeed(float value) {
-        speed.setText(new java.text.DecimalFormat("0.##").format(value)+"×");
         player.setPlaybackParameters(new PlaybackParameters(value));
     }
 
@@ -236,9 +261,9 @@ public final class OfflinePlayer extends Activity {
 
     @Override public void onPictureInPictureModeChanged(boolean active, Configuration config) {
         super.onPictureInPictureModeChanged(active,config);
-        video.setUseController(!active);
-        if (active) toolbar.setVisibility(View.GONE);
-        else video.showController();
+        if (toolbar == null) return;
+        if (active) toolbar.show(false,false);
+        else { immersive(); reveal(); }
     }
 
     private void save() {
@@ -269,10 +294,11 @@ public final class OfflinePlayer extends Activity {
     @Override protected void onStart() {
         super.onStart();
         if (!accessible()) { finish(); return; }
-        if (player != null) player.setPlayWhenReady(resume);
+        if (player != null) { player.setPlayWhenReady(resume); reveal(); }
     }
 
     @Override protected void onDestroy() {
+        if (toolbar != null) { toolbar.removeCallbacks(hide); toolbar.show(false,false); }
         if (player != null) {
             stats.stop(this,restricted(),false);
             video.setPlayer(null);

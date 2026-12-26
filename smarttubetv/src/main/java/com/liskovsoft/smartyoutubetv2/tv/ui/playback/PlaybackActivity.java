@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.playback;
 
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.TabletKeys;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.TabletTransport;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoLoaderController;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import android.annotation.TargetApi;
@@ -81,8 +82,9 @@ public class PlaybackActivity extends LeanbackActivity {
                     return true;
             }
         }
-        if (transport != null && !expanded && event.getAction() == KeyEvent.ACTION_DOWN
+        if (transport != null && !expanded && event.getDeviceId() >= 0 && event.getAction() == KeyEvent.ACTION_DOWN
                 && event.getKeyCode() >= KeyEvent.KEYCODE_DPAD_UP && event.getKeyCode() <= KeyEvent.KEYCODE_DPAD_CENTER) {
+            remoteControls = true;
             expanded = true;
             refreshTransport();
         }
@@ -105,6 +107,16 @@ public class PlaybackActivity extends LeanbackActivity {
     void closeSidePanel() {
         panelOpen = false;
         refreshTransport();
+    }
+
+    void browseRelated() {
+        android.view.View root = getWindow().getDecorView();
+        if (!usesTouchTransport() || root.getHeight() < dp(390) || root.getWidth() < dp(320)) {
+            mPlaybackFragment.showSuggestions(true);
+            return;
+        }
+        if (!panelOpen) togglePanel();
+        sidePanel.showRelated();
     }
 
     private void togglePanel() {
@@ -283,7 +295,9 @@ public class PlaybackActivity extends LeanbackActivity {
         refreshTransport();
     }
 
-    private boolean expanded;
+    private boolean expanded, remoteControls;
+
+    boolean usesTouchTransport() { return transport != null && !expanded; }
 
     private void updateTabletLayout() {
         android.view.View surface = findViewById(R.id.surface_root);
@@ -318,10 +332,12 @@ public class PlaybackActivity extends LeanbackActivity {
         if (transport == null || mPlaybackFragment == null) return;
         updateTabletLayout();
         // Keep Leanback's row measured so swiping into recommendations keeps its anchor.
-        boolean modern = !expanded && !mPlaybackFragment.isSuggestionsShown();
-        for (int id : new int[]{R.id.transport_row, R.id.controls_card}) {
-            android.view.View row = findViewById(id);
-            if (row != null) row.setVisibility(modern ? android.view.View.INVISIBLE : android.view.View.VISIBLE);
+        boolean modern = usesTouchTransport() && !mPlaybackFragment.isSuggestionsShown();
+        // Keyboard selection changes as recommendation shelves are inserted. Only an
+        // explicit request to browse them should expose the Leanback dock on touch.
+        for (int id : new int[]{R.id.playback_controls_dock, R.id.playback_fragment_background}) {
+            android.view.View dock = findViewById(id);
+            if (dock != null) dock.setVisibility(modern ? android.view.View.INVISIBLE : android.view.View.VISIBLE);
         }
         transport.show(modern && !isInPipMode() && mPlaybackFragment.isOverlayShown()
                 && mPlaybackFragment.isEngineInitialized() && mPlaybackFragment.getVideo() != null,
@@ -635,6 +651,10 @@ public class PlaybackActivity extends LeanbackActivity {
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent event) {
         if (shield != null) return super.dispatchTouchEvent(event);
+        if (remoteControls && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            remoteControls = expanded = false;
+            refreshTransport();
+        }
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) toolbarGesture = sidePanel != null && sidePanel.contains(event) || hitsTouchBar(event) || transport != null && transport.hits(event) || touchLayer != null && touchLayer.hits(event);
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) minimized = false;
         if (minimized) return true;
@@ -648,6 +668,16 @@ public class PlaybackActivity extends LeanbackActivity {
                     && startY < getWindow().getDecorView().getHeight() * .68f;
         }
         if (handleShort(event)) return true;
+        if (usesTouchTransport() && transport.isShown() && event.getActionMasked() == MotionEvent.ACTION_UP
+                && startY - event.getY() > dp(60) && startY - event.getY() > Math.abs(event.getX() - startX) * 1.5f
+                && TouchControls.enabled(this,"showRows")) {
+            MotionEvent cancel = MotionEvent.obtain(event);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            sendPlayerTouch(cancel);
+            cancel.recycle();
+            browseRelated();
+            return true;
+        }
         if (event.getPointerCount() > 1 || Math.abs(event.getX() - startX) > dp(60)) minimizeGesture = false;
         if (minimizeGesture && event.getActionMasked() == MotionEvent.ACTION_MOVE && event.getY() - startY > dp(90)/TouchControls.sensitivity(this)) {
             minimizeGesture = false;
@@ -767,6 +797,18 @@ public class PlaybackActivity extends LeanbackActivity {
                 getString(panelOpen ? R.string.pad_close_split : R.string.pad_open_split)};
         java.util.List<Integer> ids = new java.util.ArrayList<>();
         java.util.List<String> labels = new java.util.ArrayList<>();
+        if (playing != null && (playing.isShorts || playing.belongsToShorts())) {
+            ids.add(17);
+            labels.add(getString(mPlaybackFragment.getVolume() == 0 ? R.string.pad_unmute : R.string.pad_mute));
+            if (playing.channelId != null) {
+                ids.add(18);
+                boolean subscribed = mPlaybackFragment.getButtonState(R.id.action_subscribe)
+                        == com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI.BUTTON_ON;
+                labels.add(getString(subscribed ? R.string.subscribed_to_channel : R.string.action_subscribe));
+            }
+            ids.add(19);
+            labels.add(getString(R.string.open_comments));
+        }
         for (int i=0;i<actions.length;i++) {
             if (transport != null && transport.hasShortcut(i)) continue;
             if (i == 9 && !chapters && !transcript || i == 7 && !canBookmark || i == 8 && loader == null) continue;
@@ -800,6 +842,9 @@ public class PlaybackActivity extends LeanbackActivity {
                 case 9: PlayerPanel.timeline(this,mPlaybackFragment); break;
                 case 10: mPlaybackFragment.chooseAudio(); break;
                 case 16: togglePanel(); break;
+                case 17: if (playing == mPlaybackFragment.getVideo()) mPlaybackFragment.toggleShortMute(); break;
+                case 18: if (playing == mPlaybackFragment.getVideo()) mPlaybackFragment.shortAction(R.id.action_subscribe); break;
+                case 19: if (playing == mPlaybackFragment.getVideo()) mPlaybackFragment.shortAction(R.id.action_chat); break;
                 case 12: minimize(true); break;
                 case 13:
                 case 14: if (playing == mPlaybackFragment.getVideo()) repeatAction(index); break;

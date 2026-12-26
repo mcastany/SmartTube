@@ -42,7 +42,7 @@ public final class PlayerPanel {
         }
         if (host == player.getActivity()) {
             labels.add(host.getString(R.string.tablet_related));
-            actions.add(() -> player.showSuggestions(true));
+            actions.add(player::browseRelated);
         }
         if (!queue.isEmpty()) {
             labels.add(host.getString(R.string.pad_edit_queue) + " · " + queue.size());
