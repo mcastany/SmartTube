@@ -389,7 +389,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, dp(48), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         params.topMargin = dp(6);
         params.leftMargin = params.rightMargin = dp(12);
-        ((FrameLayout) getWindow().getDecorView()).addView(banner, params);
+        touchOverlay().addView(banner, params);
     }
 
     private void readUpdate() {

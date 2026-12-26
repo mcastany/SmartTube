@@ -49,6 +49,15 @@ public class ShortsNavigationTest {
         assertSame(first,VideoLoaderController.adjacentShort(last,false));
     }
 
+    @Test public void windowPrioritizesTwoPlayableShortsAndKeepsPrevious() {
+        Video first = clip("a"), current = clip("b"), upcoming = clip("live");
+        upcoming.isUpcoming = true;
+        VideoGroup feed = VideoGroup.from(Arrays.asList(first,current,Video.from("regular"),
+                upcoming,clip("c"),clip("d"),clip("e")));
+        feed.setType(MediaGroup.TYPE_HOME);
+        assertEquals(Arrays.asList("c","d","a"), VideoLoaderController.shortWindow(current));
+    }
+
     @Test public void standaloneHasNoSourceNeighbor() {
         assertNull(VideoLoaderController.adjacentShort(clip("single"),true));
     }

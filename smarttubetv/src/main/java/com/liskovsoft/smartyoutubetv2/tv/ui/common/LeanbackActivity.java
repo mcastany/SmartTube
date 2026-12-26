@@ -29,6 +29,32 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.search.tags.SearchTagsActivity;
  */
 public abstract class LeanbackActivity extends MotherActivity {
     private static final String TAG = LeanbackActivity.class.getSimpleName();
+    private FrameLayout overlay;
+
+    /** Decor overlays survive fragment changes but must stay inside the system-fitted content. */
+    public FrameLayout touchOverlay() {
+        if (overlay != null) return overlay;
+        FrameLayout decor = (FrameLayout) getWindow().getDecorView();
+        View content = findViewById(android.R.id.content);
+        overlay = new FrameLayout(this);
+        decor.addView(overlay, new FrameLayout.LayoutParams(0, 0, Gravity.TOP | Gravity.LEFT));
+        int[] location = new int[2];
+        Runnable fit = () -> {
+            content.getLocationInWindow(location);
+            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) overlay.getLayoutParams();
+            if (params.leftMargin == location[0] && params.topMargin == location[1]
+                    && params.width == content.getWidth() && params.height == content.getHeight()) return;
+            params.leftMargin = location[0];
+            params.topMargin = location[1];
+            params.width = content.getWidth();
+            params.height = content.getHeight();
+            overlay.setLayoutParams(params);
+        };
+        content.getViewTreeObserver().addOnGlobalLayoutListener(fit::run);
+        fit.run();
+        return overlay;
+    }
+
     private UriBackgroundManager mBackgroundManager;
     private ModeSyncManager mModeSyncManager;
     private DoubleBackManager2 mDoubleBackManager;
@@ -187,8 +213,7 @@ public abstract class LeanbackActivity extends MotherActivity {
         super.onPostCreate(state);
         if (!TabletUi.enabled(this)) return;
 
-        // Attach to decor so fragment replacements leave the controls intact.
-        FrameLayout decor = (FrameLayout) getWindow().getDecorView();
+        FrameLayout decor = touchOverlay();
         LinearLayout bar = new LinearLayout(this);
         touchBar = bar;
         bar.setElevation(32 * getResources().getDisplayMetrics().density);

@@ -177,7 +177,9 @@ public final class FloatingVideo extends FrameLayout {
         right = prefs.getBoolean("right",true);
         bottom = prefs.getBoolean("bottom",true);
         scale = prefs.getFloat("scale",1f);
-        decor = (FrameLayout) host.getWindow().getDecorView();
+        decor = host instanceof com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity
+                ? ((com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity) host).touchOverlay()
+                : (FrameLayout) host.getWindow().getDecorView();
         setBackgroundColor(Color.BLACK);
         setElevation(dp(48));
         surface = new SurfaceView(host);

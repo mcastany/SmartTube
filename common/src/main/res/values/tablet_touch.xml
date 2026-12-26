@@ -409,7 +409,7 @@
     <string name="pad_close_split">Close split view</string>
     <string name="pad_manual_shorts">Auto-advance paused to save data or battery. Swipe for the next Short.</string>
     <string name="pad_preload">Prepare adjacent Shorts</string>
-    <string name="pad_preload_hint">Load playback information for the previous and next clip.</string>
+    <string name="pad_preload_hint">Prepare playback details for the next two Shorts and the previous one.</string>
     <string name="pad_short_network">Use unmetered networks for automatic Shorts playback</string>
     <string name="pad_short_saving">Applies to preloading and auto-advance. Battery saver pauses both.</string>
     <string name="pad_hide_shorts">Hide Shorts</string>

@@ -34,13 +34,11 @@ public class VideoLoaderController extends BasePlayerController {
     private final Playlist mPlaylist;
     private Video mPendingVideo;
     private Video stopAfter;
-    private Disposable shortsPage, preload;
-    private final java.util.Map<String,MediaItemFormatInfo> prefetched = new java.util.concurrent.ConcurrentHashMap<>();
-    private String preloadOwner;
+    private Disposable shortsPage;
+    private final ShortsPreloader<MediaItemFormatInfo> shorts = new ShortsPreloader<>();
     private String profile() {
         return com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(getContext()).tabletAccountKey("shortPrefetch");
     }
-    private long prefetchedAt;
 
     private boolean tablet() {
         return "app.smarttube.fdroid".equals(getContext().getPackageName())
@@ -67,6 +65,28 @@ public class VideoLoaderController extends BasePlayerController {
                     && (candidate.isShorts || current.belongsToShorts())) return candidate;
         }
         return null;
+    }
+
+    static java.util.List<String> shortWindow(Video video) {
+        java.util.List<String> ids = new java.util.ArrayList<>(3);
+        VideoGroup group = video.getGroup();
+        if (group == null || group.isEmpty()) return ids;
+        int index = group.indexOf(video);
+        if (index < 0) return ids;
+        for (int i = index + 1; i < group.getVideos().size() && ids.size() < 2; i++) {
+            Video next = group.getVideos().get(i);
+            if (next.hasVideo() && !next.isUpcoming && (next.isShorts || video.belongsToShorts())
+                    && !next.videoId.equals(video.videoId) && !ids.contains(next.videoId)) ids.add(next.videoId);
+        }
+        Video previous = adjacentShort(video, false);
+        if (previous != null && !ids.contains(previous.videoId)) ids.add(previous.videoId);
+        return ids;
+    }
+
+    private boolean canPreload(Video video) {
+        return video != null && (video.isShorts || video.belongsToShorts()) && tablet() && !isEmbedPlayer()
+                && !getGeneralData().isChildModeEnabled() && !video.finishOnEnded
+                && com.liskovsoft.smartyoutubetv2.common.app.presenters.ShortsPolicy.automatic(getContext(), true);
     }
 
     public void stepShort(boolean forward) {
@@ -185,7 +205,7 @@ public class VideoLoaderController extends BasePlayerController {
 
     @Override
     public void onEngineReleased() {
-        prefetched.clear();
+        shorts.clear();
         disposeActions();
     }
 
@@ -196,25 +216,12 @@ public class VideoLoaderController extends BasePlayerController {
         }
         
         getPlayer().setButtonState(R.id.action_repeat, video.finishOnEnded ? PlayerConstants.PLAYBACK_MODE_CLOSE : getPlayerData().getPlaybackMode());
-        if (video != null && (video.isShorts || video.belongsToShorts()) && tablet() && !isEmbedPlayer()
-                && !getGeneralData().isChildModeEnabled() && !video.finishOnEnded) {
-            if (com.liskovsoft.smartyoutubetv2.common.app.presenters.ShortsPolicy.automatic(getContext(),true)) {
-                RxHelper.disposeActions(preload);
-                io.reactivex.disposables.CompositeDisposable requests = new io.reactivex.disposables.CompositeDisposable();
-                preload = requests;
-                prefetched.clear();
-                preloadOwner = profile();
-                prefetchedAt = android.os.SystemClock.elapsedRealtime();
-                for (boolean forward : new boolean[]{true,false}) {
-                    Video target = adjacentShort(video,forward);
-                    if (target == null || target.videoId == null) continue;
-                    requests.add(YouTubeServiceManager.instance().getMediaItemService().getFormatInfoObserve(target.videoId)
-                            .firstElement().subscribe(info -> {
-                                if (getVideo() == video && profile().equals(preloadOwner) && !info.isUnplayable()
-                                        && target.videoId.equals(info.getVideoId())) prefetched.put(target.videoId,info);
-                            },error -> {}));
-                }
-            }
+        if (canPreload(video)) {
+            shorts.prepare(profile(), android.os.SystemClock.elapsedRealtime(), shortWindow(video),
+                    id -> YouTubeServiceManager.instance().getMediaItemService().getFormatInfoObserve(id)
+                            .firstElement().filter(info -> !info.isUnplayable() && id.equals(info.getVideoId())));
+        } else {
+            shorts.clear();
         }
         // Can't set title at this point
         //checkSleepTimer();
@@ -383,16 +390,19 @@ public class VideoLoaderController extends BasePlayerController {
         ServiceManager service = YouTubeServiceManager.instance();
         service.allowRestrictedVideos(!getGeneralData().isChildModeEnabled());
         MediaItemService mediaItemManager = service.getMediaItemService();
-        MediaItemFormatInfo cached = video.videoId != null && preloadOwner != null && profile().equals(preloadOwner)
-                ? prefetched.get(video.videoId) : null;
-        prefetched.clear();
-        if (cached != null && video.videoId != null && video.videoId.equals(cached.getVideoId())
-                && !getGeneralData().isChildModeEnabled() && android.os.SystemClock.elapsedRealtime()-prefetchedAt < 120000) {
-            Utils.removeCallbacks(mShowProgressBar);
-            processFormatInfo(cached);
-            return;
+        io.reactivex.Observable<MediaItemFormatInfo> source;
+        if (canPreload(video)) {
+            String owner = profile();
+            source = shorts.take(owner, android.os.SystemClock.elapsedRealtime(), video.videoId)
+                    .filter(info -> owner.equals(profile()) && canPreload(video))
+                    .doOnSuccess(info -> Utils.removeCallbacks(mShowProgressBar))
+                    .toObservable()
+                    .switchIfEmpty(io.reactivex.Observable.defer(() -> mediaItemManager.getFormatInfoObserve(video.videoId)));
+        } else {
+            shorts.clear();
+            source = mediaItemManager.getFormatInfoObserve(video.videoId);
         }
-        mFormatInfoAction = mediaItemManager.getFormatInfoObserve(video.videoId)
+        mFormatInfoAction = source
                 .subscribe(this::processFormatInfo,
                            error -> {
                                getPlayer().showProgressBar(false);
@@ -519,7 +529,7 @@ public class VideoLoaderController extends BasePlayerController {
 
     private void disposeActions() {
         MediaServiceManager.instance().disposeActions();
-        RxHelper.disposeActions(mFormatInfoAction,shortsPage,preload);
+        RxHelper.disposeActions(mFormatInfoAction,shortsPage);
         Utils.removeCallbacks(mReloadVideo, mLoadNext, mRestartEngine, mMetadataSync);
     }
 

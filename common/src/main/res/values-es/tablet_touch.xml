@@ -408,7 +408,7 @@
     <string name="pad_close_split">Cerrar vista dividida</string>
     <string name="pad_manual_shorts">Avance automático en pausa para ahorrar datos o batería. Desliza para continuar.</string>
     <string name="pad_preload">Preparar Shorts adyacentes</string>
-    <string name="pad_preload_hint">Cargar los datos de reproducción del vídeo anterior y del siguiente.</string>
+    <string name="pad_preload_hint">Preparar los datos de reproducción de los dos Shorts siguientes y del anterior.</string>
     <string name="pad_short_network">Usar redes sin límite para la reproducción automática de Shorts</string>
     <string name="pad_short_saving">Se aplica a la precarga y al avance automático. El ahorro de batería pausa ambos.</string>
     <string name="pad_hide_shorts">Ocultar Shorts</string>

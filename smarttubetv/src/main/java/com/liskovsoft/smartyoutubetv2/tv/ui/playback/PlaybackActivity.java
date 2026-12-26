@@ -116,7 +116,7 @@ public class PlaybackActivity extends LeanbackActivity {
     }
 
     void browseRelated() {
-        android.view.View root = getWindow().getDecorView();
+        android.view.View root = findViewById(android.R.id.content);
         if (!usesTouchTransport() || !fitsPanel(root.getWidth(),root.getHeight())) {
             mPlaybackFragment.showSuggestions(true);
             return;
@@ -308,7 +308,7 @@ public class PlaybackActivity extends LeanbackActivity {
     protected void onPostCreate(Bundle state) {
         super.onPostCreate(state);
         if (!com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this)) return;
-        android.widget.FrameLayout decor = (android.widget.FrameLayout) getWindow().getDecorView();
+        android.widget.FrameLayout decor = touchOverlay();
         touchLayer = new TabletPlaybackLayer(this);
         decor.addView(touchLayer,new android.widget.FrameLayout.LayoutParams(-1,-1));
         transport = new TabletTransport(this, mPlaybackFragment);
@@ -330,7 +330,7 @@ public class PlaybackActivity extends LeanbackActivity {
         android.view.View secondary = findViewById(R.id.secondary_controls_dock);
         if (secondary != null) secondary.setVisibility(expanded ? android.view.View.VISIBLE : android.view.View.GONE);
         if (surface == null || controls == null) return;
-        android.view.View root = surface.getRootView();
+        android.view.View root = findViewById(android.R.id.content);
         boolean portrait = root.getHeight() > root.getWidth() && !isInPipMode();
         layoutPanel(root);
         boolean split = !panelOpen && (portrait || theater && !isInPipMode()) && mPlaybackFragment.isSuggestionsShown();
