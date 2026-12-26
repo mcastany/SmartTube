@@ -164,13 +164,117 @@ final class TabletPlaybackLayer extends FrameLayout {
         taps.onTouchEvent(e);
     }
 
-    void slide(boolean forward) {
-        feedback();
-        View surface = host.findViewById(R.id.surface_root);
-        if (surface == null) return;
-        surface.animate().cancel();
-        surface.setTranslationY(dp(forward ? 84 : -84));
-        surface.animate().translationY(0).setDuration(TabletTheme.duration(surface,220)).start();
+    private ImageView preview;
+    private View page;
+    private Video origin, neighbor;
+    private boolean forward;
+    private android.animation.ValueAnimator settling;
+    private long previewDeadline;
+    private final Runnable clearPreview = new Runnable() {
+        @Override public void run() {
+            if (player == null || player.getVideo() != neighbor || player.isPlaying()
+                    || android.os.SystemClock.elapsedRealtime() >= previewDeadline) {
+                cancelSlide();
+            } else postDelayed(this, 50);
+        }
+    };
+
+    void dragShort(Video video, float dy) {
+        if (getHeight() == 0 || !valid(video) || host.isFinishing()) return;
+        if (origin == null) {
+            if (TabletTheme.duration(this, 1) == 0) return;
+            page = player.getView();
+            if (page == null) return;
+            origin = video;
+            forward = dy >= 0;
+        }
+        if (forward != (dy < 0)) {
+            forward = dy < 0;
+            neighbor = com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers
+                    .VideoLoaderController.adjacentShort(video, forward);
+            if (preview == null) {
+                preview = new ImageView(host);
+                preview.setBackgroundColor(0xff000000);
+                preview.setScaleType(getHeight() > getWidth()
+                        ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+                preview.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+                host.touchOverlay().addView(preview, new LayoutParams(-1,-1));
+            }
+            preview.setVisibility(neighbor == null ? GONE : VISIBLE);
+            if (neighbor != null) {
+                com.bumptech.glide.Glide.with(preview).load(neighbor.getCardImageUrl())
+                        .dontAnimate().into(preview);
+            }
+        }
+        float distance = Math.min(getHeight(), Math.abs(dy));
+        // Resist dragging beyond the loaded list while still allowing pagination.
+        if (neighbor == null) distance = Math.min(dp(64), distance * .2f);
+        offsetPage(forward ? -distance : distance);
+    }
+
+    private void offsetPage(float offset) {
+        page.setTranslationY(offset);
+        setTranslationY(offset);
+        preview.setTranslationY(offset + (forward ? getHeight() : -getHeight()));
+    }
+
+    void finishSlide(Runnable change) {
+        if (change != null) feedback();
+        if (origin == null) {
+            if (change != null) change.run();
+            return;
+        }
+        boolean commit = change != null && neighbor != null;
+        float target = commit ? (forward ? -getHeight() : getHeight()) : 0;
+        float remaining = Math.abs(target - getTranslationY()) / Math.max(1,getHeight());
+        settling = android.animation.ValueAnimator.ofFloat(getTranslationY(), target);
+        settling.setDuration(TabletTheme.duration(this, 110 + Math.round(130 * remaining)));
+        settling.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        settling.addUpdateListener(a -> offsetPage((float) a.getAnimatedValue()));
+        settling.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (settling != animation) return;
+                settling = null;
+                boolean proceed = change != null && valid(origin);
+                if (commit && proceed) {
+                    page.setTranslationY(0);
+                    setTranslationY(0);
+                    // Cover the outgoing frame briefly while the single player switches sources.
+                    previewDeadline = android.os.SystemClock.elapsedRealtime() + 1200;
+                    postDelayed(clearPreview, 120);
+                } else cancelSlide();
+                if (proceed) change.run();
+            }
+        });
+        settling.start();
+    }
+
+    void beginTouch() {
+        // Finish a released swipe before selecting the origin of a rapid second swipe.
+        if (settling != null) settling.end();
+        cancelSlide();
+    }
+
+    void cancelSlide() {
+        removeCallbacks(clearPreview);
+        if (settling != null) {
+            android.animation.ValueAnimator animation = settling;
+            settling = null;
+            animation.cancel();
+        }
+        if (page != null) page.setTranslationY(0);
+        setTranslationY(0);
+        if (preview != null && preview.getParent() instanceof ViewGroup) {
+            ((ViewGroup) preview.getParent()).removeView(preview);
+        }
+        preview = null;
+        page = null;
+        origin = neighbor = null;
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+        super.onSizeChanged(w,h,oldW,oldH);
+        if (origin != null) cancelSlide();
     }
 
     boolean hits(MotionEvent e) {
@@ -239,6 +343,7 @@ final class TabletPlaybackLayer extends FrameLayout {
 
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(tick);
+        cancelSlide();
         dismiss();
         super.onDetachedFromWindow();
     }

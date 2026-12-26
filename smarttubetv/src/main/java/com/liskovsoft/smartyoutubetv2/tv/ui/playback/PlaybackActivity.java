@@ -215,6 +215,7 @@ public class PlaybackActivity extends LeanbackActivity {
     private boolean handleShort(MotionEvent event) {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            if (touchLayer != null) touchLayer.beginTouch();
             horizontalShort = verticalShort = false;
             swipeShort = mPlaybackFragment != null && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this)
                     && mPlaybackFragment.canSwipeShort((int)startX,(int)startY) ? mPlaybackFragment.getVideo() : null;
@@ -226,7 +227,12 @@ public class PlaybackActivity extends LeanbackActivity {
             return shortTouch;
         }
         if (!shortTouch) return false;
-        if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() > 1) swipeShort = null;
+        if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() > 1
+                || swipeShort != mPlaybackFragment.getVideo()) {
+            touchLayer.cancelSlide();
+            swipeShort = null;
+            return true;
+        }
         if (!verticalShort && !horizontalShort) touchLayer.tap(event);
         if (swipeShort == null) return true;
         float dx = Math.abs(event.getX()-startX);
@@ -242,16 +248,19 @@ public class PlaybackActivity extends LeanbackActivity {
             cancel.recycle();
             if (!verticalShort && !horizontalShort) swipeShort = null;
         }
+        if (verticalShort && TouchControls.enabled(this,"shortSwipe")) {
+            touchLayer.dragShort(swipeShort, dy);
+        }
         if (action == MotionEvent.ACTION_UP) {
             if (horizontalShort && TouchControls.enabled(this,"shortDismiss") && dx >= dp(100)/TouchControls.sensitivity(this) && dx > 1.5f*Math.abs(dy) && mPlaybackFragment.getVideo() == swipeShort) {
                 finishReally();
             } else if (verticalShort && TouchControls.enabled(this,"shortSwipe") && Math.abs(dy) >= dp(48)/TouchControls.sensitivity(this) && Math.abs(dy) > dx && mPlaybackFragment.getVideo() == swipeShort) {
                 VideoLoaderController loader = PlaybackPresenter.instance(this).getController(VideoLoaderController.class);
                 if (loader != null) {
-                    touchLayer.slide(dy < 0);
-                    loader.stepShort(dy < 0);
-                }
-            }
+                    boolean forward = dy < 0;
+                    touchLayer.finishSlide(() -> loader.stepShort(forward));
+                } else touchLayer.cancelSlide();
+            } else if (verticalShort) touchLayer.finishSlide(null);
             swipeShort = null;
         }
         return true;
@@ -523,6 +532,7 @@ public class PlaybackActivity extends LeanbackActivity {
 
     @Override
     protected void onPause() {
+        if (touchLayer != null) touchLayer.cancelSlide();
         if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this) && queueOwner != null &&
                 queueOwner.equals(com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(this).tabletAccountKey("resume_queue")))
             PlayerPanel.rememberQueue(this,mPlaybackFragment);

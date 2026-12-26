@@ -70,6 +70,11 @@ public class VerticalGridView extends BaseGridView {
         }
     }
 
+    /** Set before layout when all columns fit, so touch and focus cannot shift the grid sideways. */
+    public void setColumnsFitViewport(boolean fit) {
+        mLayoutManager.mColumnsFitViewport = fit;
+    }
+
     /**
      * Sets the number of columns.  Defaults to one.
      */

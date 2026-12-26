@@ -152,6 +152,7 @@ public class GridFragmentHelper {
             com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter cards,
             boolean shorts, android.view.View sideColumn, Enabled enabled) {
         if (!TabletUi.enabled(viewport.getContext())) return;
+        grid.setColumnsFitViewport(true);
         Runnable fit = new Runnable() {
             int lastWidth, lastHeight;
 

@@ -53,7 +53,7 @@ public class VideoLoaderController extends BasePlayerController {
     }
 
 
-    static Video adjacentShort(Video current, boolean forward) {
+    public static Video adjacentShort(Video current, boolean forward) {
         VideoGroup group = current.getGroup();
         if (group == null || group.isEmpty()) return null;
         int index = group.indexOf(current);

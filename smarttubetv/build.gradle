@@ -172,8 +172,8 @@ android {
             if (project.findProperty("touchLocalSigning") == "true") {
                 signingConfig signingConfigs.debug
             }
-            versionCode = (project.findProperty("touchVersionCode") ?: "2511").toInteger()
-            versionName = project.findProperty("touchVersionName") ?: "33.8.1"
+            versionCode = (project.findProperty("touchVersionCode") ?: "2512").toInteger()
+            versionName = project.findProperty("touchVersionName") ?: "33.8.2"
             def repo = project.findProperty("touchRepository") ?: "mcastany/SmartTube"
             if (repo) {
                 if (!(repo ==~ /[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}/)) {
@@ -229,7 +229,7 @@ dependencies {
     //////// END EXOPLAYER //////////
 
     testImplementation 'junit:junit:' + junitVersion
-    testImplementation 'org.robolectric:robolectric:' + robolectricVersion
+    testImplementation 'org.robolectric:robolectric:4.9.2'
     androidTestImplementation 'androidx.test.ext:junit:' + testXSupportVersion
     androidTestImplementation 'androidx.test.ext:truth:' + testXSupportVersion
     androidTestImplementation 'androidx.test:runner:' + testXSupportVersion

@@ -711,6 +711,7 @@ final class GridLayoutManager extends RecyclerView.LayoutManager {
     private FacetProviderAdapter mFacetProviderAdapter;
 
     private boolean mIsPortrait;
+    boolean mColumnsFitViewport;
 
     public GridLayoutManager(BaseGridView baseGridView) {
         mBaseGridView = baseGridView;
@@ -1054,7 +1055,7 @@ final class GridLayoutManager extends RecyclerView.LayoutManager {
         // MOD: fix VerticalGridView overscroll in touch mode
         // MOD: use regular behavior in portrait mode (content clipped)
         //return mOrientation == HORIZONTAL || mNumRows > 1;
-        return mOrientation == HORIZONTAL || (mNumRows > 1 && mIsPortrait);
+        return mOrientation == HORIZONTAL || (mNumRows > 1 && mIsPortrait && !mColumnsFitViewport);
     }
 
     @Override
@@ -2563,7 +2564,7 @@ final class GridLayoutManager extends RecyclerView.LayoutManager {
 
     // scroll in second direction will not add/prune views
     private int scrollDirectionSecondary(int dy) {
-        if (dy == 0) {
+        if (dy == 0 || (mOrientation == VERTICAL && mColumnsFitViewport)) {
             return 0;
         }
         offsetChildrenSecondary(-dy);
