@@ -58,7 +58,7 @@ public final class TabletTransport extends FrameLayout {
 
     private final Activity host;
     private final Controls player;
-    private final LinearLayout header, center, footer, actions;
+    private final LinearLayout header, center, footer, actions, status;
     private final TextView title, author, play, back, forward, time, chapter, speed, captions, pip;
     private final TextView like, save, download, queue, screen;
     private final SeekBar seek;
@@ -113,7 +113,7 @@ public final class TabletTransport extends FrameLayout {
 
         footer = row(Gravity.BOTTOM);
         footer.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout status = new LinearLayout(host);
+        status = new LinearLayout(host);
         status.setGravity(Gravity.CENTER_VERTICAL);
         footer.addView(status,new LinearLayout.LayoutParams(-1,dp(48)));
         time = text(status,15);
@@ -254,15 +254,39 @@ public final class TabletTransport extends FrameLayout {
         int x = Math.min(dp(42),w/30), y = Math.min(dp(32),h/25);
         setPadding(x,y,x,y);
         boolean compact = w < dp(660)*Math.max(1,getResources().getConfiguration().fontScale);
+        boolean phone = Math.min(w,h) < dp(480);
         title.setTextSize(compact ? 16 : 20);
+        author.setTextSize(compact ? 13 : 15);
+        int playSize = dp(phone ? 70 : 88);
+        LinearLayout.LayoutParams main = (LinearLayout.LayoutParams)play.getLayoutParams();
+        main.width = main.height = playSize;
+        main.leftMargin = main.rightMargin = dp(phone ? 12 : 20);
+        int padding = (playSize - dp(38))/2;
+        play.setPadding(padding,0,padding,0);
+        for (TextView jump : new TextView[]{back,forward}) {
+            jump.getLayoutParams().width = jump.getLayoutParams().height = dp(phone ? 54 : 64);
+            int inset = dp(phone ? 10 : 15);
+            ((android.graphics.drawable.LayerDrawable)jump.getBackground()).setLayerInset(1,inset,inset,inset,inset);
+        }
         speed.setVisibility(!player.offline() && w < dp(480) ? GONE : VISIBLE);
         captions.setVisibility(!player.hasCaptions() || !player.offline() && w < dp(390) ? GONE : VISIBLE);
         pip.setVisibility(!player.hasPip() || !player.offline() && w < dp(440) ? GONE : VISIBLE);
-        chapter.setMaxWidth(w/2);
         chapter.setMaxHeight(dp(48));
-        actions.setVisibility(player.offline() || h < dp(420) || w < dp(302) ? GONE : VISIBLE);
+        boolean shortLandscape = w >= dp(550) && h >= dp(300) && h < dp(390);
+        if (shortLandscape && seek.getParent() == footer) {
+            footer.removeView(seek);
+            time.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+            status.addView(seek,1,new LinearLayout.LayoutParams(0,dp(48),1));
+        } else if (!shortLandscape && seek.getParent() == status) {
+            status.removeView(seek);
+            time.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+            footer.addView(seek,1,new LinearLayout.LayoutParams(-1,dp(48)));
+        }
+        time.setTextSize(shortLandscape ? 13 : 15);
+        chapter.setMaxWidth(shortLandscape ? w/4 : w/2);
+        actions.setVisibility(player.offline() || !shortLandscape && h < dp(phone ? 390 : 420) || w < dp(302) ? GONE : VISIBLE);
         header.setVisibility(h < dp(216) ? GONE : VISIBLE);
-        ((View)time.getParent()).setVisibility(h < dp(310) ? GONE : VISIBLE);
+        status.setVisibility(!shortLandscape && h < dp(310) ? GONE : VISIBLE);
         for (TextView b : new TextView[]{like,save,download,queue}) {
             b.setText(compact ? "" : b.getContentDescription());
             int pad = dp(compact ? 12 : 14);
@@ -352,7 +376,7 @@ public final class TabletTransport extends FrameLayout {
     private void showTime(long position,long duration) {
         String value = DateUtils.formatElapsedTime(Math.max(0,position)/1000);
         if (duration > 0) value += " / "+DateUtils.formatElapsedTime(duration/1000);
-        if (duration > 0 && measuredW > dp(910) && player.getVideo() != null && !player.getVideo().isLive) {
+        if (duration > 0 && measuredH >= dp(390) && measuredW > dp(910) && player.getVideo() != null && !player.getVideo().isLive) {
             long end = System.currentTimeMillis() + Math.round((duration-position)/Math.max(.1d,player.getSpeed()));
             value += "   ·   "+host.getString(R.string.pad_finish_time,
                     android.text.format.DateFormat.getTimeFormat(host).format(new java.util.Date(end)));

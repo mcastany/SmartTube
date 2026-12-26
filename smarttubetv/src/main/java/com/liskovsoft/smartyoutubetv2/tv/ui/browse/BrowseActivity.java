@@ -49,7 +49,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         return (SearchTagsFragment) getSupportFragmentManager().findFragmentByTag(SEARCH_TAG);
     }
 
-    private boolean searching() {
+    public boolean searching() {
         SearchTagsFragment fragment = search();
         return fragment != null && !fragment.isHidden();
     }
@@ -530,6 +530,13 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         android.widget.TextView heading = title.findViewById(R.id.tablet_section_title);
         android.widget.TextView action = title.findViewById(R.id.tablet_section_action);
         TabletTheme palette = TabletTheme.of(this);
+        if (heading != null && getResources().getConfiguration().smallestScreenWidthDp < 600) {
+            android.view.ViewGroup.MarginLayoutParams lp = (android.view.ViewGroup.MarginLayoutParams) heading.getLayoutParams();
+            if (lp.getMarginStart() != 0) {
+                lp.setMarginStart(0);
+                heading.setLayoutParams(lp);
+            }
+        }
         if (palette.light && heading != null && heading.getCurrentTextColor()!=palette.text) {
             heading.setTextColor(palette.text);
             for (int id : new int[]{R.id.global_date,R.id.global_time,R.id.pip_title}) {

@@ -40,6 +40,8 @@ public abstract class LeanbackActivity extends MotherActivity {
         super.onCreate(savedInstanceState);
         if (TabletUi.enabled(this)) {
             getTheme().applyStyle(R.style.TabletOverlay,true);
+            if (getResources().getConfiguration().smallestScreenWidthDp < 600)
+                getTheme().applyStyle(R.style.PhoneBrowseOverlay,true);
             if (this instanceof TabletNavigationActivity) TabletTheme.of(this).apply(this);
             else {
                 getWindow().setStatusBarColor(0xff0c0c10);
@@ -197,8 +199,8 @@ public abstract class LeanbackActivity extends MotherActivity {
             bar.setBackgroundColor(TabletTheme.of(this).rail);
             decor.addView(bar, new FrameLayout.LayoutParams(-1, dp(64), Gravity.BOTTOM));
             View.OnLayoutChangeListener resize = (v, l, t, r, b, ol, ot, or, ob) -> {
-                boolean rail = r - l >= dp(740) && r - l > b - t && b - t >= dp(360);
-                int width = rail ? dp(84) : 0;
+                int width = TabletUi.railWidth(this,r-l,b-t);
+                boolean rail = width > 0;
                 int height = rail ? 0 : dp(64);
                 bar.setOrientation(rail ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
                 FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) bar.getLayoutParams();

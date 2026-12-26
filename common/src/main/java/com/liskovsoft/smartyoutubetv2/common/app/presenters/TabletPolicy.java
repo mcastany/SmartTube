@@ -11,6 +11,21 @@ public final class TabletPolicy {
                 && context.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
     }
 
+    /** Window sizes in dp. Keep landscape navigation and the floating player in sync. */
+    public static int railWidth(int width, int height) {
+        if (width <= height || height < 320 || width < 600) return 0;
+        return height < 600 ? 60 : width >= 740 ? 84 : 0;
+    }
+
+    public static boolean phonePanel(int width, int height, boolean shorts) {
+        return !shorts && width >= 320 && width < 600 && height >= 600 && height > width;
+    }
+
+    public static int cardColumns(int windowDp, float availableDp, boolean shorts, int preferred) {
+        if (windowDp < 600) return shorts && availableDp >= 276 ? 2 : 1;
+        return Math.max(1,preferred);
+    }
+
     /** The tap overlay uses false for rewind and null for no seek. */
     public static Boolean seekDirection(float x, int width, long position, long duration) {
         if (width <= 0 || duration <= 0 || position < 0 || x < 0 || x > width) return null;

@@ -417,13 +417,26 @@ public class SearchSupportFragment extends Fragment {
             android.widget.RelativeLayout.LayoutParams button = new android.widget.RelativeLayout.LayoutParams(size,-1);
             button.addRule(android.widget.RelativeLayout.ALIGN_PARENT_END);
             ((ViewGroup)field).addView(clear,button);
-            ((ViewGroup.MarginLayoutParams)mSearchTextEditor.getLayoutParams()).setMarginEnd(size);
+            ViewGroup.MarginLayoutParams editor = (ViewGroup.MarginLayoutParams)mSearchTextEditor.getLayoutParams();
+            boolean phone = getResources().getConfiguration().smallestScreenWidthDp < 600;
+            if (phone) {
+                View mic = mSearchBar.findViewById(R.id.lb_search_bar_speech_orb);
+                ((ViewGroup.MarginLayoutParams)mic.getLayoutParams()).setMarginStart(size/6);
+                editor.setMarginStart(size/4);
+                mSearchTextEditor.setTextSize(16);
+            }
+            editor.setMarginEnd(mSearchTextEditor.length() == 0 ? size/4 : size);
             clear.setVisibility(mSearchTextEditor.length() == 0 ? View.GONE : View.VISIBLE);
             mSearchTextEditor.addTextChangedListener(new TextWatcher() {
                 public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
                 public void onTextChanged(CharSequence s,int start,int before,int count) {}
                 public void afterTextChanged(android.text.Editable s) {
                     clear.setVisibility(s.length() == 0 ? View.GONE : View.VISIBLE);
+                    int margin = s.length() == 0 ? size/4 : size;
+                    if (editor.getMarginEnd() != margin) {
+                        editor.setMarginEnd(margin);
+                        mSearchTextEditor.requestLayout();
+                    }
                 }
             });
             mSearchBar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
@@ -436,7 +449,8 @@ public class SearchSupportFragment extends Fragment {
                     mSearchSettingsOrbView.setLayoutParams(settings);
                 }
             });
-            mSearchTextEditor.setHint(com.liskovsoft.smartyoutubetv2.tv.R.string.pad_prompt);
+            mSearchTextEditor.setHint(phone ? com.liskovsoft.smartyoutubetv2.tv.R.string.title_search :
+                    com.liskovsoft.smartyoutubetv2.tv.R.string.pad_prompt);
         }
 
         mSpeechOrbView = mSearchBar.findViewById(R.id.lb_search_bar_speech_orb);
@@ -514,7 +528,10 @@ public class SearchSupportFragment extends Fragment {
         list.setWindowAlignmentOffsetPercent(VerticalGridView.WINDOW_ALIGN_OFFSET_PERCENT_DISABLED);
         list.setWindowAlignment(VerticalGridView.WINDOW_ALIGN_NO_EDGE);
         if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) {
-            mContainerListAlignTop += Math.round(54*getResources().getDisplayMetrics().density);
+            float density = getResources().getDisplayMetrics().density;
+            if (getResources().getConfiguration().smallestScreenWidthDp < 600) {
+                mContainerListAlignTop = Math.round(144*density);
+            } else mContainerListAlignTop += Math.round(54*density);
             list.setWindowAlignmentOffset(mContainerListAlignTop);
             list.setPaddingRelative(list.getPaddingStart(), mContainerListAlignTop, list.getPaddingEnd(), list.getPaddingBottom());
             list.setClipToPadding(true);

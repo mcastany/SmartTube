@@ -62,8 +62,8 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         downloads.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> badge.run());
         OfflineVideos.observe(downloads,badge);
         Button settings = destination(bar, getString(R.string.header_settings), R.drawable.icon_settings);
-        settings.setVisibility(SidebarService.instance(this).isSettingsSectionEnabled()
-                ? android.view.View.VISIBLE : android.view.View.GONE);
+        boolean allowSettings = SidebarService.instance(this).isSettingsSectionEnabled();
+        settings.setVisibility(allowSettings ? View.VISIBLE : View.GONE);
         settings.setOnClickListener(v -> navigate(MediaGroup.TYPE_SETTINGS));
         menu.setOnClickListener(v -> navigate(MENU));
         home.setOnClickListener(v -> navigate(MediaGroup.TYPE_HOME));
@@ -94,7 +94,12 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
                 spaceForStatus = room;
                 updateConnection();
             }
-            int size = rail ? dp(48) : Math.min(dp(48), (r - l) / 7);
+            // Settings stays in the drawer if seven touch targets cannot fit.
+            int span = rail ? b-t : r-l;
+            boolean showSettings = allowSettings && span >= dp(rail ? 348 : 336);
+            settings.setVisibility(showSettings ? View.VISIBLE : View.GONE);
+            int slots = showSettings ? 7 : 6;
+            int size = rail ? dp(48) : Math.min(dp(48), span / slots);
             LinearLayout.LayoutParams avatar = (LinearLayout.LayoutParams) profile.getLayoutParams();
             int inset = rail ? dp(12) : 0;
             if (avatar.bottomMargin != inset || avatar.width != size) {
@@ -102,10 +107,10 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
                 avatar.width = size;
                 profile.setLayoutParams(avatar);
             }
-            boolean narrow = !rail && r - l < dp(400);
+            boolean narrow = !rail && r - l < dp(600);
             for (Button button : new Button[]{menu, home, search, subscriptions, downloads, settings}) {
                 LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) button.getLayoutParams();
-                int margin = narrow ? 0 : dp(4);
+                int margin = narrow ? Math.max(0, (span/slots - size)/2) : dp(4);
                 if (params.getMarginStart() != margin) {
                     params.setMarginStart(margin);
                     params.setMarginEnd(margin);

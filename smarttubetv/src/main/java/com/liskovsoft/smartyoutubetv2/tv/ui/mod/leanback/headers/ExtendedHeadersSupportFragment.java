@@ -40,7 +40,8 @@ public class ExtendedHeadersSupportFragment extends HeadersSupportFragment {
             if (!isHidden((Row) getAdapter().get(i))) visible++;
         }
         if (visible == 0) return;
-        int minimum = Math.round(36 * grid.getResources().getDisplayMetrics().density);
+        int minDp = grid.getResources().getConfiguration().smallestScreenWidthDp < 600 ? 48 : 36;
+        int minimum = Math.round(minDp * grid.getResources().getDisplayMetrics().density);
         mRowHeight = Math.max(minimum, available / visible);
         boolean resized = false;
         // A cached holder can reattach without another bind after rotation.

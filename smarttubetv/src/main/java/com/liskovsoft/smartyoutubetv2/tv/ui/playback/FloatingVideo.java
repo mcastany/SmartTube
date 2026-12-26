@@ -229,7 +229,10 @@ public final class FloatingVideo extends FrameLayout {
     }
 
     private int defaultWidth() {
-        return Math.min(dp(320), Math.max(dp(200), decor.getWidth() * 2 / 5));
+        int width = decor.getWidth();
+        if (width < dp(600)) return Math.max(dp(176), Math.min(dp(232),width/2));
+        if (decor.getHeight() < dp(480)) return Math.min(dp(240), Math.max(dp(176),width/3));
+        return Math.min(dp(320), Math.max(dp(200), width * 2 / 5));
     }
 
     private ImageButton button(int icon, int label, int gravity) {
@@ -329,11 +332,12 @@ public final class FloatingVideo extends FrameLayout {
             scale = prefs.getFloat(scaleKey,prefs.getFloat("scale",1f));
         }
         boolean browse = host instanceof com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletNavigationActivity;
-        boolean rail = browse && w >= dp(740) && w > h && h >= dp(360);
+        int railWidth = browse ? com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.railWidth(host,w,h) : 0;
+        boolean rail = railWidth > 0;
         boolean rtl = decor.getLayoutDirection() == LAYOUT_DIRECTION_RTL;
-        leftLimit = dp(rail && !rtl ? 96 : 12);
+        leftLimit = dp(12) + (rtl ? 0 : railWidth);
         topLimit = dp(76);
-        int end = w - dp(rail && rtl ? 96 : 12);
+        int end = w - dp(12) - (rtl ? railWidth : 0);
         int base = h - (keyboard > 0 ? keyboard + dp(8) : dp(browse && rail ? 12 : 76));
         int width = Math.min(Math.max(dp(176), Math.round(defaultWidth() * scale)),
                 Math.min(end - leftLimit, Math.max(dp(96), base - topLimit) * 16 / 9));

@@ -21,8 +21,9 @@ final class PlayerSidePanel extends LinearLayout {
     private final PlaybackFragment player;
     private final LinearLayout body, items;
     private final ScrollView scroll;
-    private final TextView grip;
-    private final Button related, chapters, details;
+    private final TextView grip, phoneTitle;
+    private final Button related, chapters, details, tabPicker;
+    private final int[] labels = {R.string.tablet_related,R.string.chapters,R.string.pad_video_info};
     private final Runnable tick = this::refresh;
     private Video current;
     private int tab, signature;
@@ -72,6 +73,13 @@ final class PlayerSidePanel extends LinearLayout {
         body.setOrientation(VERTICAL);
         body.setPadding(0,0,dp(8),dp(10));
         addView(body);
+        phoneTitle = text(17);
+        phoneTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        phoneTitle.setMaxLines(2);
+        phoneTitle.setEllipsize(TextUtils.TruncateAt.END);
+        phoneTitle.setPadding(dp(16),0,dp(8),dp(4));
+        phoneTitle.setVisibility(GONE);
+        body.addView(phoneTitle,-1,-2);
         LinearLayout row = new LinearLayout(host);
         row.setGravity(Gravity.CENTER_VERTICAL);
         HorizontalScrollView strip = new HorizontalScrollView(host);
@@ -82,7 +90,24 @@ final class PlayerSidePanel extends LinearLayout {
         related = button(row,R.string.tablet_related,() -> select(0));
         chapters = button(row,R.string.chapters,() -> select(1));
         details = button(row,R.string.pad_video_info,() -> select(2));
+        tabPicker = button(header,labels[0],this::chooseTab);
+        tabPicker.setText(host.getString(labels[0])+"  ▾");
+        tabPicker.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        tabPicker.setLayoutParams(new LayoutParams(0,dp(56),1));
+        tabPicker.setVisibility(GONE);
         Button dismiss = button(header,R.string.tablet_close,host::closeSidePanel);
+        header.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            int required = dismiss.getMeasuredWidth();
+            for (Button button : new Button[]{related,chapters,details}) {
+                required += Math.max(dp(48), (int)Math.ceil(button.getPaint().measureText(button.getText().toString()))
+                        + button.getPaddingLeft() + button.getPaddingRight());
+            }
+            boolean picker = r-l < required;
+            strip.setVisibility(picker ? GONE : VISIBLE);
+            tabPicker.setVisibility(picker ? VISIBLE : GONE);
+        });
+        dismiss.setLayoutParams(new LayoutParams(dp(48),dp(56)));
+        dismiss.setPadding(0,0,0,0);
         dismiss.setText("×");
         dismiss.setTextSize(24);
         dismiss.setContentDescription(host.getString(R.string.tablet_close));
@@ -104,13 +129,21 @@ final class PlayerSidePanel extends LinearLayout {
         return true;
     }
 
-    private String key() { return side ? "sideFraction" : "bottomFraction"; }
+    private String key() { return side ? "sideFraction" : width < dp(600) ? "phoneFraction" : "bottomFraction"; }
     int extent(boolean landscape,int w,int h) {
         if (width != w || height != h || side != landscape) {
             side = landscape;
             width = w;
             height = h;
-            fraction = host.getSharedPreferences("tablet_ui",0).getFloat(key(),side ? .34f : .52f);
+            boolean phone = Math.min(w,h) < dp(600);
+            float initial = phone ? Math.max(.28f,Math.min(.65f,1f - dp(402)/(float)h)) : side ? .34f : .52f;
+            fraction = host.getSharedPreferences("tablet_ui",0).getFloat(key(),initial);
+            phoneTitle.setVisibility(phone && !side ? VISIBLE : GONE);
+            for (Button tab : new Button[]{related,chapters,details}) {
+                int inset = dp(phone ? 8 : 16);
+                tab.setPadding(inset,0,inset,0);
+                tab.setTextSize(phone ? 14 : 16);
+            }
             setOrientation(side ? HORIZONTAL : VERTICAL);
             grip.setText(side ? "⋮" : "━");
             grip.setLayoutParams(new LayoutParams(side ? dp(48) : -1,side ? -1 : dp(48)));
@@ -118,7 +151,9 @@ final class PlayerSidePanel extends LinearLayout {
             signature = 0;
         }
         int size = side ? w : h;
-        int extent = Math.max(dp(side ? 300 : 180),Math.min(size-dp(side ? 480 : 200),Math.round(size*fraction)));
+        int minVideo = side ? (w < dp(780) ? 320 : 480) : (h >= dp(600) ? 320 : 200);
+        int minPanel = side ? (w < dp(780) ? 276 : 300) : 180;
+        int extent = Math.max(dp(minPanel),Math.min(size-dp(minVideo),Math.round(size*fraction)));
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams)getLayoutParams();
         if (lp.width != (side ? extent : -1) || lp.height != (side ? -1 : extent)) {
             lp.width = side ? extent : -1;
@@ -154,10 +189,18 @@ final class PlayerSidePanel extends LinearLayout {
         return b;
     }
 
+    private void chooseTab() {
+        PopupMenu popup = new PopupMenu(host,tabPicker);
+        for (int i=0;i<labels.length;i++) popup.getMenu().add(0,i,0,labels[i]);
+        popup.setOnMenuItemClickListener(item -> { select(item.getItemId()); return true; });
+        popup.show();
+    }
+
     void showRelated() { select(0); }
 
     private void select(int next) {
         tab = next;
+        tabPicker.setText(host.getString(labels[next])+"  ▾");
         signature = 0;
         scroll.scrollTo(0,0);
         refresh();
@@ -199,8 +242,9 @@ final class PlayerSidePanel extends LinearLayout {
         }
         int offset = scroll.getScrollY();
         items.removeAllViews();
+        phoneTitle.setText(playing.getTitle());
         if (tab == 2) {
-            addText(playing.getTitle(),20);
+            if (phoneTitle.getVisibility() != VISIBLE) addText(playing.getTitle(),20);
             addText(playing.getAuthor(),16);
             LinearLayout actions = new LinearLayout(host);
             items.addView(actions);
@@ -220,7 +264,8 @@ final class PlayerSidePanel extends LinearLayout {
                 line.setBackgroundResource(android.R.drawable.list_selector_background);
                 if (!chapter) {
                     ImageView image = new ImageView(host);
-                    line.addView(image,dp(104),dp(60));
+                    boolean narrow = side && getWidth() < dp(330);
+                    line.addView(image,dp(narrow ? 76 : 104),dp(narrow ? 43 : 60));
                     Glide.with(host).load(video.getCardImageUrl()).centerCrop().into(image);
                 }
                 TextView title = text(15);

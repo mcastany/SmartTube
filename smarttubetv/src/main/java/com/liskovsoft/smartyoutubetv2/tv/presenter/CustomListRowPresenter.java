@@ -70,7 +70,33 @@ public class CustomListRowPresenter extends ListRowPresenter {
         label.setTextColor(com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme.of(context).text);
         label.setText(title + "    ›  " + context.getString(com.liskovsoft.smartyoutubetv2.tv.R.string.pad_all_row));
         header.setContentDescription(label.getText());
-        if (header instanceof LinearLayout && BrowsePresenter.instance(context).isHomeSection()) {
+        if (header instanceof LinearLayout && context.getResources().getConfiguration().smallestScreenWidthDp < 600) {
+            LinearLayout container = (LinearLayout) header;
+            container.setOrientation(LinearLayout.HORIZONTAL);
+            container.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            int unit = Math.round(48 * context.getResources().getDisplayMetrics().density);
+            container.setMinimumHeight(unit);
+            container.getLayoutParams().width = android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+            label.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+            label.setText(title);
+            label.setMaxLines(2);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            label.setTextSize(17);
+            android.widget.TextView all = container.findViewWithTag("phone_all");
+            if (all == null) {
+                all = new android.widget.TextView(context);
+                all.setTag("phone_all");
+                all.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                all.setGravity(android.view.Gravity.CENTER);
+                all.setTextSize(14);
+                all.setTextColor(com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme.of(context).accent);
+                all.setPaddingRelative(unit/6,0,unit/4,0);
+                all.setText(context.getString(R.string.pad_all_row)+"  ›");
+                container.addView(all,1,new LinearLayout.LayoutParams(-2,-2));
+            }
+        }
+        if (header instanceof LinearLayout && BrowsePresenter.instance(context).isHomeSection()
+                && !((com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity)context).searching()) {
             LinearLayout container = (LinearLayout)header;
             if (toggle == null) {
                 container.setOrientation(LinearLayout.HORIZONTAL);

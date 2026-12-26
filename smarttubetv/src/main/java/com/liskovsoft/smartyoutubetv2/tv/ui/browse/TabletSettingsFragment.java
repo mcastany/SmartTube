@@ -138,7 +138,9 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.AppUpdatePresenter.updatePrefs(host)
                 .registerOnSharedPreferenceChangeListener(updates);
         TabletBackupWorker.prefs(host).registerOnSharedPreferenceChangeListener(updates);
-        root.setPadding(dp(18),dp(78),dp(18),dp(12));
+        boolean phone = getResources().getConfiguration().smallestScreenWidthDp < 600;
+        int gutter = dp(phone ? 14 : 18);
+        root.setPadding(gutter,dp(phone ? 70 : 78),gutter,dp(12));
         root.setFocusableInTouchMode(true);
         root.requestFocus();
         navigation = column();
@@ -175,7 +177,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         root.addView(navigation);
         root.addView(details,new LinearLayout.LayoutParams(0,-1,1));
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
-            boolean next = r-l >= dp(720) && r-l > b-t;
+            boolean next = r-l >= dp(720) && r-l > b-t && b-t >= dp(480);
             if (next != wide) {
                 if (!stack.isEmpty()) stack.peek().offset = scroll.getScrollY();
                 wide = next;

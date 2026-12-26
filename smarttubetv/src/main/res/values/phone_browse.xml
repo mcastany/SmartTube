@@ -1,0 +1,9 @@
+<resources>
+    <style name="PhoneBrowseOverlay">
+        <item name="browsePaddingStart">16dp</item>
+        <item name="browsePaddingEnd">16dp</item>
+        <item name="browsePaddingTop">12dp</item>
+        <item name="browsePaddingBottom">16dp</item>
+        <item name="browseRowsMarginTop">88dp</item>
+    </style>
+</resources>

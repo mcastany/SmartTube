@@ -64,7 +64,7 @@ public final class TabletLayout {
 
     public static void reset(Context context) {
         context.getSharedPreferences("tablet_ui",0).edit().remove("sideFraction")
-                .remove("bottomFraction").remove("shortsMuted").apply();
+                .remove("bottomFraction").remove("phoneFraction").remove("shortsMuted").apply();
         context.getSharedPreferences("floating",0).edit().remove("landscapeScale").remove("portraitScale")
                 .remove("scale").remove("right").remove("bottom").apply();
     }

@@ -100,18 +100,24 @@ public class PlaybackActivity extends LeanbackActivity {
     private com.liskovsoft.smartyoutubetv2.common.app.models.data.Video swipeShort;
     private boolean verticalShort, horizontalShort, shortTouch;
     TabletPlaybackLayer touchLayer;
-    private boolean theater, panelOpen;
+    private boolean theater, panelOpen, automaticPanel, dismissedPhonePanel;
+    private com.liskovsoft.smartyoutubetv2.common.app.models.data.Video panelVideo;
     private PlayerSidePanel sidePanel;
     private android.widget.LinearLayout tabletBar;
 
     void closeSidePanel() {
-        panelOpen = false;
+        dismissedPhonePanel = true;
+        automaticPanel = panelOpen = false;
         refreshTransport();
+    }
+
+    private boolean fitsPanel(int width,int height) {
+        return width >= dp(320) && height >= dp(390) || width >= dp(600) && height >= dp(300);
     }
 
     void browseRelated() {
         android.view.View root = getWindow().getDecorView();
-        if (!usesTouchTransport() || root.getHeight() < dp(390) || root.getWidth() < dp(320)) {
+        if (!usesTouchTransport() || !fitsPanel(root.getWidth(),root.getHeight())) {
             mPlaybackFragment.showSuggestions(true);
             return;
         }
@@ -120,6 +126,8 @@ public class PlaybackActivity extends LeanbackActivity {
     }
 
     private void togglePanel() {
+        dismissedPhonePanel = panelOpen;
+        automaticPanel = false;
         panelOpen = !panelOpen;
         if (panelOpen) {
             theater = false;
@@ -131,8 +139,23 @@ public class PlaybackActivity extends LeanbackActivity {
     private void layoutPanel(android.view.View root) {
         if (sidePanel == null || mPlaybackFragment.getView() == null) return;
         int w = root.getWidth(), h = root.getHeight();
-        boolean visible = panelOpen && !isInPipMode() && h >= dp(390) && w >= dp(320);
-        boolean side = w > h && w >= dp(780);
+        if (!isInPipMode() && mPlaybackFragment.isEngineInitialized()) {
+            com.liskovsoft.smartyoutubetv2.common.app.models.data.Video video = mPlaybackFragment.getVideo();
+            if (panelVideo != video) {
+                panelVideo = video;
+                dismissedPhonePanel = false;
+            }
+            float density = getResources().getDisplayMetrics().density;
+            boolean shorts = video != null && (video.isShorts || video.belongsToShorts());
+            boolean auto = video != null && usesTouchTransport() && !theater && !dismissedPhonePanel
+                    && !mPlaybackFragment.isSuggestionsShown()
+                    && com.liskovsoft.smartyoutubetv2.common.app.presenters.TabletPolicy.phonePanel(
+                            Math.round(w/density),Math.round(h/density),shorts);
+            if (automaticPanel || !panelOpen) automaticPanel = panelOpen = auto;
+            if (shorts && w < dp(600)) automaticPanel = panelOpen = false;
+        }
+        boolean visible = panelOpen && !isInPipMode() && fitsPanel(w,h);
+        boolean side = w > h && (w >= dp(780) || w >= dp(600) && h < dp(480));
         sidePanel.setVisibility(visible ? android.view.View.VISIBLE : android.view.View.GONE);
         int size = visible ? sidePanel.extent(side,w,h) : 0;
         int right = side ? size : 0, bottom = side ? 0 : size;
@@ -273,7 +296,7 @@ public class PlaybackActivity extends LeanbackActivity {
 
     @Override public void onBackPressed() {
         if (shield != null) { unlockTouch(); return; }
-        if (panelOpen) { closeSidePanel(); return; }
+        if (panelOpen && !automaticPanel) { closeSidePanel(); return; }
         if (!minimize()) super.onBackPressed();
     }
 
@@ -358,7 +381,7 @@ public class PlaybackActivity extends LeanbackActivity {
 
     void toggleVideoArea() {
         if (sidePanel != null && sidePanel.isShown()) closeSidePanel();
-        else if (getWindow().getDecorView().getHeight() >= dp(390)) togglePanel();
+        else if (fitsPanel(transport.getWidth(),transport.getHeight())) togglePanel();
         else mPlaybackFragment.showControls(false);
     }
 

@@ -899,6 +899,12 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         }
 
         if (mSubtitleManager == null) {
+            View captions = getView().findViewById(R.id.leanback_subtitles);
+            if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(captions.getContext())
+                    && getResources().getConfiguration().smallestScreenWidthDp < 600) {
+                int inset = Math.round(16 * getResources().getDisplayMetrics().density);
+                captions.setPadding(inset,0,inset,0);
+            }
             mSubtitleManager = new SubtitleManager(getView().findViewById(R.id.leanback_subtitles));
 
             // subs renderer
@@ -1231,6 +1237,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     @Override
     public void setVideo(Video video) {
         mExoPlayerController.setVideo(video);
+        if (touchRows() && getView() != null) getView().requestLayout();
 
         if (mPlayerGlue != null && video != null) {
             // Preserve player formatting

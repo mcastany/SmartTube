@@ -204,7 +204,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
             if (r-l != or-ol) strip.post(this::revealFilter);
         });
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1,dp(48));
-        params.setMarginStart(dp(24));
+        params.setMarginStart(dp(getResources().getConfiguration().smallestScreenWidthDp < 600 ? 12 : 24));
         params.setMarginEnd(dp(12));
         params.topMargin = dp(86);
         ((FrameLayout)getView()).addView(strip,params);
@@ -328,7 +328,8 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         heading.setTextSize(18);
         LinearLayout header = new LinearLayout(requireContext());
         header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        header.addView(heading);
+        boolean phone = getResources().getConfiguration().smallestScreenWidthDp < 600;
+        header.addView(heading,new LinearLayout.LayoutParams(phone ? 0 : -2,-2,phone ? 1 : 0));
         header.addView(chip(getString(R.string.pad_clear_queries),false,() ->
                 new android.app.AlertDialog.Builder(requireContext(),R.style.TabletDialog)
                         .setMessage(R.string.pad_clear_recent_prompt)
@@ -338,7 +339,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
                             RecentQueries.clear(requireContext());
                             searchStatus(getSearchBarText(),false,false);
                         }).show()),-2,dp(48));
-        feedback.addView(header);
+        feedback.addView(header,phone ? -1 : -2,-2);
         HorizontalScrollView scroll = new HorizontalScrollView(requireContext());
         LinearLayout row = new LinearLayout(requireContext());
         scroll.addView(row);
@@ -366,6 +367,8 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         if (feedback == null || feedback.getParent() != getView()) {
             feedback = new LinearLayout(requireContext());
             feedback.setOrientation(LinearLayout.VERTICAL);
+            if (getResources().getConfiguration().smallestScreenWidthDp < 600)
+                feedback.setPadding(dp(16),0,dp(16),0);
             feedback.setGravity(android.view.Gravity.CENTER);
             feedback.setAccessibilityLiveRegion(1);
             ((FrameLayout)getView()).addView(feedback,new FrameLayout.LayoutParams(-1,-2,android.view.Gravity.CENTER));

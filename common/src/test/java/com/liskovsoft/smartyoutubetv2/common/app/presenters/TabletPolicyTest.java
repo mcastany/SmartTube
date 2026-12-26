@@ -4,6 +4,28 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TabletPolicyTest {
+    @Test public void portraitPhoneCardsAndShortsFitNarrowWindows() {
+        assertEquals(1, TabletPolicy.cardColumns(412,380,false,2));
+        assertEquals(2, TabletPolicy.cardColumns(412,380,true,3));
+        assertEquals(1, TabletPolicy.cardColumns(320,250,true,2));
+        assertEquals(4, TabletPolicy.cardColumns(800,768,false,4));
+    }
+
+    @Test public void phonePanelLeavesShortsAndLandscapeUnobstructed() {
+        assertTrue(TabletPolicy.phonePanel(360,780,false));
+        assertFalse(TabletPolicy.phonePanel(360,780,true));
+        assertFalse(TabletPolicy.phonePanel(780,360,false));
+        assertFalse(TabletPolicy.phonePanel(411,540,false));
+        assertFalse(TabletPolicy.phonePanel(800,1280,false));
+    }
+
+    @Test public void navigationFitsPhonesAndPreservesTabletRail() {
+        assertEquals(0, TabletPolicy.railWidth(360,780));
+        assertEquals(0, TabletPolicy.railWidth(720,300));
+        assertEquals(60, TabletPolicy.railWidth(720,360));
+        assertEquals(84, TabletPolicy.railWidth(1280,800));
+    }
+
     @Test public void seekDirectionNeverReversesAtBoundaries() {
         assertNull(TabletPolicy.seekDirection(90,100,10000,10000));
         assertNull(TabletPolicy.seekDirection(5,100,0,10000));
