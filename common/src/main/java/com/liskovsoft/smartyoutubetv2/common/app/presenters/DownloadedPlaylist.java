@@ -3,13 +3,57 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters;
 import android.content.Context;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Ordered snapshot in the same account library used by the player and Android Auto. */
-final class DownloadedPlaylist {
+public final class DownloadedPlaylist {
+    private DownloadedPlaylist() {}
+    private static volatile long revision;
+    public static long revision() { return revision; }
+
+    public static void store(Context context,String key,String json) {
+        AppPrefs.instance(context).setData(key,json);
+        revision++;
+    }
+
+    public static String data(Context context) {
+        return AppPrefs.instance(context).getData(owner(context));
+    }
+
+    /** Keep unavailable entries for the numbered detail view, but hide entirely online lists. */
+    public static Map<String,List<Video>> available(String data,Set<String> downloaded) {
+        Map<String,List<Video>> result = new LinkedHashMap<>();
+        if (data == null || downloaded.isEmpty()) return result;
+        try {
+            JSONObject lists = new JSONObject(data);
+            for (Iterator<String> it = lists.keys();it.hasNext();) {
+                String name = it.next();
+                JSONArray entries = lists.optJSONArray(name);
+                if (entries == null) continue;
+                List<Video> tracks = new ArrayList<>();
+                boolean playable = false;
+                for (int i=0;i<entries.length();i++) {
+                    Video video = Video.fromString(entries.optString(i));
+                    if (video == null || video.videoId == null || !video.videoId.matches("[a-zA-Z0-9_-]+")) continue;
+                    tracks.add(video);
+                    playable |= downloaded.contains(video.videoId);
+                }
+                if (playable) result.put(name,tracks);
+            }
+        } catch (JSONException malformed) {
+            android.util.Log.w("DownloadedPlaylist","Cannot read local playlists");
+        }
+        return result;
+    }
+
     static String owner(Context context) {
         return AppPrefs.instance(context).tabletAccountKey("tablet_local_playlists");
     }
@@ -21,7 +65,7 @@ final class DownloadedPlaylist {
         try {
             JSONObject lists = raw == null || raw.isEmpty() ? new JSONObject() : new JSONObject(raw);
             put(lists,title,tracks);
-            prefs.setData(owner,lists.toString());
+            store(context,owner,lists.toString());
             return true;
         } catch (JSONException malformed) {
             return false;

@@ -171,6 +171,19 @@ public class LibraryRecoveryTest {
         assertTrue(tracks.isEmpty());
     }
 
+    @Test public void offlineTabShowsOnlyPlayableListsAndKeepsMissingTracksInPlace() throws Exception {
+        org.json.JSONObject lists = new org.json.JSONObject();
+        DownloadedPlaylist.put(lists,"Offline",Arrays.asList(Video.from("a"),Video.from("b"),Video.from("a")));
+        DownloadedPlaylist.put(lists,"Online only",Collections.singletonList(Video.from("z")));
+        Map<String,List<Video>> visible = DownloadedPlaylist.available(lists.toString(),Collections.singleton("a"));
+        assertEquals(Collections.singleton("Offline"),visible.keySet());
+        assertEquals(3,visible.get("Offline").size());
+        assertEquals("b",visible.get("Offline").get(1).videoId);
+        assertEquals("a",visible.get("Offline").get(2).videoId);
+        assertTrue(DownloadedPlaylist.available(lists.toString(),Collections.emptySet()).isEmpty());
+        assertTrue(DownloadedPlaylist.available(null,Collections.singleton("a")).isEmpty());
+    }
+
     @Test public void alreadyDownloadedTracksKeepOrderWithoutReplacingLocalLists() throws Exception {
         Map<String,Video> queue = new LinkedHashMap<>();
         List<Video> ordered = new ArrayList<>();

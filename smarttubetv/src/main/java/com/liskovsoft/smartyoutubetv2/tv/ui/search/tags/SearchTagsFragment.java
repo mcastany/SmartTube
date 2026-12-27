@@ -202,6 +202,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         strip.setHorizontalScrollBarEnabled(false);
         strip.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
             if (r-l != or-ol) strip.post(this::revealFilter);
+            if (feedback != null) positionFeedback(b);
         });
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1,dp(48));
         params.setMarginStart(dp(getResources().getConfiguration().smallestScreenWidthDp < 600 ? 12 : 24));
@@ -362,6 +363,14 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         return getActivity() != null && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(getActivity());
     }
 
+    private void positionFeedback(int bottom) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams)feedback.getLayoutParams();
+        if (lp.topMargin != bottom) {
+            lp.topMargin = bottom;
+            feedback.setLayoutParams(lp);
+        }
+    }
+
     @Override public void searchStatus(String query, boolean loading, boolean error) {
         if (!isTabletSearch() || getView() == null) return;
         if (feedback == null || feedback.getParent() != getView()) {
@@ -372,6 +381,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
             feedback.setGravity(android.view.Gravity.CENTER);
             feedback.setAccessibilityLiveRegion(1);
             ((FrameLayout)getView()).addView(feedback,new FrameLayout.LayoutParams(-1,-2,android.view.Gravity.CENTER));
+            if (filters != null && filters.getParent() instanceof View) positionFeedback(((View)filters.getParent()).getBottom());
         }
         feedback.removeAllViews();
         if (!loading && !error && !mSearchGroupAdapters.isEmpty() && restoredRows != null &&
@@ -387,20 +397,23 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
                 android.widget.Toast.makeText(requireContext(),R.string.pad_search_error,android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
-        boolean initial = TextUtils.isEmpty(query);
+        // Empty queries already have a search-field hint. Leave the suggestions row unobstructed.
+        if (TextUtils.isEmpty(query)) {
+            if (!RecentQueries.list(requireContext()).isEmpty()) {
+                clearTags();
+                recent();
+            }
+            return;
+        }
         boolean offline = error && OfflineVideos.disconnected(requireContext());
         TextView message = new TextView(requireContext());
-        message.setText(initial ? R.string.pad_prompt : loading ? R.string.pad_searching :
+        message.setText(loading ? R.string.pad_searching :
                 offline ? R.string.tablet_offline : error ? R.string.pad_search_error : R.string.pad_no_results);
-        if (loading) {
-            message.setPadding(0,Math.round(112*getResources().getDisplayMetrics().density),0,0);
-        }
         message.setTextColor(TabletTheme.of(requireContext()).text);
         message.setTextSize(18);
         message.setGravity(android.view.Gravity.CENTER);
         feedback.addView(message);
-        if (initial) recent();
-        else if (!loading && !error) {
+        if (!loading && !error) {
             if (scope != SearchPresenter.ALL || filtered()) {
                 Button clear = chip(getString(R.string.pad_reset_filters),false,this::resetFilters);
                 feedback.addView(clear,-2,dp(50));
@@ -415,7 +428,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
                 feedback.addView(alternative,-2,dp(50));
             }
         }
-        if (!initial && !loading && !error && mSearchPresenter.moreHistory()) {
+        if (!loading && !error && mSearchPresenter.moreHistory()) {
             Button more = new Button(requireContext());
             more.setText(R.string.pad_older_subs);
             more.setOnClickListener(v -> mSearchPresenter.searchOlder());

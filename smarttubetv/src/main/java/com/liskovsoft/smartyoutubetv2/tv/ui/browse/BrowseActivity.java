@@ -232,7 +232,16 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     }
 
     private boolean closingDrawer;
-    private boolean settingsBack;
+    private boolean settingsBack, playlistBack;
+
+    private com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment playlistPage() {
+        if (searching() || shelf != null || browse() == null || browse().isShowingHeaders()) return null;
+        androidx.fragment.app.Fragment page = browse().getMainFragment();
+        if (!(page instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment)) return null;
+        com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment grid =
+                (com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment)page;
+        return grid.inPlaylist() ? grid : null;
+    }
 
     private Bundle settingsSnapshot;
     Bundle consumeSettingsSnapshot() {
@@ -254,6 +263,15 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
             if (key == android.view.KeyEvent.KEYCODE_BACK || key == android.view.KeyEvent.KEYCODE_ESCAPE) {
                 if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)
                     shelfBack = shelf != null;
+                if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)
+                    playlistBack = playlistPage() != null;
+                if (playlistBack) {
+                    if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                        playlistBack = false;
+                        if (!event.isCanceled() && playlistPage() != null) playlistPage().backToLists();
+                    }
+                    return true;
+                }
                 if (shelfBack) {
                     if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
                         shelfBack = false;
@@ -310,6 +328,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     @Override public void onBackPressed() {
         if (closeShelf()) return;
         if (TabletUi.enabled(this) && !searching() && closeDrawer()) return;
+        if (playlistPage() != null) { playlistPage().backToLists(); return; }
         if (settingsPane() != null && settingsPane().canBack()) { settingsPane().back(); return; }
         if (searching()) leaveSearch(false);
         else super.onBackPressed();

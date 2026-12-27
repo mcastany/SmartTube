@@ -666,4 +666,7 @@
     <string name="touch_erase_detail">This removes all videos from this download library, including filtered and protected videos, and cancels pending downloads. Playlists and other libraries keep their entries. Automatic downloads may add videos again.</string>
     <string name="touch_skipped_tracks">Skipped unavailable entries: %1$d</string>
     <string name="touch_no_tracks">No available videos in this playlist.</string>
+    <string name="touch_lists_tab">Playlists</string>
+    <string name="touch_not_downloaded">Not downloaded</string>
+    <string name="touch_download_videos">Videos</string>
 </resources>

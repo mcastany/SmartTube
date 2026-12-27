@@ -11,6 +11,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.DownloadedPlaylist;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.OrderEditor;
@@ -604,7 +605,7 @@ public final class PlayerPanel {
             for (Video video : videos) rows.put(video.toString());
             try { data.put(next,rows); } catch (JSONException ignored) { return; }
         }
-        AppPrefs.instance(host).setData(owner,data.toString());
+        DownloadedPlaylist.store(host,owner,data.toString());
         if (offline) offlineLists(host,new ArrayList<>(),null);
         else library(host);
     }
@@ -647,7 +648,7 @@ public final class PlayerPanel {
             for (Video video : videos) if (video.hasVideo()) ids.put(video.toString());
             try { data.put(title,ids); }
             catch (JSONException e) {name.setError(e.getMessage());return;}
-            AppPrefs.instance(host).setData(owner,data.toString());
+            DownloadedPlaylist.store(host,owner,data.toString());
             dialog.dismiss();
             if (done != null) done.run();
             Toast.makeText(host,R.string.saved_to_playlists,Toast.LENGTH_SHORT).show();
@@ -680,7 +681,7 @@ public final class PlayerPanel {
                             .setMessage(R.string.pad_delete_list).setPositiveButton(R.string.tablet_delete,(x,y) -> {
                                 if (!owner.equals(AppPrefs.instance(host).tabletAccountKey(KEY))) return;
                                 data.remove(key);
-                                AppPrefs.instance(host).setData(owner,data.toString());
+                                DownloadedPlaylist.store(host,owner,data.toString());
                             }).setNegativeButton(android.R.string.cancel,null).show()).show();
         }).show();
     }

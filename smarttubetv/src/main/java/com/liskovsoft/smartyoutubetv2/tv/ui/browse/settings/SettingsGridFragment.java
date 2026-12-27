@@ -36,7 +36,10 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
     private ArrayObjectAdapter mSettingsAdapter;
     private final DownloadCardPresenter downloadCards = new DownloadCardPresenter();
     private boolean downloads;
-    private PhoneDownloads phoneList;
+    private DownloadTabs downloadTabs;
+
+    public boolean inPlaylist() { return downloads && downloadTabs != null && downloadTabs.canBack(); }
+    public void backToLists() { if (inPlaylist()) downloadTabs.backToLists(); }
     private android.view.View emptyLibrary;
     private int emptyState = -1;
 
@@ -48,12 +51,17 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
         if (getView() == null || getBrowseGrid() == null) return;
         boolean empty = downloads && !hasDownloads();
         boolean phone = downloads && !empty && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(requireContext());
-        if (phone && phoneList == null) {
-            phoneList = new PhoneDownloads(requireActivity(),mSettingsAdapter,
-                    card -> new ItemViewClickedListener().onItemClicked(null,card,null,null));
-            ((android.view.ViewGroup)getView()).addView(phoneList,-1,-1);
+        boolean touch = downloads && !empty && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext());
+        if (touch && downloadTabs == null) {
+            downloadTabs = new DownloadTabs(requireActivity(),mSettingsAdapter,
+                    card -> new ItemViewClickedListener().onItemClicked(null,card,null,null),
+                    getView().findViewById(R.id.browse_grid_dock),phone);
+            ((android.view.ViewGroup)getView()).addView(downloadTabs,-1,-1);
         }
-        if (phoneList != null) phoneList.setVisibility(phone ? android.view.View.VISIBLE : android.view.View.GONE);
+        if (downloadTabs != null) {
+            downloadTabs.setVisibility(touch ? android.view.View.VISIBLE : android.view.View.GONE);
+            if (touch) downloadTabs.checkLists();
+        }
         if (!empty) {
             if (emptyLibrary != null) emptyLibrary.setVisibility(android.view.View.GONE);
             getBrowseGrid().setVisibility(phone ? android.view.View.INVISIBLE : android.view.View.VISIBLE);
@@ -120,7 +128,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
 
     @Override public void onDestroyView() {
         refresh.removeCallbacks(updateDownloads);
-        phoneList = null;
+        downloadTabs = null;
         emptyLibrary = null;
         emptyState = -1;
         super.onDestroyView();
@@ -158,6 +166,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
 
     @Override public void onResume() {
         super.onResume();
+        if (downloadTabs != null) downloadTabs.invalidateLists();
         revision = -1;
         refresh.removeCallbacks(updateDownloads);
         refresh.post(updateDownloads);
