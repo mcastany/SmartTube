@@ -694,11 +694,11 @@ public final class OfflineVideos {
                 if (value.isEmpty()) continue;
                 Job existing = jobs.get(name);
                 if (existing != null && (existing.active || !"Waiting for network".equals(existing.status))) continue;
-                if (value.startsWith("F") || value.startsWith("L")) {
+                if (value.startsWith("F") || value.startsWith("L") || value.startsWith("U")) {
                     Job failed = new Job(value.substring(1));
                     failed.active = false;
                     jobs.put(name, failed);
-                    failed.update(value.startsWith("L") ? "Limit" : "Failed");
+                    failed.update(value.startsWith("L") ? "Limit" : value.startsWith("U") ? "Unavailable" : "Failed");
                     continue;
                 }
                 boolean paused = value.startsWith("P");
@@ -768,8 +768,12 @@ public final class OfflineVideos {
             message(activity, activity.getString(R.string.tablet_open_video));
             return;
         }
+        if (video == null || (!playlist && (video.videoId == null || !video.videoId.matches("[a-zA-Z0-9_-]+")))) {
+            message(activity,activity.getString(R.string.tablet_unavailable));
+            return;
+        }
         String library = DownloadLibraries.current(activity);
-        if (!playlist && video != null && video.videoId != null && video.videoId.matches("[a-zA-Z0-9_-]+")) {
+        if (!playlist) {
             String name = video.videoId+".mp4";
             if (!DownloadLibraries.visible(activity,name,library) && DownloadStorage.file(activity,name).isFile()) {
                 new android.app.AlertDialog.Builder(activity,R.style.TabletDialog).setTitle(R.string.pad_reuse_title)
@@ -837,22 +841,41 @@ public final class OfflineVideos {
         return null;
     }
 
-    static void collectPlaylist(com.liskovsoft.mediaserviceinterfaces.ContentService service,
+    private static Video playlistTrack(com.liskovsoft.mediaserviceinterfaces.data.MediaItem item,String playlistId) {
+        if (item == null) return null;
+        try {
+            String id = item.getVideoId();
+            if (id == null || !id.matches("[a-zA-Z0-9_-]+") || item.isLive() || item.isUpcoming()
+                    || playlistId != null && !playlistId.equals(item.getPlaylistId())) return null;
+            String title = item.getTitle();
+            if (title == null || title.trim().isEmpty()) return null;
+            switch (title.trim().toLowerCase(Locale.ROOT)) {
+                case "[deleted video]": case "[private video]":
+                case "[vídeo eliminado]": case "[vídeo privado]":
+                case "[video eliminado]": case "[video privado]": return null;
+            }
+            return Video.from(item);
+        } catch (RuntimeException malformed) {
+            // Metadata is decoded lazily. A broken entry must not discard the rest of the page.
+            android.util.Log.w("OfflineVideos","Skipping malformed playlist entry: "+malformed.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    static int collectPlaylist(com.liskovsoft.mediaserviceinterfaces.ContentService service,
                                 com.liskovsoft.mediaserviceinterfaces.data.MediaGroup page, String playlistId,
                                 Map<String,Video> videos, List<Video> tracks, java.util.concurrent.Callable<Boolean> cancelled,
                                 io.reactivex.functions.Predicate<String> saved) throws Exception {
         Set<String> pages = new HashSet<>();
-        boolean verifyId = playlistId != null;
+        int skipped = 0;
         while (page != null && !cancelled.call()) {
-            if (page.getMediaItems() == null) throw new IOException();
-            for (com.liskovsoft.mediaserviceinterfaces.data.MediaItem item : page.getMediaItems()) {
-                if (item == null || (verifyId && !playlistId.equals(item.getPlaylistId()))) continue;
-                Video video = Video.from(item);
-                if (video != null && video.hasVideo() && !video.isLive && !video.isUpcoming
-                        && video.videoId.matches("[a-zA-Z0-9_-]+")) {
-                    tracks.add(video);
-                    if (!saved.test(video.videoId)) videos.put(video.videoId, video);
-                }
+            List<com.liskovsoft.mediaserviceinterfaces.data.MediaItem> items = page.getMediaItems();
+            if (items == null && page.getNextPageKey() == null) throw new IOException();
+            if (items != null) for (com.liskovsoft.mediaserviceinterfaces.data.MediaItem item : items) {
+                Video video = playlistTrack(item,playlistId);
+                if (video == null) { skipped++; continue; }
+                tracks.add(video);
+                if (!saved.test(video.videoId)) videos.put(video.videoId, video);
             }
             String next = page.getNextPageKey();
             if (next == null || next.isEmpty()) break;
@@ -860,6 +883,7 @@ public final class OfflineVideos {
             page = service.continueGroup(page);
             if (page == null) throw new IOException();
         }
+        return skipped;
     }
 
     private static void loadPlaylist(android.app.Activity activity, Video playlist, int height) {
@@ -880,6 +904,7 @@ public final class OfflineVideos {
             Map<String, Video> videos = new LinkedHashMap<>();
             List<Video> tracks = new ArrayList<>();
             String title;
+            int skipped;
             try {
                 com.liskovsoft.mediaserviceinterfaces.ContentService service =
                         com.liskovsoft.youtubeapi.service.YouTubeServiceManager.instance().getContentService();
@@ -890,7 +915,7 @@ public final class OfflineVideos {
                 title = label == null || label.trim().isEmpty() ? context.getString(R.string.header_playlists) : label.trim();
                 boolean verifyId = playlist.hasVideo() && (playlist.mediaItem == null ||
                         playlist.mediaItem.getReloadPageKey() == null);
-                collectPlaylist(service,page,verifyId ? playlist.playlistId : null,videos,tracks,
+                skipped = collectPlaylist(service,page,verifyId ? playlist.playlistId : null,videos,tracks,
                         () -> {
                             if (blocked(context) || !account.equals(ChannelDownloads.key(context))) throw new IOException();
                             return cancelled.get();
@@ -908,7 +933,7 @@ public final class OfflineVideos {
                 if (!scope.equals(DownloadLibraries.current(context)) || !account.equals(ChannelDownloads.key(context))
                         || !owner.equals(DownloadedPlaylist.owner(context)) || PrivateSession.active()) return;
                 if (tracks.isEmpty()) {
-                    message(context, context.getString(R.string.tablet_list_empty));
+                    message(context, context.getString(R.string.touch_no_tracks));
                     return;
                 }
                 long estimate = 0;
@@ -923,6 +948,7 @@ public final class OfflineVideos {
                 new android.app.AlertDialog.Builder(activity)
                         .setTitle(title)
                         .setMessage(context.getString(R.string.touch_playlist_snapshot,tracks.size(),videos.size())
+                                + (skipped == 0 ? "" : "\n"+context.getString(R.string.touch_skipped_tracks,skipped))
                                 + (videos.isEmpty() ? "" : "\n" + context.getString(R.string.tablet_bulk_size, height, android.text.format.Formatter.formatFileSize(
                                 context, DownloadStorage.free(context))) + "\n" + size
                                 + (unknown == 0 ? "" : " · " + context.getString(R.string.pad_unknown_count,unknown))
@@ -938,9 +964,23 @@ public final class OfflineVideos {
                                 message(context,context.getString(R.string.saved_to_playlists));
                                 return;
                             }
-                            for (Video video : videos.values()) enqueue(context, video, height, false);
-                            message(context, context.getString(R.string.tablet_list_queued));
                             notifications(activity);
+                            new Thread(() -> {
+                                int failed = 0;
+                                for (Video video : videos.values()) {
+                                    if (!scope.equals(DownloadLibraries.current(context)) || !account.equals(ChannelDownloads.key(context))
+                                            || PrivateSession.active()) return;
+                                    try {
+                                        enqueue(context,video,height,false);
+                                        if (!pending(context).contains(video.videoId) && !saved(context,video.videoId)) failed++;
+                                    } catch (RuntimeException error) {
+                                        android.util.Log.w("OfflineVideos","Playlist queue error: "+error.getClass().getSimpleName());
+                                        failed++;
+                                    }
+                                }
+                                message(context,failed == 0 ? context.getString(R.string.tablet_list_queued)
+                                        : context.getString(R.string.touch_skipped_tracks,failed));
+                            },"Playlist queue").start();
                         }).show();
             });
         }, "Playlist reader").start();
@@ -968,6 +1008,7 @@ public final class OfflineVideos {
         }
         String id = video.videoId;
         String title = video.title != null ? video.title : video.getTitle();
+        if (title == null || title.trim().isEmpty()) title = id;
         Job job = new Job(title);
         synchronized (jobs) {
             String scope = DownloadLibraries.current(context);
@@ -1080,7 +1121,7 @@ public final class OfflineVideos {
                         ? cached : com.liskovsoft.youtubeapi.service.YouTubeServiceManager.instance()
                         .getMediaItemService().getFormatInfo(id);
                 job.check();
-                if (info == null || !id.equals(info.getVideoId()) || info.isLive()) {
+                if (info == null || !id.equals(info.getVideoId()) || info.isLive() || info.isUnplayable()) {
                     job.update("Unavailable");
                     message(context, context.getString(R.string.tablet_unavailable));
                     return;
@@ -1161,6 +1202,9 @@ public final class OfflineVideos {
                     changed();
                 }
                 message(context, context.getString(R.string.pad_saved));
+            } catch (MediaTransfer.MissingMedia missing) {
+                job.update("Unavailable");
+                message(context,context.getString(R.string.tablet_unavailable));
             } catch (LimitReached full) {
                 job.update("Limit");
                 message(context,context.getString(R.string.pad_limit_hit));
@@ -1187,7 +1231,7 @@ public final class OfflineVideos {
                             OfflineCaptions.remove(dest);
                         }
                         if (jobs.get(dest.getName()) == job && !job.cancelled && !dest.isFile()) {
-                            String prefix = "Limit".equals(job.status) ? "L" : "F";
+                            String prefix = "Limit".equals(job.status) ? "L" : "Unavailable".equals(job.status) ? "U" : "F";
                             pending(context).edit().putString(id,prefix + job.title).apply();
                         } else if (jobs.get(dest.getName()) == job || dest.isFile()) {
                             pending(context).edit().remove(id).apply();

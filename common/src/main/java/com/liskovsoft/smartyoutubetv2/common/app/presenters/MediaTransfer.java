@@ -10,6 +10,8 @@ final class MediaTransfer {
         default void restarting() {}
     }
 
+    static final class MissingMedia extends IOException {}
+
     private MediaTransfer() {}
 
     static void copy(HttpURLConnection conn, File file, String format, long expected, Progress progress) throws IOException {
@@ -30,6 +32,7 @@ final class MediaTransfer {
         }
         try {
             int code = conn.getResponseCode();
+            if (code == 404 || code == 410) throw new MissingMedia();
             String etag = conn.getHeaderField("ETag");
             if (code == 200) {
                 if (file.length() > 0) progress.restarting();

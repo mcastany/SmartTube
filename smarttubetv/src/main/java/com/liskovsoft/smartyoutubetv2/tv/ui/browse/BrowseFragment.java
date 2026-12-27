@@ -70,6 +70,9 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Leanback registers its Back listener inside super.onCreate. An Android edge swipe
+        // sends Back, so touch navigation must opt out before the listener is installed.
+        setHeadersTransitionOnBackEnabled(!com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext()));
         super.onCreate(null);
 
         if (getContext() == null) {
@@ -209,13 +212,17 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
         setAdapter(mSectionRowAdapter);
     }
 
+    @Override
+    protected boolean allowImplicitHeaderOpening() {
+        return isHeadersTransitionOnBackEnabled();
+    }
+
     private void setupUi() {
         if (getContext() == null) {
             return;
         }
 
-        setHeadersState(HEADERS_ENABLED);
-        setHeadersTransitionOnBackEnabled(true);
+        setHeadersState(isHeadersTransitionOnBackEnabled() ? HEADERS_ENABLED : HEADERS_HIDDEN);
 
         int brandColorRes = Helpers.getThemeAttr(getContext(), R.attr.brandColor);
         int brandAccentColorRes = Helpers.getThemeAttr(getContext(), R.attr.brandAccentColor);

@@ -40,6 +40,21 @@ public class MediaTransferTest {
         return file;
     }
 
+    @Test public void missingMediaNeverWritesErrorBodyToDisk() throws Exception {
+        for (int code : new int[]{404,410}) {
+            File dest = new File(folder.getRoot(),"missing"+code);
+            Response missing = new Response("error",null,null) {
+                @Override public int getResponseCode() { return code; }
+            };
+            try {
+                MediaTransfer.copy(missing,dest,"18",-1,(n,total) -> fail());
+                fail("Expected missing media");
+            } catch (MediaTransfer.MissingMedia expected) {
+                assertFalse(dest.exists());
+            }
+        }
+    }
+
     @Test public void resumeMatchingFile() throws Exception {
         File file = partial("\"v1\"");
         Response response = new Response("def", "\"v1\"", "bytes 3-5/6");

@@ -663,4 +663,6 @@
     <string name="touch_erase_all">Borrar todas las descargas</string>
     <string name="touch_erase_confirm">¿Borrar todas las descargas (%1$d)?</string>
     <string name="touch_erase_detail">Se eliminarán todos los vídeos de esta biblioteca, incluidos los ocultos por filtros y los protegidos, y se cancelarán las descargas pendientes. Las listas y las demás bibliotecas conservarán sus entradas. Las descargas automáticas pueden volver a añadir vídeos.</string>
+    <string name="touch_skipped_tracks">Elementos no disponibles omitidos: %1$d</string>
+    <string name="touch_no_tracks">No hay vídeos disponibles en esta lista.</string>
 </resources>

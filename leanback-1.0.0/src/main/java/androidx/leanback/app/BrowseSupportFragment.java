@@ -1032,6 +1032,11 @@ public class BrowseSupportFragment extends BaseSupportFragment {
         mMainFragmentScaleEnabled = enable;
     }
 
+    /** Touch hosts can reserve opening for an explicit startHeadersTransition(true) call. */
+    protected boolean allowImplicitHeaderOpening() {
+        return true;
+    }
+
     void startHeadersTransitionInternal(final boolean withHeaders) {
         if (getFragmentManager().isDestroyed()) {
             return;
@@ -1101,7 +1106,7 @@ public class BrowseSupportFragment extends BaseSupportFragment {
             int towardStart = isRtl ? View.FOCUS_RIGHT : View.FOCUS_LEFT;
             int towardEnd = isRtl ? View.FOCUS_LEFT : View.FOCUS_RIGHT;
             if (mCanShowHeaders && direction == towardStart) {
-                if (isVerticalScrolling() || mShowingHeaders || !isHeadersDataReady()) {
+                if (!allowImplicitHeaderOpening() || isVerticalScrolling() || mShowingHeaders || !isHeadersDataReady()) {
                     return focused;
                 }
                 return mHeadersSupportFragment.getVerticalGridView();
@@ -1158,7 +1163,7 @@ public class BrowseSupportFragment extends BaseSupportFragment {
             int childId = child.getId();
             if (childId == R.id.browse_container_dock && mShowingHeaders) {
                 startHeadersTransitionInternal(false);
-            } else if (childId == R.id.browse_headers_dock && !mShowingHeaders && !child.isInTouchMode()) {
+            } else if (childId == R.id.browse_headers_dock && !mShowingHeaders && !child.isInTouchMode() && allowImplicitHeaderOpening()) {
                 startHeadersTransitionInternal(true);
             }
         }
@@ -1302,7 +1307,7 @@ public class BrowseSupportFragment extends BaseSupportFragment {
 
         // MOD: touch support improvements. Show side bar by clicking on the left padding area.
         View dock = root.findViewById(R.id.browse_headers_dock);
-        dock.setOnClickListener(v -> startHeadersTransitionInternal(true));
+        if (allowImplicitHeaderOpening()) dock.setOnClickListener(v -> startHeadersTransitionInternal(true));
 
         if (mBrandColorSet) {
             mHeadersSupportFragment.setBackgroundColor(mBrandColor);

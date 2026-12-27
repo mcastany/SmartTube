@@ -144,6 +144,33 @@ public class LibraryRecoveryTest {
                 () -> false,id -> false);
     }
 
+    @Test public void missingPlaylistEntriesCannotAbortRemainingDownloads() throws Exception {
+        YouTubeMediaGroup page = tracks(0,8,null);
+        List<MediaItem> entries = new ArrayList<>(page.getMediaItems());
+        entries.set(1,null);
+        ((YouTubeMediaItem)entries.get(2)).setVideoId(null);
+        ((YouTubeMediaItem)entries.get(3)).setTitle("[Deleted video]");
+        ((YouTubeMediaItem)entries.get(4)).setTitle("[Vídeo privado]");
+        ((YouTubeMediaItem)entries.get(5)).setTitle(null);
+        entries.set(6,new YouTubeMediaItem() {
+            @Override public String getVideoId() { throw new IllegalStateException("missing renderer"); }
+        });
+        page.setMediaItems(entries);
+        List<Video> tracks = new ArrayList<>();
+        Map<String,Video> queue = new LinkedHashMap<>();
+        assertEquals(6,OfflineVideos.collectPlaylist(service(false),page,null,queue,tracks,() -> false,id -> false));
+        assertEquals(Arrays.asList("episode0","episode7"),new ArrayList<>(queue.keySet()));
+        org.json.JSONObject lists = new org.json.JSONObject();
+        DownloadedPlaylist.put(lists,"Partial",tracks);
+        assertEquals(2,lists.getJSONArray("Partial").length());
+        page.setMediaItems(entries.subList(1,7));
+        queue.clear();
+        tracks.clear();
+        assertEquals(6,OfflineVideos.collectPlaylist(service(false),page,null,queue,tracks,() -> false,id -> false));
+        assertTrue(queue.isEmpty());
+        assertTrue(tracks.isEmpty());
+    }
+
     @Test public void alreadyDownloadedTracksKeepOrderWithoutReplacingLocalLists() throws Exception {
         Map<String,Video> queue = new LinkedHashMap<>();
         List<Video> ordered = new ArrayList<>();
