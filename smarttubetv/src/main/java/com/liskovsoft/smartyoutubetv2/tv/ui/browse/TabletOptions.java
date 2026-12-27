@@ -207,7 +207,7 @@ public final class TabletOptions {
     private static String installedNotes(Activity host) {
         SharedPreferences prefs = AppUpdatePresenter.updatePrefs(host);
         int build = AppInfoHelpers.getAppVersionCode(host);
-        String fallback = host.getString(build == 2512 ? R.string.touch_notes_2512 :
+        String fallback = host.getString(build == 2513 ? R.string.touch_notes_2513 : build == 2512 ? R.string.touch_notes_2512 :
                 build == 2511 ? R.string.touch_notes_2511 : build == 2510 ? R.string.touch_notes_2510 : R.string.touch_no_notes);
         return prefs.getInt("notes_build",-1) == AppInfoHelpers.getAppVersionCode(host)
                 ? prefs.getString("notes",fallback) : fallback;

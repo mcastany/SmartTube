@@ -611,6 +611,7 @@
     <string name="touch_history_search">Search watch history</string>
     <string name="touch_summary">%1$d recent videos · %2$d unfinished</string>
     <string name="touch_no_notes">This version was installed manually. View release notes on GitHub.</string>
+    <string name="touch_notes_2513">Smart downloads, listening mode and improvements to Shorts, navigation and Android Auto.</string>
     <string name="touch_notes_2512">Preview neighboring Shorts with a vertical swipe. Video grids now stay aligned as you scroll.</string>
     <string name="touch_notes_2511">Android navigation stays visible. Shorts prepare playback details ahead of time.</string>
     <string name="touch_notes_2510">New phone navigation, portrait player and download library.</string>

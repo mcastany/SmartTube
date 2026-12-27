@@ -610,6 +610,7 @@
     <string name="touch_history_search">Buscar en el historial</string>
     <string name="touch_summary">%1$d videos recientes · %2$d sin terminar</string>
     <string name="touch_no_notes">Esta versión se instaló manualmente. Consulta las novedades en GitHub.</string>
+    <string name="touch_notes_2513">Descargas inteligentes, modo de escucha y mejoras en Shorts, navegación y Android Auto.</string>
     <string name="touch_notes_2512">Desliza en vertical para previsualizar Shorts. Las cuadrículas ya no se desplazan de lado.</string>
     <string name="touch_notes_2511">La navegación de Android permanece visible. Los Shorts preparan la reproducción por adelantado.</string>
     <string name="touch_notes_2510">Nueva navegación, reproductor vertical y descargas para teléfonos.</string>
