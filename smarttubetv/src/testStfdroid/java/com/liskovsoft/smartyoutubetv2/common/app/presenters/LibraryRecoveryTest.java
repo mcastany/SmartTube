@@ -73,6 +73,33 @@ public class LibraryRecoveryTest {
         assertEquals("PL3",SavedPlaylists.id(lists.get(0)));
     }
 
+    @Test public void gridPublishesFirstPageBeforeSlowSourcesAndOnlyAddsNewCards() {
+        List<String> ids = new ArrayList<>();
+        Observable.<MediaGroup>create(emitter -> SavedPlaylists.stream(service(false),emitter))
+                .blockingForEach(group -> {
+                    assertEquals(1,group.getMediaItems().size());
+                    ids.add(group.getMediaItems().get(0).getPlaylistId());
+                });
+        assertEquals(Arrays.asList("PL1","PL2","PL3"),ids);
+    }
+
+    @Test public void webLibrarySupportsNewAndLegacyCardsWithoutVideoRecommendations() throws Exception {
+        Map<String,MediaItem> lists = new LinkedHashMap<>();
+        org.json.JSONObject response = new org.json.JSONObject(
+                "{contents:[{lockupViewModel:{contentId:'PLone',contentType:'LOCKUP_CONTENT_TYPE_PLAYLIST',"+
+                "metadata:{lockupMetadataViewModel:{title:{content:'My saved list'}}}}},"+
+                "{lockupViewModel:{contentId:'video',contentType:'LOCKUP_CONTENT_TYPE_VIDEO'}},"+
+                "{continuationItemRenderer:{continuationEndpoint:{continuationCommand:{token:'page2'}}}}]}");
+        assertEquals("page2",WebPlaylists.parse(response,lists));
+        assertNull(WebPlaylists.parse(new org.json.JSONObject(
+                "{onResponseReceivedActions:[{appendContinuationItemsAction:{continuationItems:["+
+                "{playlistRenderer:{playlistId:'PLone',title:{simpleText:'Duplicate'}}},"+
+                "{gridPlaylistRenderer:{playlistId:'PLtwo',title:{runs:[{text:'Second'}]}}}]}}]}"),lists));
+        assertEquals(2,lists.size());
+        assertEquals("My saved list",lists.get("list:PLone").getTitle());
+        assertEquals("VLPLtwo",lists.get("list:PLtwo").getChannelId());
+    }
+
     private YouTubeMediaGroup tracks(int from,int end,String next) {
         YouTubeMediaGroup page = new YouTubeMediaGroup(MediaGroup.TYPE_CHANNEL_UPLOADS);
         List<MediaItem> items = new ArrayList<>();

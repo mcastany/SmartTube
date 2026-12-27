@@ -5,6 +5,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
 import com.liskovsoft.sharedutils.rx.RxHelper;
 import com.liskovsoft.youtubeapi.common.models.impl.mediagroup.BaseMediaGroup;
+import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 import com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup;
 import com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem;
 import io.reactivex.Observable;
@@ -33,7 +34,7 @@ public final class SavedPlaylists {
         return null;
     }
 
-    static void collect(ContentService service,MediaGroup page,boolean library,Map<String,MediaItem> result) {
+    static void collect(ContentService service,MediaGroup page,boolean library,Map<String,MediaItem> result,Runnable publish) {
         Set<String> seen = new HashSet<>();
         while (page != null && !Thread.currentThread().isInterrupted()) {
             boolean found = false;
@@ -46,6 +47,7 @@ public final class SavedPlaylists {
                 found = true;
                 if (!result.containsKey(key)) result.put(key,item);
             }
+            publish.run();
             String cursor = page.getNextPageKey();
             if ((library && !found) || !present(cursor) || !seen.add(cursor)) break;
             page = service.continueGroup(page);
@@ -54,13 +56,20 @@ public final class SavedPlaylists {
 
     // Worker thread only. Keep successful sources when another shelf is unavailable.
     public static List<MediaItem> load(ContentService service) {
-        Map<String,MediaItem> result = new LinkedHashMap<>();
+        return load(service,new LinkedHashMap<>(),() -> {});
+    }
+
+    private static List<MediaItem> load(ContentService service,Map<String,MediaItem> result,Runnable publish) {
         RuntimeException failure = null;
         MediaGroup primary = null;
         try {
             primary = service.getPlaylistsObserve().timeout(20,TimeUnit.SECONDS).blockingFirst();
-            collect(service,primary,false,result);
+            collect(service,primary,false,result,publish);
         } catch (RuntimeException error) { failure = error; }
+        if (result.isEmpty() && service == YouTubeServiceManager.instance().getContentService()
+                && YouTubeServiceManager.instance().getSignInService().isSigned()) {
+            WebPlaylists.read(result,publish);
+        }
         // The cached TV wrapper merges local entries and drops the original continuation token.
         boolean raw = result.isEmpty() || primary instanceof YouTubeMediaGroup || failure != null;
         for (String endpoint : raw ? new String[]{"FEplaylist_aggregation","FElibrary","FEmy_youtube"} : new String[]{"FElibrary"}) {
@@ -68,7 +77,7 @@ public final class SavedPlaylists {
             try {
                 for (List<MediaGroup> rows : service.getChannelObserve(endpoint)
                         .timeout(12,TimeUnit.SECONDS).blockingIterable()) {
-                    for (MediaGroup row : rows) collect(service,row,!"FEplaylist_aggregation".equals(endpoint),result);
+                    for (MediaGroup row : rows) collect(service,row,!"FEplaylist_aggregation".equals(endpoint),result,publish);
                 }
             } catch (RuntimeException error) { if (failure == null) failure = error; }
         }
@@ -102,13 +111,23 @@ public final class SavedPlaylists {
     }
 
     static Observable<MediaGroup> grid(ContentService service) {
-        return RxHelper.fromCallable(() -> {
-            YouTubeMediaGroup group = new YouTubeMediaGroup(MediaGroup.TYPE_USER_PLAYLISTS);
+        return RxHelper.create(emitter -> stream(service,emitter));
+    }
+
+    static void stream(ContentService service,io.reactivex.ObservableEmitter<MediaGroup> emitter) {
+        Map<String,MediaItem> lists = new LinkedHashMap<>();
+        Set<String> sent = new HashSet<>();
+        load(service,lists,() -> {
+            if (emitter.isDisposed() || lists.size() == sent.size()) return;
             List<MediaItem> cards = new ArrayList<>();
-            for (MediaItem item : load(service)) cards.add(new Card(item));
+            for (Map.Entry<String,MediaItem> entry : lists.entrySet()) {
+                if (sent.add(entry.getKey())) cards.add(new Card(entry.getValue()));
+            }
+            YouTubeMediaGroup group = new YouTubeMediaGroup(MediaGroup.TYPE_USER_PLAYLISTS);
             group.setMediaItems(cards);
-            return group;
+            emitter.onNext(group);
         });
+        emitter.onComplete();
     }
 
     public static MediaGroup videos(ContentService service,MediaItem item) {
