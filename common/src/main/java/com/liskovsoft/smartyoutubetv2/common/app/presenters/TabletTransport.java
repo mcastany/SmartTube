@@ -1,5 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.common.app.presenters;
 
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
 import android.content.res.ColorStateList;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
@@ -95,6 +97,16 @@ public final class TabletTransport extends FrameLayout {
         tools.setGravity(Gravity.CENTER_VERTICAL);
         tools.setBackground(glass());
         header.addView(tools);
+        TextView rotate = button(tools,R.drawable.player_rotate,R.string.player_rotate_screen,48,() -> {
+            boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+            host.setRequestedOrientation(landscape ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        });
+        rotate.setOnLongClickListener(v -> {
+            host.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            android.widget.Toast.makeText(host,R.string.tablet_unlock,android.widget.Toast.LENGTH_SHORT).show();
+            return true;
+        });
         pip = button(tools,R.drawable.player_pip,R.string.tablet_mini,48,player::openPip);
         captions = button(tools,R.drawable.player_cc,R.string.subtitle_category_title,48,player::chooseCaptions);
         speed = button(tools,0,R.string.video_speed,0,player::chooseSpeed);
@@ -270,16 +282,16 @@ public final class TabletTransport extends FrameLayout {
             int inset = dp(phone ? 10 : 15);
             ((android.graphics.drawable.LayerDrawable)jump.getBackground()).setLayerInset(1,inset,inset,inset,inset);
         }
-        speed.setVisibility(!player.offline() && w < dp(480) ? GONE : VISIBLE);
-        captions.setVisibility(!player.hasCaptions() || !player.offline() && w < dp(390) ? GONE : VISIBLE);
-        pip.setVisibility(!player.hasPip() || !player.offline() && w < dp(440) ? GONE : VISIBLE);
+        speed.setVisibility(!player.offline() && w < dp(528) ? GONE : VISIBLE);
+        captions.setVisibility(!player.hasCaptions() || !player.offline() && w < dp(438) ? GONE : VISIBLE);
+        pip.setVisibility(!player.hasPip() || !player.offline() && w < dp(488) ? GONE : VISIBLE);
         chapter.setMaxHeight(dp(48));
         pinned = TabletPolicy.enabled(host) && getResources().getConfiguration().smallestScreenWidthDp < 600
                 && !player.offline() && w < dp(600) && h < dp(340) && w > h;
         title.setVisibility(pinned ? GONE : VISIBLE);
         author.setVisibility(pinned ? GONE : VISIBLE);
         if (pinned) {
-            captions.setVisibility(player.hasCaptions() ? VISIBLE : GONE);
+            captions.setVisibility(player.hasCaptions() && w >= dp(330) ? VISIBLE : GONE);
             pip.setVisibility(GONE);
             speed.setVisibility(GONE);
         }

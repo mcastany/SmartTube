@@ -610,6 +610,7 @@
     <string name="touch_history_search">Buscar en el historial</string>
     <string name="touch_summary">%1$d videos recientes · %2$d sin terminar</string>
     <string name="touch_no_notes">Esta versión se instaló manualmente. Consulta las novedades en GitHub.</string>
+    <string name="touch_notes_2514">Rotación manual del video, audio con la pantalla apagada y controles en la pantalla de bloqueo.</string>
     <string name="touch_notes_2513">Descargas inteligentes, modo de escucha y mejoras en Shorts, navegación y Android Auto.</string>
     <string name="touch_notes_2512">Desliza en vertical para previsualizar Shorts. Las cuadrículas ya no se desplazan de lado.</string>
     <string name="touch_notes_2511">La navegación de Android permanece visible. Los Shorts preparan la reproducción por adelantado.</string>
@@ -642,4 +643,6 @@
     <string name="touch_back15">Retroceder 15 segundos</string>
     <string name="touch_ahead15">Avanzar 15 segundos</string>
     <string name="touch_user_time">%1$s de %2$s</string>
+    <string name="player_rotate_screen">Girar pantalla. Mantené pulsado para usar la rotación del sistema.</string>
+    <string name="touch_playback_channel">Reproducción multimedia</string>
 </resources>

@@ -611,6 +611,7 @@
     <string name="touch_history_search">Search watch history</string>
     <string name="touch_summary">%1$d recent videos · %2$d unfinished</string>
     <string name="touch_no_notes">This version was installed manually. View release notes on GitHub.</string>
+    <string name="touch_notes_2514">Manual video rotation, audio with the screen off and lock-screen playback controls.</string>
     <string name="touch_notes_2513">Smart downloads, listening mode and improvements to Shorts, navigation and Android Auto.</string>
     <string name="touch_notes_2512">Preview neighboring Shorts with a vertical swipe. Video grids now stay aligned as you scroll.</string>
     <string name="touch_notes_2511">Android navigation stays visible. Shorts prepare playback details ahead of time.</string>
@@ -643,4 +644,6 @@
     <string name="touch_back15">Back 15 seconds</string>
     <string name="touch_ahead15">Forward 15 seconds</string>
     <string name="touch_user_time">%1$s of %2$s</string>
+    <string name="player_rotate_screen">Rotate screen. Hold to follow system settings.</string>
+    <string name="touch_playback_channel">Media playback</string>
 </resources>

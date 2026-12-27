@@ -72,6 +72,7 @@ dependencies {
     //////// BEGIN EXOPLAYER /////////
 
     implementation project(':exoplayer-library')
+    implementation project(':exoplayer-extension-mediasession')
     implementation project(':exoplayer-extension-okhttp')
     implementation project(':exoplayer-extension-cronet')
 

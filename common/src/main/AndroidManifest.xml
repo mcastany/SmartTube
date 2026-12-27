@@ -37,6 +37,8 @@
         <service android:name="androidx.work.impl.foreground.SystemForegroundService"
                  android:foregroundServiceType="dataSync" />
         <receiver android:name=".app.presenters.DownloadWorker$Control" android:exported="false" />
+        <service android:name=".app.presenters.PlaybackNotice" android:exported="false"
+            android:foregroundServiceType="mediaPlayback"/>
         <activity android:name=".app.presenters.OfflinePlayer" android:exported="false"
             android:supportsPictureInPicture="true" android:resizeableActivity="true"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"

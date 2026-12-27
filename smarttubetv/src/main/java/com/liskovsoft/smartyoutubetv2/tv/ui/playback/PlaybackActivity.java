@@ -45,6 +45,10 @@ public class PlaybackActivity extends LeanbackActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this)) {
+            if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(false);
+            else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
+        }
         setContentView(R.layout.fragment_playback);
         queueOwner = com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(this).tabletAccountKey("resume_queue");
         Fragment fragment =
@@ -273,6 +277,11 @@ public class PlaybackActivity extends LeanbackActivity {
         return true;
     }
     private ListeningView listening;
+
+    boolean keepAudio() {
+        return !isFinishing() && mPlaybackFragment != null && touchLayer != null
+                && (listening != null || com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackNotice.locked(this));
+    }
     private void closeListening() {
         if (listening == null) return;
         touchOverlay().removeView(listening);
@@ -568,7 +577,7 @@ public class PlaybackActivity extends LeanbackActivity {
         boolean hasDialogBug = AppDialogPresenter.instance(this).isDialogShown() && Build.VERSION.SDK_INT <= 23;
         boolean isScreenOff = getPlayerData().getBackgroundMode() != PlayerData.BACKGROUND_MODE_DEFAULT && Utils.isHardScreenOff(this);
 
-        if (hasDialogBug || isScreenOff) {
+        if (hasDialogBug || isScreenOff || keepAudio()) {
             mPlaybackFragment.blockEngine(true);
         }
 
@@ -621,6 +630,10 @@ public class PlaybackActivity extends LeanbackActivity {
      */
     @Override
     public void onUserLeaveHint() {
+        if (keepAudio()) {
+            mPlaybackFragment.blockEngine(true);
+            return;
+        }
         if (FloatingVideo.active(mPlaybackFragment)) return;
         if (canFloat() && !getViewManager().isNewViewPending() && Build.VERSION.SDK_INT >= 26
                 && Helpers.isPictureInPictureSupported(this)) {
@@ -839,7 +852,7 @@ public class PlaybackActivity extends LeanbackActivity {
     }
 
     void showPlayerMenu() {
-        boolean locked = getRequestedOrientation() == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED;
+        boolean locked = getRequestedOrientation() != android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
         VideoLoaderController loader = PlaybackPresenter.instance(this).getController(VideoLoaderController.class);
         com.liskovsoft.smartyoutubetv2.common.app.models.data.Video playing = mPlaybackFragment.getVideo();
         boolean canBookmark = playing != null && playing.hasVideo() && !playing.isLive;

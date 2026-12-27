@@ -4,6 +4,8 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme;
 import android.os.Build.VERSION;
 import android.os.Bundle;
 import android.support.v4.media.MediaMetadataCompat;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackNotice;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 import android.text.TextUtils;
@@ -758,6 +760,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
      * Internal method. Intended for enclosed Activity.
      */
     public void maybeReleasePlayer() {
+        if (getActivity() instanceof PlaybackActivity && ((PlaybackActivity)getActivity()).keepAudio()) return;
         if (isEngineBlocked()) {
             Log.d(TAG, "releasePlayer: Playback activity is blocked. Exiting...");
             return;
@@ -815,6 +818,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             mMediaSessionConnector = null;
         }
         if (mMediaSession != null) {
+            if (getContext() != null) PlaybackNotice.detach(getContext(),mMediaSession);
             mMediaSession.setActive(false);
             mMediaSession.release();
             mMediaSession = null;
@@ -1043,6 +1047,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
             MediaMetadataCompat.Builder metadataBuilder = new MediaMetadataCompat.Builder();
 
+            com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController privacy =
+                    mPlaybackPresenter.getController(com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers.VideoStateController.class);
+            if (PrivateSession.active() || privacy != null && privacy.isPrivateSession())
+                return metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_TITLE,"SmartTube").build();
             metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, getVideo().videoId);
             metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_TITLE, getVideo().getTitleFull());
             metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, getVideo().getTitleFull());
@@ -1071,6 +1079,11 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
                 mPlaybackPresenter.onNextClicked();
             }
         });
+
+        if (!disableNotifications && getActivity() instanceof PlaybackActivity
+                && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) {
+            PlaybackNotice.attach(requireActivity(),mMediaSession,mMediaSessionConnector);
+        }
 
         // Fix exoplayer pause when switching AFR. The code seems buggy.
         mMediaSessionConnector.setControlDispatcher(new DefaultControlDispatcher() {
@@ -1250,6 +1263,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     @Override
     public void setVideo(Video video) {
         mExoPlayerController.setVideo(video);
+        if (mMediaSessionConnector != null) mMediaSessionConnector.invalidateMediaSessionMetadata();
         if (touchRows() && getView() != null) getView().requestLayout();
 
         if (mPlayerGlue != null && video != null) {

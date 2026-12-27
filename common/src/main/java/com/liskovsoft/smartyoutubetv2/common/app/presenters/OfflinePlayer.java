@@ -23,6 +23,9 @@ import java.io.File;
 public final class OfflinePlayer extends Activity implements TabletTransport.Controls {
     private SimpleExoPlayer player;
     private PlayerView video;
+    private android.support.v4.media.session.MediaSessionCompat session;
+    private com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector connector;
+    private boolean playingWhileLocked;
     private TabletTransport toolbar;
     private final Video item = new Video();
     private final Runnable hide = () -> {
@@ -153,6 +156,23 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
             position = state.getInt("position",position);
             setSpeed(state.getFloat("speed",1f));
         } else setSpeed(getIntent().getFloatExtra("speed",1f));
+        if (Build.VERSION.SDK_INT >= 21 && TabletPolicy.enabled(this) &&
+                !com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData.instance(this).isPlaybackNotificationsDisabled()) {
+            session = new android.support.v4.media.session.MediaSessionCompat(this,"SmartTube Downloads");
+            connector = new com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector(session);
+            connector.setMediaMetadataProvider(p -> {
+                android.support.v4.media.MediaMetadataCompat.Builder data = new android.support.v4.media.MediaMetadataCompat.Builder();
+                if (restricted()) return data.putString("android.media.metadata.TITLE","SmartTube").build();
+                File thumb = new File(file.getPath()+".thumb");
+                if (thumb.isFile()) data.putString("android.media.metadata.ALBUM_ART_URI",Uri.fromFile(thumb).toString());
+                return data.putString("android.media.metadata.TITLE",item.title)
+                        .putString("android.media.metadata.ARTIST",channel)
+                        .putLong("android.media.metadata.DURATION",p.getDuration()).build();
+            });
+            connector.setPlayer(player);
+            session.setActive(true);
+            PlaybackNotice.attach(this,session,connector);
+        }
         player.prepare(media);
         if (position > 0) player.seekTo(position);
     }
@@ -291,8 +311,9 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     @Override protected void onStop() {
         if (player != null) {
             save();
+            playingWhileLocked = !isFinishing() && Build.VERSION.SDK_INT >= 21 && PlaybackNotice.locked(this);
             resume = player.getPlayWhenReady();
-            player.setPlayWhenReady(false);
+            if (!playingWhileLocked) player.setPlayWhenReady(false);
         }
         super.onStop();
     }
@@ -300,10 +321,19 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     @Override protected void onStart() {
         super.onStart();
         if (!accessible()) { finish(); return; }
-        if (player != null) { player.setPlayWhenReady(resume); reveal(); }
+        if (player != null) {
+            if (!playingWhileLocked) player.setPlayWhenReady(resume);
+            playingWhileLocked = false;
+            reveal();
+        }
     }
 
     @Override protected void onDestroy() {
+        if (session != null) {
+            PlaybackNotice.detach(this,session);
+            connector.setPlayer(null);
+            session.release();
+        }
         if (toolbar != null) { toolbar.removeCallbacks(hide); toolbar.show(false,false); }
         if (player != null) {
             stats.stop(this,restricted(),false);
