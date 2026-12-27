@@ -28,6 +28,10 @@ final class PhoneFeed extends RecyclerView {
     private final List<ObjectAdapter> observed = new ArrayList<>();
     private final List<Object> rows = new ArrayList<>();
     private final TabletTheme colors;
+    private String resumeAnchor;
+    private int resumeOffset;
+    private Video failedPage;
+    private final Object retry = new Object();
     private final Runnable rebuild = this::rebuild;
     private final ObjectAdapter.DataObserver observer = new ObjectAdapter.DataObserver() {
         @Override public void onChanged() {
@@ -51,7 +55,13 @@ final class PhoneFeed extends RecyclerView {
                 Object last = rows.get(end);
                 if (last instanceof Video && last != requested) {
                     requested = (Video) last;
-                    BrowsePresenter.instance(context).onScrollEnd(requested);
+                    Video target = requested;
+                    BrowsePresenter.instance(context).loadShelfPage(target, () -> {
+                        if (isAttachedToWindow() && !rows.isEmpty() && rows.get(rows.size()-1) == target) {
+                            failedPage = target;
+                            observer.onChanged();
+                        }
+                    });
                 }
             }
         });
@@ -69,7 +79,20 @@ final class PhoneFeed extends RecyclerView {
                 LinearLayout box = (LinearLayout) holder.itemView;
                 box.removeAllViews();
                 Object item = rows.get(position);
-                if (item instanceof String) box.addView(label((String)item,21,true));
+                if (item == retry) {
+                    Button button = new Button(context);
+                    button.setText(R.string.tablet_retry);
+                    button.setOnClickListener(v -> {
+                        Video target = failedPage;
+                        if (target == null) return;
+                        failedPage = null;
+                        observer.onChanged();
+                        BrowsePresenter.instance(context).loadShelfPage(target, () -> {
+                            if (isAttachedToWindow()) { failedPage = target; observer.onChanged(); }
+                        });
+                    });
+                    box.addView(button);
+                } else if (item instanceof ListRow) header(box,(ListRow)item);
                 else if (item instanceof ObjectAdapter) resume(box,(ObjectAdapter)item);
                 else card(box,(Video)item,false);
             }
@@ -111,13 +134,15 @@ final class PhoneFeed extends RecyclerView {
             }
             if (videos.size()==0) continue;
             String title = row.getHeaderItem() == null ? null : row.getHeaderItem().getName();
-            if (!TextUtils.isEmpty(title)) rows.add(title);
+            if (!TextUtils.isEmpty(title)) rows.add(row);
             if (getContext().getString(R.string.tablet_continue).equals(title)) rows.add(videos);
             else for (int j=0; j<videos.size(); j++) {
                 Object video = videos.get(j);
                 if (video instanceof Video) rows.add(video);
             }
         }
+        if (failedPage != null && !rows.isEmpty() && rows.get(rows.size()-1) == failedPage) rows.add(retry);
+        else failedPage = null;
         getAdapter().notifyDataSetChanged();
     }
 
@@ -132,6 +157,27 @@ final class PhoneFeed extends RecyclerView {
         view.setMaxLines(bold ? 2 : 1);
         view.setEllipsize(TextUtils.TruncateAt.END);
         return view;
+    }
+
+    private void header(LinearLayout box,ListRow row) {
+        String title = row.getHeaderItem().getName();
+        LinearLayout line = new LinearLayout(getContext());
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        TextView heading = label(title,21,true);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(heading,true);
+        line.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        if (row.getAdapter() instanceof com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter
+                && getContext() instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity) {
+            TextView all = label(getContext().getString(R.string.pad_all_row),14,true);
+            all.setTextColor(colors.accent);
+            all.setGravity(Gravity.CENTER);
+            all.setMinWidth(dp(64));
+            all.setContentDescription(title + " · " + all.getText());
+            all.setOnClickListener(v -> ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity)getContext())
+                    .showShelf(title,(com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter)row.getAdapter()));
+            line.addView(all,-2,dp(48));
+        }
+        box.addView(line,-1,-2);
     }
 
     private void resume(LinearLayout box, ObjectAdapter videos) {
@@ -149,7 +195,26 @@ final class PhoneFeed extends RecyclerView {
             row.addView(tile,lp);
             card(tile,(Video)videos.get(i),true);
         }
+        final int stride = width + dp(12);
+        String anchor = resumeAnchor;
+        int offset = resumeOffset;
+        scroll.getViewTreeObserver().addOnScrollChangedListener(() -> {
+            int x = scroll.getScrollX();
+            int index = x / stride;
+            if (index >= 0 && index < videos.size() && videos.get(index) instanceof Video) {
+                resumeAnchor = ((Video)videos.get(index)).videoId;
+                resumeOffset = x % stride;
+            }
+        });
         box.addView(scroll,-1,-2);
+        if (anchor != null) scroll.post(() -> {
+            for (int i=0; i<videos.size(); i++) {
+                if (videos.get(i) instanceof Video && anchor.equals(((Video)videos.get(i)).videoId)) {
+                    scroll.scrollTo(i * stride + offset,0);
+                    break;
+                }
+            }
+        });
     }
 
     private void card(LinearLayout parent, Video video, boolean compact) {

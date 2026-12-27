@@ -18,11 +18,11 @@ import java.util.concurrent.TimeUnit;
 public final class ChannelDownloads extends Worker {
     public ChannelDownloads(Context context,WorkerParameters params) { super(context,params); }
 
-    private static String key(Context context) {
+    static String key(Context context) {
         return AppPrefs.instance(context).tabletAccountKey("auto_channels");
     }
 
-    private static SharedPreferences prefs(Context context) {
+    static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(key(context),0);
     }
 
@@ -48,7 +48,7 @@ public final class ChannelDownloads extends Worker {
 
     public static void remove(Context context,String channel) {
         prefs(context).edit().remove("channel."+channel).remove("since."+channel).remove("limit."+channel).apply();
-        if (channels(context).isEmpty()) WorkManager.getInstance(context).cancelUniqueWork(key(context));
+        SmartLibrary.schedule(context,false);
     }
 
     static void confirm(Activity host,Video video) {
@@ -64,22 +64,23 @@ public final class ChannelDownloads extends Worker {
                     if (active) { remove(host,channel); return; }
                     prefs(host).edit().putString("channel."+channel,label)
                             .putLong("since."+channel,System.currentTimeMillis()).apply();
-                    PeriodicWorkRequest work = new PeriodicWorkRequest.Builder(ChannelDownloads.class,6,TimeUnit.HOURS)
-                            .setInputData(new Data.Builder().putString("profile",key(host)).build())
-                            .setConstraints(new Constraints.Builder().setRequiresStorageNotLow(true)
-                                    .setRequiredNetworkType(NetworkType.CONNECTED).build()).build();
-                    WorkManager.getInstance(host).enqueueUniquePeriodicWork(key(host),ExistingPeriodicWorkPolicy.KEEP,work);
+                    SmartLibrary.schedule(host,false);
                 }).show();
     }
 
     @Override public Result doWork() {
+        synchronized (ChannelDownloads.class) { return sync(); }
+    }
+
+    private Result sync() {
         Context context = getApplicationContext();
         String profile = getInputData().getString("profile");
-        if (!key(context).equals(profile) || PrivateSession.active()) return Result.success();
+        if (!key(context).equals(profile) || !SmartLibrary.allowed(context)) return Result.success();
+        if (!OfflineVideos.wifiConnected(context)) return Result.retry();
         SharedPreferences store = prefs(context);
         boolean retry = false;
         for (String id : channels(context).keySet()) {
-            if (isStopped() || PrivateSession.active() || !key(context).equals(profile)) break;
+            if (isStopped() || !SmartLibrary.allowed(context) || !OfflineVideos.wifiConnected(context) || !key(context).equals(profile)) break;
             long since = store.getLong("since."+id,Long.MAX_VALUE);
             try {
                 MediaGroup feed = YouTubeServiceManager.instance().getContentService().getRssFeed(id);
@@ -90,15 +91,17 @@ public final class ChannelDownloads extends Worker {
                 long latest = since;
                 for (MediaItem item : items) {
                     if (item.getPublishedDate() <= since || item.getVideoId() == null || item.isLive() || item.isUpcoming()) continue;
-                    if (isStopped() || !key(context).equals(profile) || !store.contains("channel."+id)) break;
+                    if (isStopped() || !SmartLibrary.allowed(context) || !OfflineVideos.wifiConnected(context) || !key(context).equals(profile) || !store.contains("channel."+id)) break;
                     if (OfflineVideos.progress(context,item.getVideoId()) == null)
-                        OfflineVideos.enqueue(context,Video.from(item),OfflineVideos.preset(context),false);
+                        OfflineVideos.enqueueSmart(context,Video.from(item));
                     latest = Math.max(latest,item.getPublishedDate());
                     if (++count >= store.getInt("limit."+id,3)) break;
                 }
                 if (latest > since && store.contains("channel."+id)) store.edit().putLong("since."+id,latest).apply();
             } catch (RuntimeException error) { retry = true; }
         }
+        try { SmartLibrary.sync(context,profile,this); }
+        catch (RuntimeException error) { retry = true; }
         return retry && getRunAttemptCount() < 2 ? Result.retry() : Result.success();
     }
 }

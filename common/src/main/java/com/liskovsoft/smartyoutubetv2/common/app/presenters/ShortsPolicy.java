@@ -7,6 +7,10 @@ import android.os.PowerManager;
 
 public final class ShortsPolicy {
     private ShortsPolicy() {}
+    public static boolean commitSwipe(float distanceDp, long elapsedMs, float sensitivity) {
+        float speed = distanceDp / Math.max(1L,elapsedMs);
+        return distanceDp >= (speed >= .85f ? 26f : 48f) / Math.max(.5f,sensitivity);
+    }
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences("tablet_ui",0);
     }

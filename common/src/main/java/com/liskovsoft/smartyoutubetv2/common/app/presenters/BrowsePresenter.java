@@ -1537,7 +1537,9 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
         // A later batch can fail after Home is already usable. Keep those rows and their scroll offsets.
         if (touchBrowse() && isHomeSection() && !touchHome.isEmpty() && !getView().isEmpty()) return;
-        if (touchBrowse() && (isHomeSection() || getView().isEmpty()) && (getView().isEmpty() || error != null) && networkFailure(error)) {
+        if (touchBrowse() && (getView().isEmpty() || error != null) && networkFailure(error)) {
+            Utils.removeCallbacks(mRefreshSection);
+            if (!getView().isEmpty()) return;
             offlineHome();
             return;
         }

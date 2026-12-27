@@ -34,7 +34,7 @@ public class VideoLoaderController extends BasePlayerController {
     private final Playlist mPlaylist;
     private Video mPendingVideo;
     private Video stopAfter;
-    private Disposable shortsPage;
+    private Disposable shortsPage, frameRequest;
     private final ShortsPreloader<MediaItemFormatInfo> shorts = new ShortsPreloader<>();
     private String profile() {
         return com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(getContext()).tabletAccountKey("shortPrefetch");
@@ -217,9 +217,16 @@ public class VideoLoaderController extends BasePlayerController {
         
         getPlayer().setButtonState(R.id.action_repeat, video.finishOnEnded ? PlayerConstants.PLAYBACK_MODE_CLOSE : getPlayerData().getPlaybackMode());
         if (canPreload(video)) {
-            shorts.prepare(profile(), android.os.SystemClock.elapsedRealtime(), shortWindow(video),
+            String owner = profile();
+            shorts.prepare(owner, android.os.SystemClock.elapsedRealtime(), shortWindow(video),
                     id -> YouTubeServiceManager.instance().getMediaItemService().getFormatInfoObserve(id)
                             .firstElement().filter(info -> !info.isUnplayable() && id.equals(info.getVideoId())));
+            RxHelper.disposeActions(frameRequest);
+            Video next = adjacentShort(video,true);
+            if (next != null) frameRequest = shorts.preview(next.videoId).subscribe(info -> {
+                if (getPlayer() != null && getVideo() == video && owner.equals(profile()) && canPreload(video))
+                    getPlayer().prepareShortFrame(info);
+            }, ignored -> {});
         } else {
             shorts.clear();
         }
@@ -296,8 +303,14 @@ public class VideoLoaderController extends BasePlayerController {
                 if (com.liskovsoft.smartyoutubetv2.common.app.presenters.ShortsPolicy.automatic(getContext(),false)) stepShort(true);
                 else {
                     getPlayer().setPlayWhenReady(false);
-                    getPlayer().showControls(true);
-                    MessageHelpers.showMessage(getContext(),R.string.pad_manual_shorts);
+                    android.os.PowerManager power = (android.os.PowerManager)getContext().getSystemService(android.content.Context.POWER_SERVICE);
+                    int reason = com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.disconnected(getContext())
+                            ? R.string.tablet_offline : android.os.Build.VERSION.SDK_INT >= 21 && power != null && power.isPowerSaveMode()
+                            ? R.string.touch_battery : R.string.touch_network;
+                    if (!getPlayer().offerManualShort(reason, () -> { if (getVideo() == current) stepShort(true); })) {
+                        getPlayer().showControls(true);
+                        MessageHelpers.showMessage(getContext(),R.string.pad_manual_shorts);
+                    }
                 }
             } else {
                 getPlayer().setPositionMs(0);
@@ -529,7 +542,7 @@ public class VideoLoaderController extends BasePlayerController {
 
     private void disposeActions() {
         MediaServiceManager.instance().disposeActions();
-        RxHelper.disposeActions(mFormatInfoAction,shortsPage);
+        RxHelper.disposeActions(mFormatInfoAction,shortsPage,frameRequest);
         Utils.removeCallbacks(mReloadVideo, mLoadNext, mRestartEngine, mMetadataSync);
     }
 

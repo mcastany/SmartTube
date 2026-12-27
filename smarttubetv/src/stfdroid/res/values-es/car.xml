@@ -1,7 +1,7 @@
 <resources>
     <string name="car_resume">Seguir escuchando</string>
     <string name="car_subscriptions">Suscripciones</string>
-    <string name="car_lists">Listas de reproducción</string>
+    <string name="car_lists">Listas</string>
     <string name="car_downloads">Descargas</string>
     <string name="car_error">Audio no disponible</string>
     <string name="car_empty">Sin resultados</string>
@@ -10,4 +10,16 @@
     <string name="car_pause">Pausar</string>
     <string name="car_next">Siguiente</string>
     <string name="car_previous">Anterior</string>
+    <string name="car_remaining">Quedan %1$s</string>
+    <string name="car_listen">Para escuchar</string>
+    <string name="car_topics">podcast entrevistas música</string>
+    <string name="car_back15">Retroceder 15 segundos</string>
+    <string name="car_forward15">Avanzar 15 segundos</string>
+    <string name="car_speed">Velocidad %1$s×</string>
+    <string name="car_more">Más</string>
+    <string name="car_choose">Hay varias coincidencias. Elige un resultado.</string>
+    <string name="car_offline">Sin conexión. Abre Descargas.</string>
+    <string name="car_unfinished">Sin terminar</string>
+    <string name="car_recent">Descargas recientes</string>
+    <string name="car_alphabetical">Todos por título</string>
 </resources>

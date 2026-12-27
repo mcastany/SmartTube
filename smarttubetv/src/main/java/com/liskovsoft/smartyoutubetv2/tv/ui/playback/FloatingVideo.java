@@ -47,6 +47,12 @@ public final class FloatingVideo extends FrameLayout {
     private boolean pinching;
     private long touched = android.os.SystemClock.uptimeMillis();
     private boolean faded, revealing;
+    private boolean wantsDock() {
+        return !pip && (host instanceof BrowseActivity && ((BrowseActivity)host).prefersDock()
+                || host instanceof com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletNavigationActivity
+                && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(host));
+    }
+
     private int keyboard;
     private boolean windowCovered;
 
@@ -300,7 +306,7 @@ public final class FloatingVideo extends FrameLayout {
             decor.getWindowVisibleDisplayFrame(visible);
             if (decor.getHeight() - visible.bottom > dp(100)) ime = decor.getHeight() - visible.bottom;
         }
-        if (keyboard != ime) { keyboard = ime; position(false); }
+        if (keyboard != ime || docked != wantsDock()) { keyboard = ime; position(false); }
         android.view.accessibility.AccessibilityManager access = (android.view.accessibility.AccessibilityManager)
                 host.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE);
         if (docked && player.getVideo()!=null) {
@@ -318,7 +324,7 @@ public final class FloatingVideo extends FrameLayout {
         }
         fade(!docked && !audioOnly && !tucked && playing && !pip && !dragging && !hasFocus() && !access.isTouchExplorationEnabled()
                 && android.os.SystemClock.uptimeMillis() - touched > 3200);
-        spinner.setVisibility(!windowCovered && !pip && !tucked && (player.bufferingNow() || player.awaitingFrame()) ? VISIBLE : GONE);
+        spinner.setVisibility(!(docked && keyboard > 0) && !windowCovered && !pip && !tucked && (player.bufferingNow() || player.awaitingFrame()) ? VISIBLE : GONE);
         int size = PlayerPanel.queueSize();
         count.setVisibility(!docked && !windowCovered && !tucked && !audioOnly && !pip && size > 0 ? VISIBLE : GONE);
         count.setText(String.valueOf(size));
@@ -364,13 +370,18 @@ public final class FloatingVideo extends FrameLayout {
             scale = prefs.getFloat(scaleKey,prefs.getFloat("scale",1f));
         }
         boolean browse = host instanceof com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletNavigationActivity;
-        boolean dock = browse && !pip && com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(host);
+        boolean dock = wantsDock();
         if (dock) {
             dock(w,h);
             return;
         }
         if (docked) {
             undock();
+            LayoutParams title = new LayoutParams(-1,dp(48),Gravity.TOP);
+            title.setMargins(dp(52),0,dp(52),0);
+            audioTitle.setLayoutParams(title);
+            audioTitle.setSingleLine();
+            audioTitle.setGravity(Gravity.CENTER);
             surface.setLayoutParams(new LayoutParams(-1,-1,Gravity.CENTER));
             play.setLayoutParams(new LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL));
             close.setLayoutParams(new LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END));
@@ -446,20 +457,24 @@ public final class FloatingVideo extends FrameLayout {
         docked = true;
         tucked = dragging = pinching = false;
         fade(false);
-        int height = dp(68);
+        boolean typing = keyboard > 0;
+        int height = dp(typing ? 48 : 68);
+        int rail = com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.railWidth(host,w,h);
+        int bottomInset = rail > 0 ? 0 : dp(64);
+        originalBottom = bottomInset;
         View content = host.findViewById(android.R.id.content);
-        if (originalBottom < 0) originalBottom = content.getPaddingBottom();
-        content.setPaddingRelative(content.getPaddingStart(),content.getPaddingTop(),content.getPaddingEnd(),dp(64)+height);
+        content.setPaddingRelative(content.getPaddingStart(),content.getPaddingTop(),content.getPaddingEnd(),bottomInset+height);
         setBackgroundColor(0xff212126);
         LayoutParams frame = (LayoutParams)getLayoutParams();
         if (frame == null) return;
-        frame.width = w;
+        frame.width = w - rail;
         frame.height = height;
         setLayoutParams(frame);
-        setX(0);
-        setY(h-height-Math.max(dp(64),keyboard));
+        setX(decor.getLayoutDirection() == LAYOUT_DIRECTION_RTL ? 0 : rail);
+        // The overlay already fits inside the IME-resized content.
+        setY(h-height-bottomInset);
         for (View v : new View[]{previous,next,queue,restore,count,videoMode}) v.setVisibility(GONE);
-        surface.setVisibility(audioOnly ? INVISIBLE : VISIBLE);
+        surface.setVisibility(audioOnly || typing ? INVISIBLE : VISIBLE);
         LayoutParams thumb = new LayoutParams(dp(96),dp(54),Gravity.START|Gravity.CENTER_VERTICAL);
         thumb.setMarginStart(dp(8));
         surface.setLayoutParams(thumb);
@@ -467,11 +482,11 @@ public final class FloatingVideo extends FrameLayout {
         waiting.setMarginStart(dp(44));
         spinner.setLayoutParams(waiting);
         LayoutParams label = new LayoutParams(-1,-1);
-        label.setMarginStart(dp(audioOnly ? 16 : 114));
+        label.setMarginStart(dp(audioOnly || typing ? 16 : 114));
         label.setMarginEnd(dp(100));
         audioTitle.setLayoutParams(label);
         audioTitle.setSingleLine(false);
-        audioTitle.setMaxLines(2);
+        audioTitle.setMaxLines(typing ? 1 : 2);
         audioTitle.setTextSize(14);
         audioTitle.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
         audioTitle.setVisibility(VISIBLE);

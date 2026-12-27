@@ -75,7 +75,7 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
         return "app.smarttube.fdroid".equals(context.getPackageName());
     }
 
-    private static String repository(Context context) {
+    public static String repository(Context context) {
         return context.getSharedPreferences("touch_updates", 0).getString("github", context.getString(R.string.touch_repository));
     }
 

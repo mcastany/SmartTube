@@ -21,7 +21,7 @@ public final class TouchControls {
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences("tablet_ui",0);
     }
-    static boolean enabled(Context context,String key) { return prefs(context).getBoolean(key,true); }
+    static boolean enabled(Context context,String key) { return prefs(context).getBoolean(key,!"shortDismiss".equals(key)); }
     static int seconds(Context context) { return prefs(context).getInt("seekSeconds",10); }
     static float sensitivity(Context context) { return prefs(context).getInt("gestureSensitivity",100)/100f; }
 

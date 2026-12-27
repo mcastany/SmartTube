@@ -20,6 +20,17 @@ import java.util.*;
 
 
 public final class OfflineVideos {
+    private static final java.util.Map<Object,String> playing = new java.util.WeakHashMap<>();
+
+    static synchronized void playing(Object player, String name) {
+        if (name == null) playing.remove(player);
+        else playing.put(player,name);
+    }
+
+    private static synchronized boolean inUse(String name) {
+        return playing.containsValue(name);
+    }
+
     public static final int SECTION = 190004213;
     private static volatile MediaItemFormatInfo current;
 
@@ -153,7 +164,16 @@ public final class OfflineVideos {
     }
 
     private static boolean blocked(Context context) {
-        if (!wifiOnly(context)) return false;
+        return wifiOnly(context) && wifiUnavailable(context);
+    }
+
+    static boolean wifiConnected(Context context) {
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                context.getSystemService(Context.CONNECTIVITY_SERVICE);
+        return cm != null && !cm.isActiveNetworkMetered() && !wifiUnavailable(context);
+    }
+
+    private static boolean wifiUnavailable(Context context) {
         android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
                 context.getSystemService(Context.CONNECTIVITY_SERVICE);
         if (cm == null) return true;
@@ -164,6 +184,65 @@ public final class OfflineVideos {
         }
         android.net.NetworkInfo info = cm.getActiveNetworkInfo();
         return info == null || !info.isConnected() || info.getType() != android.net.ConnectivityManager.TYPE_WIFI;
+    }
+
+    private static String smartOwner(Context context) {
+        return ChannelDownloads.key(context) + "/" + DownloadLibraries.current(context);
+    }
+
+    private static boolean waitingForSmartNetwork(Context context,String id) {
+        String owner = prefs(context).getString("wifi."+id,null);
+        return owner != null && (!owner.equals(smartOwner(context)) || !SmartLibrary.allowed(context) || !wifiConnected(context));
+    }
+
+    static boolean enqueueSmart(Context context,Video video) {
+        String id = video.videoId;
+        if (id == null || !id.matches("[a-zA-Z0-9_-]+") || !SmartLibrary.allowed(context) || !wifiConnected(context)) return false;
+        synchronized (jobs) {
+            if (pending(context).contains(id) || DownloadStorage.file(context,id+".mp4").isFile()
+                    || ChannelDownloads.prefs(context).getBoolean("synced."+DownloadLibraries.current(context)+"."+id,false)) return false;
+            prefs(context).edit().putString("wifi."+id,smartOwner(context)).apply();
+            enqueue(context,video,preset(context),false);
+            if (pending(context).contains(id)) return true;
+            prefs(context).edit().remove("wifi."+id).apply();
+            return false;
+        }
+    }
+
+    public static boolean makeRoom(Context c) {
+        return DownloadLibraries.state(c,DownloadLibraries.current(c)).getBoolean("make_room",false);
+    }
+
+    public static void makeRoom(Context c,boolean enabled) {
+        DownloadLibraries.state(c,DownloadLibraries.current(c)).edit().putBoolean("make_room",enabled).apply();
+    }
+
+    private static long budget(Context context,Job job,long limit,long existing,long temporary,long needed) {
+        long left = TabletPolicy.remainingBytes(limit,existing,temporary);
+        if (needed <= left || needed > limit || !makeRoom(context) || !SmartLibrary.allowed(context)
+                || !smartOwner(context).equals(job.owner)) return left;
+        String scope = DownloadLibraries.current(context);
+        android.content.SharedPreferences state = DownloadLibraries.state(context,scope);
+        List<Card> candidates = new ArrayList<>();
+        long reclaimable = 0;
+        for (SettingsItem item : library(context)) if (item instanceof Card) {
+            Card card = (Card)item;
+            if (card.job != null || inUse(card.key()) || card.kept || !card.completed || card.bytes <= 0 ||
+                    DownloadLibraries.otherCopies(context,card.key(),scope)) continue;
+            candidates.add(card);
+            reclaimable += card.bytes;
+        }
+        if (reclaimable < existing-temporary+needed-limit) return left;
+        Collections.sort(candidates, (a,b) -> Long.compare(state.getLong(a.key()+".completed",0),
+                state.getLong(b.key()+".completed",0)));
+        for (Card card : candidates) {
+            if (left >= needed || !makeRoom(context) || !smartOwner(context).equals(job.owner) || job.cancelled || job.paused) break;
+            if (inUse(card.key()) || state.getBoolean(card.key()+".keep",false) || state.getLong(card.key()+".completed",0) <= 0
+                    || DownloadLibraries.otherCopies(context,card.key(),scope)) continue;
+            card.remove(context);
+            left = TabletPolicy.remainingBytes(limit,used(context),temporary);
+        }
+        return left;
     }
 
     public static int retention(Context context) {
@@ -205,7 +284,7 @@ public final class OfflineVideos {
             if (!(item instanceof Card)) continue;
             Card card = (Card) item;
             long completed = DownloadLibraries.state(context,card.scope).getLong(card.file.getName() + ".completed", 0);
-            if (card.job == null && !card.kept && TabletPolicy.expired(completed, days, now)) result.add(card);
+            if (card.job == null && !inUse(card.key()) && !card.kept && TabletPolicy.expired(completed, days, now)) result.add(card);
         }
         return result;
     }
@@ -217,6 +296,7 @@ public final class OfflineVideos {
         volatile DownloadWorker worker;
         Video source;
         volatile long secondsLeft, bytesPerSecond;
+        String owner, smartId;
         volatile boolean waiting;
         volatile boolean cancelled;
         volatile boolean paused;
@@ -231,7 +311,7 @@ public final class OfflineVideos {
         }
         void check() throws InterruptedIOException {
             if (cancelled || paused || waiting) throw new InterruptedIOException();
-            if (worker != null && worker.isStopped() || context != null && (blocked(context) || disconnected(context))) {
+            if (worker != null && worker.isStopped() || context != null && (blocked(context) || disconnected(context) || smartId != null && waitingForSmartNetwork(context,smartId))) {
                 waiting = true;
                 throw new InterruptedIOException();
             }
@@ -395,6 +475,7 @@ public final class OfflineVideos {
                     message(context,context.getString(R.string.pad_missing_volume));
                     return;
                 }
+                prefs(context).edit().remove("wifi."+file.getName().replace(".mp4","")).apply();
                 pending(context).edit().remove(file.getName().replace(".mp4", "")).apply();
                 if (job != null && job.active) {
                     job.cancelled = true;
@@ -475,7 +556,7 @@ public final class OfflineVideos {
             List<String> ids = order(context);
             if (ids.isEmpty() || !pending(context).getString(scheduled,"").startsWith("Q")) return scheduled;
             for (String id : ids) {
-                if (DownloadStorage.target(context,id+".mp4",true) != null) return id;
+                if (!waitingForSmartNetwork(context,id) && DownloadStorage.target(context,id+".mp4",true) != null) return id;
             }
             return scheduled;
         }
@@ -908,7 +989,9 @@ public final class OfflineVideos {
                 jobs.put(dest.getName(),job);
             }
             job.context = context;
-            job.waiting = blocked(context) || disconnected(context);
+            job.owner = smartOwner(context);
+            job.smartId = prefs(context).contains("wifi."+id) ? id : null;
+            job.waiting = blocked(context) || disconnected(context) || waitingForSmartNetwork(context,id);
             job.active = !job.waiting;
             if (job.waiting) {
                 job.update("Waiting for network");
@@ -969,7 +1052,9 @@ public final class OfflineVideos {
                     for (MediaFormat format : direct) {
                         if (visual != null && audio != null && visual.getHeight() > format.getHeight()) break;
                         try {
-                            if (length(format) > available) throw new LimitReached();
+                            long needed = length(format);
+                            if (needed > available) available = budget(context,job,limit,used(context),part.length()+picture.length()+sound.length(),needed);
+                            if (needed > available) throw new LimitReached();
                             fetch(format, part, job, 0, 100, available);
                             checkTracks(part);
                             audioLanguage = format.getLanguage();
@@ -988,7 +1073,10 @@ public final class OfflineVideos {
                     long videoBytes = length(visual), audioBytes = length(audio);
                     int split = videoBytes > 0 && audioBytes > 0 ?
                             (int) (100.0 * videoBytes / (videoBytes + audioBytes)) : -1;
-                    if (videoBytes > 0 && audioBytes > 0 && videoBytes + audioBytes > available) throw new LimitReached();
+                    if (videoBytes > 0 && audioBytes > 0 && videoBytes + audioBytes > available) {
+                        available = budget(context,job,limit,used(context),part.length()+picture.length()+sound.length(),videoBytes+audioBytes);
+                        if (videoBytes+audioBytes > available) throw new LimitReached();
+                    }
                     fetch(visual, picture, job, 0, split, available);
                     audioLanguage = audio.getLanguage();
                     fetch(audio, sound, job, split, 100, available - picture.length());
@@ -1009,6 +1097,10 @@ public final class OfflineVideos {
                     job.check();
                     if (limit > 0 && used(context) - picture.length() - sound.length() > limit) throw new LimitReached();
                     if (!part.renameTo(dest)) throw new IOException();
+                    if (job.smartId != null) {
+                        ChannelDownloads.prefs(context).edit().putBoolean("synced."+DownloadLibraries.current(context)+"."+id,true).apply();
+                        prefs(context).edit().remove("wifi."+id).apply();
+                    }
                     context.getSharedPreferences("offline", 0).edit()
                             .putString(dest.getName(), meta.data.optString("Title", title))
                             .putString(dest.getName()+".audioLanguage",audioLanguage == null ? "" : audioLanguage)

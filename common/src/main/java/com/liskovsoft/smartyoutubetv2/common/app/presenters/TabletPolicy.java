@@ -41,7 +41,7 @@ public final class TabletPolicy {
                 || name.equalsIgnoreCase("Seguir viendo");
     }
 
-    static boolean unfinished(long positionMs, long durationMs) {
+    public static boolean unfinished(long positionMs, long durationMs) {
         return durationMs > 0 && positionMs >= 10_000 && positionMs < durationMs * .95;
     }
 

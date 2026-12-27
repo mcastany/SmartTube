@@ -17,6 +17,8 @@ public final class TouchNavigation {
         if (fullscreen) window.addFlags(LayoutParams.FLAG_FULLSCREEN);
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(true);
+            // PhoneWindow needs its decor even when called before setContentView.
+            window.getDecorView();
             WindowInsetsController controller = window.getInsetsController();
             if (controller != null) controller.show(WindowInsets.Type.navigationBars());
         }

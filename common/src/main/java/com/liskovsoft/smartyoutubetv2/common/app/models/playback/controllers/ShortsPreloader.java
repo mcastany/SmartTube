@@ -36,6 +36,11 @@ final class ShortsPreloader<T> {
         }
     }
 
+    Maybe<T> preview(String id) {
+        Entry<T> entry = entries.get(id);
+        return entry == null ? Maybe.empty() : entry.result;
+    }
+
     Maybe<T> take(String profile, long now, String id) {
         prune(profile, now, null);
         Entry<T> entry = entries.remove(id);

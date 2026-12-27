@@ -6,6 +6,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.DownloadLibraries;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.DownloadStorage;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineCaptions;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.ChannelDownloads;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.SmartLibrary;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.DownloadWorker;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.ViewingStats;
 import android.text.TextUtils;
@@ -115,6 +116,13 @@ final class SettingsPages {
         destination(presenter);
         transferOption(presenter,true);
         transferOption(presenter,false);
+        presenter.appendSingleButton(UiOptionItem.from(text(R.string.smart_channels),text(R.string.smart_channel_hint),
+                o -> SmartLibrary.choose(host,true)));
+        presenter.appendSingleButton(UiOptionItem.from(text(R.string.smart_playlists),text(R.string.smart_help),
+                o -> SmartLibrary.choose(host,false)));
+        presenter.appendSingleButton(UiOptionItem.from(text(R.string.smart_sync),o -> SmartLibrary.check(host)));
+        presenter.appendSingleSwitch(UiOptionItem.from(text(R.string.smart_cleanup),text(R.string.smart_cleanup_hint),
+                o -> OfflineVideos.makeRoom(host,o.isSelected()),OfflineVideos.makeRoom(host)));
         java.util.Map<String,String> channels = ChannelDownloads.channels(host);
         presenter.appendSingleButton(UiOptionItem.from(text(R.string.pad_auto_channels),
                 channels.isEmpty() ? text(R.string.pad_auto_hint) : android.text.TextUtils.join(", ",channels.values()),
@@ -393,6 +401,9 @@ final class SettingsPages {
             rows.add(OptionCategory.singleSwitch(UiOptionItem.from(text(R.string.pad_preload),
                     text(R.string.pad_preload_hint),o -> touch.edit().putBoolean("shortPrefetch",o.isSelected()).apply(),
                     touch.getBoolean("shortPrefetch",true))));
+            rows.add(OptionCategory.singleSwitch(UiOptionItem.from(text(R.string.touch_frames),
+                    text(R.string.touch_frame_hint),o -> touch.edit().putBoolean("shortFrames",o.isSelected()).apply(),
+                    touch.getBoolean("shortFrames",true))));
             rows.add(OptionCategory.singleSwitch(UiOptionItem.from(text(R.string.pad_short_network),
                     text(R.string.pad_short_saving),o -> touch.edit().putBoolean("shortUnmetered",o.isSelected()).apply(),
                     touch.getBoolean("shortUnmetered",true))));
@@ -421,6 +432,9 @@ final class SettingsPages {
                             }
                         });
                     },touch.getBoolean("hideShorts",false))));
+            if (!com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(host))
+                rows.add(OptionCategory.singleSwitch(UiOptionItem.from(text(R.string.touch_dock),
+                        o -> touch.edit().putBoolean("dockPlayer",o.isSelected()).apply(),touch.getBoolean("dockPlayer",false))));
             rows.add(OptionCategory.singleSwitch(UiOptionItem.from(text(R.string.pad_reduce_motion),
                     o -> touch.edit().putBoolean("reduceMotion",o.isSelected()).apply(),touch.getBoolean("reduceMotion",false))));
             rows.add(OptionCategory.singleSwitch(UiOptionItem.from(text(R.string.pad_dim_seen),

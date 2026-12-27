@@ -169,13 +169,53 @@ final class TabletPlaybackLayer extends FrameLayout {
     private Video origin, neighbor;
     private boolean forward;
     private android.animation.ValueAnimator settling;
+    final ShortFrame frames = new ShortFrame(this);
+    private TextView pendingLabel;
     private long previewDeadline;
+    void firstFrame(Video video) {
+        if (matchesNeighbor(video) && settling == null && video != origin) cancelSlide();
+    }
+
+    private boolean matchesNeighbor(Video video) {
+        return video != null && neighbor != null && video.videoId != null && video.videoId.equals(neighbor.videoId);
+    }
+
+    boolean manualNext(int reason, Runnable change) {
+        if (!prompt(null,null)) return false;
+        headline.setText(reason);
+        primary.setText(R.string.touch_next_clip);
+        primary.setOnClickListener(v -> {
+            dismiss();
+            change.run();
+        });
+        secondary.setText(R.string.pad_replay_clip);
+        secondary.setOnClickListener(v -> {
+            dismiss();
+            player.setPositionMs(0);
+            player.setPlayWhenReady(true);
+        });
+        return true;
+    }
     private final Runnable clearPreview = new Runnable() {
         @Override public void run() {
-            if (player == null || player.getVideo() != neighbor || player.isPlaying()
-                    || android.os.SystemClock.elapsedRealtime() >= previewDeadline) {
+            if (player == null || !matchesNeighbor(player.getVideo())) {
                 cancelSlide();
-            } else postDelayed(this, 50);
+            } else {
+                if (pendingLabel == null) {
+                    pendingLabel = label(15);
+                    pendingLabel.setText(R.string.touch_short_wait);
+                    pendingLabel.setBackgroundColor(0xcc151519);
+                    host.touchOverlay().addView(pendingLabel,new LayoutParams(-2,-2,Gravity.CENTER));
+                }
+                if (android.os.SystemClock.elapsedRealtime() >= previewDeadline) {
+                    pendingLabel.setText(R.string.tablet_retry);
+                    pendingLabel.setOnClickListener(v -> {
+                        boolean retry = player != null && matchesNeighbor(player.getVideo());
+                        cancelSlide();
+                        if (retry) player.restartEngine();
+                    });
+                } else postDelayed(this, 150);
+            }
         }
     };
 
@@ -202,7 +242,8 @@ final class TabletPlaybackLayer extends FrameLayout {
             }
             preview.setVisibility(neighbor == null ? GONE : VISIBLE);
             if (neighbor != null) {
-                com.bumptech.glide.Glide.with(preview).load(neighbor.getCardImageUrl())
+                android.graphics.Bitmap first = frames.get(neighbor.videoId);
+                com.bumptech.glide.Glide.with(preview).load(first != null ? (Object)first : neighbor.getCardImageUrl())
                         .dontAnimate().into(preview);
             }
         }
@@ -240,8 +281,8 @@ final class TabletPlaybackLayer extends FrameLayout {
                     page.setTranslationY(0);
                     setTranslationY(0);
                     // Cover the outgoing frame briefly while the single player switches sources.
-                    previewDeadline = android.os.SystemClock.elapsedRealtime() + 1200;
-                    postDelayed(clearPreview, 120);
+                    previewDeadline = android.os.SystemClock.elapsedRealtime() + 6000;
+                    postDelayed(clearPreview, 600);
                 } else cancelSlide();
                 if (proceed) change.run();
             }
@@ -257,6 +298,9 @@ final class TabletPlaybackLayer extends FrameLayout {
 
     void cancelSlide() {
         removeCallbacks(clearPreview);
+        if (pendingLabel != null && pendingLabel.getParent() instanceof ViewGroup)
+            ((ViewGroup)pendingLabel.getParent()).removeView(pendingLabel);
+        pendingLabel = null;
         if (settling != null) {
             android.animation.ValueAnimator animation = settling;
             settling = null;
@@ -343,6 +387,7 @@ final class TabletPlaybackLayer extends FrameLayout {
 
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(tick);
+        frames.clear();
         cancelSlide();
         dismiss();
         super.onDetachedFromWindow();

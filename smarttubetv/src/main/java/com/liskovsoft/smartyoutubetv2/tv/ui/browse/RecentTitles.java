@@ -17,6 +17,7 @@ final class RecentTitles {
     private final Activity host;
     private final String owner;
     private Calendar date;
+    private String query = "";
 
     RecentTitles(Activity host) {
         this.host = host;
@@ -61,7 +62,50 @@ final class RecentTitles {
                 labels[i] = entry.title+"\n"+DateUtils.formatDateTime(host,entry.when,
                         DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME);
             }
-            page.setItems(labels,(d,i) -> options(entries.get(i)));
+            android.widget.LinearLayout body = new android.widget.LinearLayout(host);
+            body.setOrientation(android.widget.LinearLayout.VERTICAL);
+            android.widget.EditText search = new android.widget.EditText(host);
+            search.setHint(R.string.touch_history_search);
+            search.setSingleLine(true);
+            search.setText(query);
+            body.addView(search,-1,-2);
+            android.widget.ListView list = new android.widget.ListView(host);
+            body.addView(list,-1,-2);
+            android.widget.TextView empty = new android.widget.TextView(host);
+            empty.setText(R.string.pad_no_results);
+            empty.setGravity(android.view.Gravity.CENTER);
+            body.addView(empty,-1,-2);
+            list.setEmptyView(empty);
+            java.util.List<LocalHistory.Entry> visible = new java.util.ArrayList<>();
+            android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(host,android.R.layout.simple_list_item_1);
+            list.setAdapter(adapter);
+            Runnable filter = () -> {
+                query = search.getText().toString();
+                String key = query.trim().toLowerCase(java.util.Locale.ROOT);
+                visible.clear();
+                adapter.setNotifyOnChange(false);
+                adapter.clear();
+                if (current() && LocalHistory.allowed(host)) for (int i=0;i<entries.size();i++) {
+                    if (entries.get(i).title.toLowerCase(java.util.Locale.ROOT).contains(key)) {
+                        visible.add(entries.get(i));
+                        adapter.add(labels[i]);
+                    }
+                }
+                adapter.notifyDataSetChanged();
+            };
+            search.addTextChangedListener(new android.text.TextWatcher() {
+                public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+                public void onTextChanged(CharSequence s,int start,int before,int count) {}
+                public void afterTextChanged(android.text.Editable text) { filter.run(); }
+            });
+            filter.run();
+            AlertDialog dialog = page.setView(body).create();
+            list.setOnItemClickListener((parent,v,i,id) -> {
+                dialog.dismiss();
+                if (current() && LocalHistory.allowed(host)) options(visible.get(i));
+            });
+            dialog.show();
+            return;
         }
         page.show();
     }

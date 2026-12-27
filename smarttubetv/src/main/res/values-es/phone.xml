@@ -1,7 +1,7 @@
 <resources>
     <string name="phone_home">Inicio</string>
     <string name="phone_search">Buscar</string>
-    <string name="phone_channels">Canales</string>
+    <string name="phone_channels">Suscr.</string>
     <string name="phone_downloads">Descargas</string>
     <string name="phone_left">Quedan %1$s</string>
     <string name="phone_next">Siguiente</string>
@@ -12,7 +12,7 @@
     <string name="phone_subbed">Suscrito</string>
     <string name="phone_storage">%1$d videos · %2$s usados · %3$s libres</string>
     <string name="phone_all">Todos</string>
-    <string name="phone_saved">Videos</string>
-    <string name="phone_lists">Listas</string>
+    <string name="phone_saved">Completos</string>
+    <string name="phone_lists">Listas ↗</string>
     <string name="phone_more">Más</string>
 </resources>

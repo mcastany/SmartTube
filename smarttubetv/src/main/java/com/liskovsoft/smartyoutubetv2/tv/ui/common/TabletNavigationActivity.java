@@ -112,7 +112,9 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
             for (Button button : new Button[]{menu, home, search, subscriptions, downloads, settings}) {
                 LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) button.getLayoutParams();
                 int margin = narrow ? Math.max(0, (span/slots - size)/2) : dp(4);
-                if (params.getMarginStart() != margin) {
+                int groupGap = rail && span >= dp(430) && (button == subscriptions || button == settings) ? dp(16) : 0;
+                if (params.getMarginStart() != margin || params.topMargin != groupGap) {
+                    params.topMargin = groupGap;
                     params.setMarginStart(margin);
                     params.setMarginEnd(margin);
                     button.setLayoutParams(params);
@@ -162,6 +164,7 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
             Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
             button.setAllCaps(false);
             button.setText(titles[i]);
+            if (destination == MediaGroup.TYPE_SUBSCRIPTIONS) button.setContentDescription(getString(R.string.header_subscriptions));
             button.setTextSize(12);
             button.setMinWidth(0);
             button.setMinimumWidth(0);

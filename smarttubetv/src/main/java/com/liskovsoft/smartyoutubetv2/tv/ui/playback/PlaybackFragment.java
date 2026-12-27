@@ -271,6 +271,14 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         return getActivity() instanceof PlaybackActivity ? ((PlaybackActivity)getActivity()).touchLayer : null;
     }
 
+    @Override public void prepareShortFrame(MediaItemFormatInfo info) {
+        if (layer() != null && isResumed() && !FloatingVideo.active(this)) layer().frames.warm(info);
+    }
+
+    @Override public boolean offerManualShort(int reason,Runnable next) {
+        return layer() != null && layer().manualNext(reason,next);
+    }
+
     @Override public boolean showShortEnd() {
         return layer() != null && layer().prompt(null,null);
     }
@@ -872,6 +880,11 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         DefaultRenderersFactory renderersFactory = new CustomOverridesRenderersFactory(getContext());
         mPlayer = mPlayerInitializer.createPlayer(getContext(), renderersFactory, trackSelector);
 
+        mPlayer.addVideoListener(new com.google.android.exoplayer2.video.VideoListener() {
+            @Override public void onRenderedFirstFrame() {
+                if (layer() != null) layer().firstFrame(getVideo());
+            }
+        });
         mExoPlayerController.setPlayer(mPlayer);
     }
 

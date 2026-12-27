@@ -60,7 +60,9 @@ final class PhoneDownloads extends LinearLayout {
         addView(filters,-1,dp(54));
         all = chip(filters,R.string.phone_all,() -> { readyOnly=false; refresh(); });
         videos = chip(filters,R.string.phone_saved,() -> { readyOnly=true; refresh(); });
-        chip(filters,R.string.phone_lists,() -> PlayerPanel.library(host));
+        TextView link = chip(filters,R.string.phone_lists,() -> PlayerPanel.library(host));
+        link.setBackground(null);
+        link.setTextColor(colors.accent);
         list = new RecyclerView(host);
         list.setLayoutManager(new LinearLayoutManager(host));
         list.setItemAnimator(null);
@@ -129,7 +131,11 @@ final class PhoneDownloads extends LinearLayout {
         long free = DownloadStorage.free(host);
         storage.setText(host.getString(R.string.phone_storage, ready, Formatter.formatShortFileSize(host,bytes),
                 Formatter.formatShortFileSize(host,free)));
-        meter.setProgress((int)Math.round(100.0*bytes/Math.max(1,bytes+free)));
+        java.io.File volume = DownloadStorage.selected(host);
+        long total = volume == null ? 0 : volume.getTotalSpace();
+        meter.setVisibility(total > 0 ? VISIBLE : GONE);
+        if (total > 0) meter.setProgress((int)Math.round(100.0 * (total - free) / total));
+        meter.setContentDescription(host.getString(R.string.touch_disk,meter.getProgress()));
         style(all,!readyOnly);
         style(videos,readyOnly);
         videos.setEnabled(ready>0);

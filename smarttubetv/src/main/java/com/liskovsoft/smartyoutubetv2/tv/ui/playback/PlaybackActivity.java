@@ -64,6 +64,10 @@ public class PlaybackActivity extends LeanbackActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (listening != null && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_UP) closeListening();
+            return true;
+        }
         if (shield != null && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
             if (event.getAction() == KeyEvent.ACTION_UP) unlockTouch();
             return true;
@@ -254,10 +258,13 @@ public class PlaybackActivity extends LeanbackActivity {
         if (action == MotionEvent.ACTION_UP) {
             if (horizontalShort && TouchControls.enabled(this,"shortDismiss") && dx >= dp(100)/TouchControls.sensitivity(this) && dx > 1.5f*Math.abs(dy) && mPlaybackFragment.getVideo() == swipeShort) {
                 finishReally();
-            } else if (verticalShort && TouchControls.enabled(this,"shortSwipe") && Math.abs(dy) >= dp(48)/TouchControls.sensitivity(this) && Math.abs(dy) > dx && mPlaybackFragment.getVideo() == swipeShort) {
+            } else if (verticalShort && TouchControls.enabled(this,"shortSwipe") && com.liskovsoft.smartyoutubetv2.common.app.presenters.ShortsPolicy.commitSwipe(
+                    Math.abs(dy)/getResources().getDisplayMetrics().density, event.getEventTime()-event.getDownTime(),
+                    TouchControls.sensitivity(this)) && Math.abs(dy) > dx && mPlaybackFragment.getVideo() == swipeShort) {
                 VideoLoaderController loader = PlaybackPresenter.instance(this).getController(VideoLoaderController.class);
                 if (loader != null) {
                     boolean forward = dy < 0;
+                    touchLayer.frames.stop();
                     touchLayer.finishSlide(() -> loader.stepShort(forward));
                 } else touchLayer.cancelSlide();
             } else if (verticalShort) touchLayer.finishSlide(null);
@@ -265,6 +272,24 @@ public class PlaybackActivity extends LeanbackActivity {
         }
         return true;
     }
+    private ListeningView listening;
+    private void closeListening() {
+        if (listening == null) return;
+        touchOverlay().removeView(listening);
+        listening = null;
+        refreshTransport();
+    }
+
+    private void listen() {
+        if (listening != null || isInPipMode()) return;
+        mPlaybackFragment.showControls(false);
+        if (touchLayer != null) touchLayer.frames.clear();
+        listening = new ListeningView(this,mPlaybackFragment,this::closeListening);
+        touchOverlay().addView(listening,-1,-1);
+        listening.setElevation(dp(48));
+        listening.requestFocus();
+    }
+
     private android.widget.FrameLayout shield;
 
     private void lockTouch() {
@@ -306,6 +331,7 @@ public class PlaybackActivity extends LeanbackActivity {
     }
 
     @Override public void onBackPressed() {
+        if (listening != null) { closeListening(); return; }
         if (shield != null) { unlockTouch(); return; }
         if (panelOpen && !automaticPanel) { closeSidePanel(); return; }
         if (!minimize()) super.onBackPressed();
@@ -532,7 +558,7 @@ public class PlaybackActivity extends LeanbackActivity {
 
     @Override
     protected void onPause() {
-        if (touchLayer != null) touchLayer.cancelSlide();
+        if (touchLayer != null) { touchLayer.cancelSlide(); touchLayer.frames.clear(); }
         if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this) && queueOwner != null &&
                 queueOwner.equals(com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(this).tabletAccountKey("resume_queue")))
             PlayerPanel.rememberQueue(this,mPlaybackFragment);
@@ -584,6 +610,7 @@ public class PlaybackActivity extends LeanbackActivity {
     @Override
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode);
+        if (isInPictureInPictureMode) closeListening();
 
         if (isInPictureInPictureMode && touchLayer != null) touchLayer.pauseCountdown(true);
         mPlaybackFragment.onPIPChanged(isInPictureInPictureMode);
@@ -685,7 +712,7 @@ public class PlaybackActivity extends LeanbackActivity {
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent event) {
-        if (shield != null) return super.dispatchTouchEvent(event);
+        if (listening != null || shield != null) return super.dispatchTouchEvent(event);
         if (remoteControls && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             remoteControls = expanded = false;
             refreshTransport();
@@ -845,6 +872,14 @@ public class PlaybackActivity extends LeanbackActivity {
             ids.add(19);
             labels.add(getString(R.string.open_comments));
         }
+        if (playing != null && !playing.isShorts && !playing.belongsToShorts()) {
+            ids.add(20);
+            labels.add(getString(R.string.touch_audio));
+        }
+        if (canBookmark) {
+            ids.add(21);
+            labels.add(getString(R.string.touch_send));
+        }
         for (int i=0;i<actions.length;i++) {
             if (transport != null && transport.hasShortcut(i)) continue;
             if (i == 9 && !chapters && !transcript || i == 7 && !canBookmark || i == 8 && loader == null) continue;
@@ -881,6 +916,20 @@ public class PlaybackActivity extends LeanbackActivity {
                 case 17: if (playing == mPlaybackFragment.getVideo()) mPlaybackFragment.toggleShortMute(); break;
                 case 18: if (playing == mPlaybackFragment.getVideo()) mPlaybackFragment.shortAction(R.id.action_subscribe); break;
                 case 19: if (playing == mPlaybackFragment.getVideo()) mPlaybackFragment.shortAction(R.id.action_chat); break;
+                case 20: listen(); break;
+                case 21:
+                    if (playing != mPlaybackFragment.getVideo()) break;
+                    String link = "https://youtu.be/"+android.net.Uri.encode(playing.videoId)+"?t="+Math.max(0,mPlaybackFragment.getPositionMs()/1000);
+                    new android.app.AlertDialog.Builder(this).setTitle(R.string.touch_send)
+                            .setMessage(getString(R.string.touch_share_hint)+"\n\n"+link)
+                            .setNegativeButton(android.R.string.cancel,null)
+                            .setPositiveButton(R.string.touch_share,(d,i) -> {
+                                if (playing != mPlaybackFragment.getVideo()) return;
+                                mPlaybackFragment.setPlayWhenReady(false);
+                                startActivity(android.content.Intent.createChooser(new android.content.Intent(android.content.Intent.ACTION_SEND)
+                                        .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT,link),getString(R.string.touch_send)));
+                            }).show();
+                    break;
                 case 12: minimize(true); break;
                 case 13:
                 case 14: if (playing == mPlaybackFragment.getVideo()) repeatAction(index); break;

@@ -16,6 +16,24 @@ public class VideoRowsFragment extends MultipleRowsFragment {
     }
 
     private PhoneFeed phoneFeed;
+    private android.widget.Button recovery;
+    private boolean waiting;
+    private final Runnable offerRetry = () -> {
+        if (recovery == null || !isAdded() || !isEmpty()) return;
+        recovery.setText(com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.disconnected(requireContext())
+                ? com.liskovsoft.smartyoutubetv2.tv.R.string.tablet_offline
+                : com.liskovsoft.smartyoutubetv2.tv.R.string.touch_home_missing);
+        recovery.setEnabled(true);
+    };
+
+    private void waitForHome() {
+        waiting = true;
+        recovery.setVisibility(android.view.View.VISIBLE);
+        recovery.setText(com.liskovsoft.smartyoutubetv2.tv.R.string.loading);
+        recovery.setEnabled(false);
+        recovery.removeCallbacks(offerRetry);
+        recovery.postDelayed(offerRetry,2500);
+    }
 
     @Override public android.view.View onCreateView(android.view.LayoutInflater inflater,
             android.view.ViewGroup container, Bundle state) {
@@ -26,11 +44,26 @@ public class VideoRowsFragment extends MultipleRowsFragment {
         phoneFeed = new PhoneFeed(requireContext(),getAdapter());
         phoneFeed.setVisibility(android.view.View.GONE);
         frame.addView(phoneFeed,-1,-1);
+        recovery = new android.widget.Button(requireContext());
+        recovery.setVisibility(android.view.View.GONE);
+        recovery.setAllCaps(false);
+        recovery.setOnClickListener(v -> {
+            waitForHome();
+            BrowsePresenter.instance(requireContext()).refresh(false);
+        });
+        frame.addView(recovery,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER));
         return frame;
     }
 
     public void phoneHome(boolean home) {
         if (phoneFeed == null || getVerticalGridView() == null) return;
+        if (home && isEmpty()) {
+            if (!waiting) waitForHome();
+        } else if (waiting) {
+            waiting = false;
+            recovery.removeCallbacks(offerRetry);
+            recovery.setVisibility(android.view.View.GONE);
+        }
         boolean show = home && getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT;
         int top = Math.max(getVerticalGridView().getPaddingTop(),Math.round(70*getResources().getDisplayMetrics().density));
         if (phoneFeed.getPaddingTop() != top) phoneFeed.setPadding(0,top,0,0);
@@ -39,6 +72,9 @@ public class VideoRowsFragment extends MultipleRowsFragment {
     }
 
     @Override public void onDestroyView() {
+        if (recovery != null) recovery.removeCallbacks(offerRetry);
+        waiting = false;
+        recovery = null;
         phoneFeed = null;
         super.onDestroyView();
     }

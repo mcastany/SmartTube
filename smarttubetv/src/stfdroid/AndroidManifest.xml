@@ -13,10 +13,13 @@
         <package android:name="com.google.android.projection.gearhead" />
         <package android:name="com.google.android.googlequicksearchbox" />
         <package android:name="com.android.bluetooth" />
+        <package android:name="com.android.car.media" />
     </queries>
     <application>
         <meta-data android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
+        <provider android:name="com.liskovsoft.smartyoutubetv2.common.app.presenters.CarArtwork"
+            android:authorities="${applicationId}.car.art" android:exported="true" />
         <service android:name="com.liskovsoft.smartyoutubetv2.common.app.presenters.CarAudioService"
             android:foregroundServiceType="mediaPlayback" android:exported="true">
             <intent-filter>

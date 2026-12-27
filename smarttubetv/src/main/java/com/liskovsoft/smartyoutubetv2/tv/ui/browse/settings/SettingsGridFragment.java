@@ -63,6 +63,24 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
             android.view.ViewGroup root = (android.view.ViewGroup) getView();
             emptyLibrary = getLayoutInflater().inflate(R.layout.tablet_empty_downloads, root, false);
             root.addView(emptyLibrary);
+            android.view.View illustration = emptyLibrary.findViewById(R.id.library_illustration);
+            emptyLibrary.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+                float density = v.getResources().getDisplayMetrics().density;
+                boolean small = b-t < 300 * density;
+                android.view.View body = (android.view.View) illustration.getParent();
+                body.setPadding(body.getPaddingLeft(),small ? 0 : Math.round(12*density),
+                        body.getPaddingRight(),small ? 0 : Math.round(48*density));
+                for (int id : new int[]{R.id.library_heading,R.id.find_videos}) {
+                    android.view.View child = v.findViewById(id);
+                    android.view.ViewGroup.MarginLayoutParams lp = (android.view.ViewGroup.MarginLayoutParams)child.getLayoutParams();
+                    int margin = Math.round(density*(small ? (id == R.id.find_videos ? 6 : 0) : (id == R.id.find_videos ? 24 : 16)));
+                    if (margin != lp.topMargin) {
+                        lp.topMargin = margin;
+                        child.setLayoutParams(lp);
+                    }
+                }
+                illustration.setVisibility(small ? android.view.View.GONE : android.view.View.VISIBLE);
+            });
             emptyLibrary.findViewById(R.id.find_videos).setOnClickListener(v -> {
                 if (OfflineVideos.localOnly(requireContext())) {
                     OfflineVideos.localOnly(requireContext(),false);

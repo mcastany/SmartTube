@@ -167,7 +167,7 @@ public final class TabletOptions {
         int installed = AppInfoHelpers.getAppVersionCode(host);
         int seen = prefs.getInt("last_seen_build", -1);
         String installedKey = "installed_notes_" + installed;
-        if (!prefs.contains(installedKey)) {
+        if (!prefs.contains(installedKey) || host.getString(R.string.tablet_notes).equals(prefs.getString(installedKey,""))) {
             String message = installedNotes(host);
             prefs.edit().putString(installedKey,message)
                     .putString("installed_version_"+installed,AppInfoHelpers.getAppVersionName(host))
@@ -206,13 +206,24 @@ public final class TabletOptions {
 
     private static String installedNotes(Activity host) {
         SharedPreferences prefs = AppUpdatePresenter.updatePrefs(host);
-        String fallback = prefs.getString("installed_notes_"+AppInfoHelpers.getAppVersionCode(host),host.getString(R.string.tablet_notes));
+        int build = AppInfoHelpers.getAppVersionCode(host);
+        String fallback = host.getString(build == 2512 ? R.string.touch_notes_2512 :
+                build == 2511 ? R.string.touch_notes_2511 : build == 2510 ? R.string.touch_notes_2510 : R.string.touch_no_notes);
         return prefs.getInt("notes_build",-1) == AppInfoHelpers.getAppVersionCode(host)
                 ? prefs.getString("notes",fallback) : fallback;
     }
 
     private static void notes(Activity host, String text) {
         new AlertDialog.Builder(host).setTitle(host.getString(R.string.tablet_news_title)+" · "+AppInfoHelpers.getAppVersionName(host)).setMessage(text)
+                .setNeutralButton(R.string.touch_release,(d,i) -> {
+                    String repo = AppUpdatePresenter.repository(host);
+                    if (repo.isEmpty()) return;
+                    android.content.Intent link = new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://github.com/"+repo+"/releases/tag/touch-"+AppInfoHelpers.getAppVersionCode(host)));
+                    try { host.startActivity(link); } catch (android.content.ActivityNotFoundException missing) {
+                        toast(host,link.getDataString());
+                    }
+                })
                 .setPositiveButton(android.R.string.ok, null).show();
     }
 

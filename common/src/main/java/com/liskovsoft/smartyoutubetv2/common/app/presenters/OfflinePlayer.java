@@ -65,13 +65,14 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         if (PlaybackPresenter.instance(this).getPlayer() != null
                 && PlaybackPresenter.instance(this).getPlayer().isEngineInitialized())
             PlaybackPresenter.instance(this).getPlayer().setPlayWhenReady(false);
+        OfflineVideos.playing(this,name);
         FrameLayout root = new FrameLayout(this);
         video = new PlayerView(this);
         root.addView(video,new FrameLayout.LayoutParams(-1,-1));
         root.setBackgroundColor(0xff000000);
         video.setUseController(false);
-        immersive();
         setContentView(root);
+        immersive();
         selector = new com.google.android.exoplayer2.trackselection.DefaultTrackSelector();
         player = ExoPlayerFactory.newSimpleInstance(this,selector);
         player.setAudioAttributes(com.google.android.exoplayer2.audio.AudioAttributes.DEFAULT, true);
@@ -131,7 +132,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
                 else stats.stop(OfflinePlayer.this,restricted(),value == Player.STATE_ENDED && !completed);
                 if (value == Player.STATE_ENDED && !completed) {
                     completed = true;
-                    if (!restricted()) watchState.edit().remove(name+".position")
+                    if (!restricted()) watchState.edit().putLong(name+".playedAt",System.currentTimeMillis()).remove(name+".position")
                             .putLong(name+".completed",System.currentTimeMillis()).apply();
                     java.util.ArrayList<String> remaining = getIntent().getStringArrayListExtra("queue");
                     while (remaining != null && !remaining.isEmpty()) {
@@ -275,10 +276,10 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         if (completed || player == null || restricted() || player.getPlaybackState() == Player.STATE_IDLE) return;
         long pos = player.getCurrentPosition();
         if (player.getDuration() > 1500 && pos >= player.getDuration() - 1500) {
-            watchState.edit().remove(name+".position").apply();
+            watchState.edit().putLong(name+".playedAt",System.currentTimeMillis()).remove(name+".position").apply();
             return;
         }
-        if (pos > 0) watchState.edit().putInt(name+".position",(int)pos)
+        if (pos > 0) watchState.edit().putLong(name+".playedAt",System.currentTimeMillis()).putInt(name+".position",(int)pos)
                 .remove(name+".completed").apply();
     }
 
@@ -311,6 +312,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
             player.release();
             player = null;
         }
+        OfflineVideos.playing(this,null);
         super.onDestroy();
     }
 

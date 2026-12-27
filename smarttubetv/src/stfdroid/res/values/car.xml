@@ -10,4 +10,16 @@
     <string name="car_pause">Pause</string>
     <string name="car_next">Next</string>
     <string name="car_previous">Previous</string>
+    <string name="car_remaining">%1$s left</string>
+    <string name="car_listen">For listening</string>
+    <string name="car_topics">podcast interviews music</string>
+    <string name="car_back15">Back 15 seconds</string>
+    <string name="car_forward15">Forward 15 seconds</string>
+    <string name="car_speed">Speed %1$s×</string>
+    <string name="car_more">More</string>
+    <string name="car_choose">Several matches. Choose a result.</string>
+    <string name="car_offline">Offline. Open Downloads.</string>
+    <string name="car_unfinished">Unfinished</string>
+    <string name="car_recent">Recently downloaded</string>
+    <string name="car_alphabetical">All by title</string>
 </resources>

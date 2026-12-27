@@ -151,9 +151,62 @@ final class ProfilePage extends ScrollView implements AppDialogPresenter.PageHos
                 history.setText(R.string.pad_local_history);
                 history.setOnClickListener(v -> new RecentTitles(host).show());
                 identity.addView(history,-1,-2);
+                if (com.liskovsoft.smartyoutubetv2.common.app.presenters.LocalHistory.enabled(host)) {
+                    java.util.List<com.liskovsoft.smartyoutubetv2.common.app.presenters.LocalHistory.Entry> recent =
+                            com.liskovsoft.smartyoutubetv2.common.app.presenters.LocalHistory.entries(host,null);
+                    int unfinished = 0;
+                    for (com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State state :
+                            com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.instance(host).getStates()) {
+                        if (com.liskovsoft.smartyoutubetv2.common.app.presenters.TabletPolicy.unfinished(state.positionMs,state.durationMs)) unfinished++;
+                    }
+                    TextView summary = label(host.getString(R.string.touch_summary,recent.size(),unfinished),15,TabletTheme.of(host).muted);
+                    summary.setGravity(Gravity.CENTER);
+                    identity.addView(summary,-1,-2);
+                }
             }
         }
+        if (!com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(host).isChildModeEnabled()) {
+            Button resume = new Button(host,null,android.R.attr.borderlessButtonStyle);
+            resume.setText(R.string.touch_receive);
+            resume.setTextColor(TabletTheme.of(host).accent);
+            resume.setMinHeight(dp(48));
+            resume.setAllCaps(false);
+            resume.setOnClickListener(v -> receive());
+            identity.addView(resume,-1,-2);
+        }
         controls.addView(label(host.getString(R.string.pad_waiting_account),16,TabletTheme.of(host).muted));
+    }
+
+    private void receive() {
+        android.widget.EditText field = new android.widget.EditText(host);
+        field.setHint(R.string.touch_link_hint);
+        field.setSingleLine();
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(host)
+                .setTitle(R.string.touch_receive).setView(field)
+                .setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.tablet_play,null).show();
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            android.net.Uri uri = android.net.Uri.parse(field.getText().toString().trim());
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW,uri);
+            boolean supported = "https".equals(uri.getScheme()) && java.util.Arrays.asList("youtu.be","youtube.com",
+                    "www.youtube.com","m.youtube.com").contains(uri.getHost());
+            String id = supported ? com.liskovsoft.smartyoutubetv2.common.utils.IntentExtractor.extractVideoId(intent) : null;
+            long time = supported ? com.liskovsoft.smartyoutubetv2.common.utils.IntentExtractor.extractVideoTimeMs(intent) : -1;
+            if (id == null || !id.matches("[A-Za-z0-9_-]{11}") || time < 0 || time > 604800000L) {
+                field.setError(host.getString(R.string.touch_bad_link));
+                return;
+            }
+            if (!AccountsData.instance(host).isPasswordAccepted()
+                    || com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(host).isChildModeEnabled()) return;
+            if (com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.localOnly(host)
+                    || com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.disconnected(host)) {
+                field.setError(host.getString(R.string.tablet_offline));
+                return;
+            }
+            dialog.dismiss();
+            com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter.instance(host)
+                    .openVideo(id,false,time,com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active());
+        });
     }
 
     @Override protected void onAttachedToWindow() {

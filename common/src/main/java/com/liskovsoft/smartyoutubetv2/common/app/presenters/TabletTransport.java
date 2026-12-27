@@ -366,7 +366,11 @@ public final class TabletTransport extends FrameLayout {
         long duration = player.getDurationMs();
         long position = Math.max(0,player.getPositionMs());
         seek.setEnabled(duration > 0);
-        back.setVisibility(duration > 0 ? VISIBLE : INVISIBLE);
+        boolean clip = !player.offline() && (video.isShorts || video.belongsToShorts());
+        queue.setVisibility(clip ? GONE : VISIBLE);
+        screen.setVisibility(clip ? GONE : VISIBLE);
+        download.setVisibility(clip ? GONE : VISIBLE);
+        back.setVisibility(!clip && duration > 0 ? VISIBLE : INVISIBLE);
         forward.setVisibility(back.getVisibility());
         if (scrubTarget == null) {
             seek.setProgress(duration > 0 ? (int)(position*RANGE/duration) : 0);
@@ -374,7 +378,7 @@ public final class TabletTransport extends FrameLayout {
             showTime(position,duration);
         }
         List<Video> chapters = player.chapters();
-        chapter.setVisibility(pinned || chapters.isEmpty() ? GONE : VISIBLE);
+        chapter.setVisibility(clip || pinned || chapters.isEmpty() ? GONE : VISIBLE);
         if (!chapters.isEmpty()) {
             String name = host.getString(R.string.chapters);
             for (Video item : chapters)

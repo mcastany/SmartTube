@@ -498,6 +498,11 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         return (BrowseFragment) getSupportFragmentManager().findFragmentById(R.id.main_frame);
     }
 
+    public boolean prefersDock() {
+        return settingsPane() != null || shelf instanceof ProfilePage ||
+                getSharedPreferences("tablet_ui",0).getBoolean("dockPlayer",false);
+    }
+
     @Override protected int activeDestination() {
         if (shelf instanceof ProfilePage) return PROFILE;
         if (searching()) return SEARCH;
@@ -624,17 +629,16 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
             String name = home ? getString(R.string.header_home) : f.sectionName();
 
             View clock = (View) title.findViewById(R.id.global_time).getParent();
-            boolean narrow = title.getRootView().getWidth() < dp(downloads ? 940 : 740);
+            boolean narrow = phone || title.getRootView().getWidth() < dp(downloads ? 940 : 740);
             clock.setVisibility(narrow ? View.GONE : View.VISIBLE);
             int available = title.getWidth() > 0 ? title.getWidth() : title.getRootView().getWidth();
             android.widget.TextView pip = title.findViewById(R.id.pip_title);
             int pipWidth = Math.max(dp(40), Math.min(dp(360), available - dp(narrow ? 480 : 610)));
             if (pip.getMaxWidth() != pipWidth) pip.setMaxWidth(pipWidth);
             View logo = (View) title.findViewById(R.id.title_badge).getParent();
-            boolean compact = phone || available < dp(600);
-            logo.setVisibility(compact ? View.GONE : View.VISIBLE);
+            logo.setVisibility(View.GONE);
             if (phone && home) name = getString(R.string.app_name);
-            int reserved = dp(phone ? 152 : 52) + (compact ? 0 : logo.getWidth()) + (narrow ? 0 : clock.getWidth());
+            int reserved = dp(phone ? 152 : 52) + (narrow ? 0 : clock.getWidth());
             if (action != null && action.getVisibility() == View.VISIBLE) reserved += action.getWidth() + dp(8);
             int max = Math.min(dp(480), available - reserved);
             if (home && PrivateSession.active()) name += "  ·  "+getString(R.string.pad_private_status);

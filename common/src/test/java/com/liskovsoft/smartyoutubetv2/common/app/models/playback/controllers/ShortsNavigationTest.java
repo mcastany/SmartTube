@@ -58,6 +58,13 @@ public class ShortsNavigationTest {
         assertEquals(Arrays.asList("c","d","a"), VideoLoaderController.shortWindow(current));
     }
 
+    @Test public void quickFlicksNeedLessDistanceButJitterNeverAdvances() {
+        assertTrue(com.liskovsoft.smartyoutubetv2.common.app.presenters.ShortsPolicy.commitSwipe(32,32,1));
+        assertFalse(com.liskovsoft.smartyoutubetv2.common.app.presenters.ShortsPolicy.commitSwipe(32,220,1));
+        assertTrue(com.liskovsoft.smartyoutubetv2.common.app.presenters.ShortsPolicy.commitSwipe(60,300,1));
+        assertFalse(com.liskovsoft.smartyoutubetv2.common.app.presenters.ShortsPolicy.commitSwipe(9,5,2));
+    }
+
     @Test public void standaloneHasNoSourceNeighbor() {
         assertNull(VideoLoaderController.adjacentShort(clip("single"),true));
     }

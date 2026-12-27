@@ -126,13 +126,13 @@ public class VideoCardPresenter extends LongClickPresenter {
         android.widget.TextView more = new android.widget.TextView(context);
         more.setTag("tablet_more");
         more.setText("⋮");
-        more.setTextSize(22);
+        more.setTextSize(25);
         more.setTextColor(0xffffffff);
         more.setGravity(android.view.Gravity.CENTER);
         more.setContentDescription(context.getString(R.string.context_menu));
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
         bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        bg.setColor(0xb3000000);
+        bg.setColor(0xd9202026);
         more.setBackground(new android.graphics.drawable.InsetDrawable(bg, size / 6));
         more.setOnClickListener(v -> card.performLongClick());
         android.widget.RelativeLayout.LayoutParams params =
@@ -329,7 +329,7 @@ public class VideoCardPresenter extends LongClickPresenter {
             cardView.setTitleLinesNum(cardView.getContext().getSharedPreferences("tablet_ui",0)
                     .getBoolean("compactTitles",false) ? 2 : 3);
             if (subtitle != null) {
-                subtitle.setTextSize(12);
+                subtitle.setTextSize(13);
                 subtitle.setPaddingRelative(subtitle.getPaddingStart(),Math.round(4*cardView.getResources().getDisplayMetrics().density),
                         subtitle.getPaddingEnd(),subtitle.getPaddingBottom());
             }
