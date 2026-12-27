@@ -660,4 +660,7 @@
     <string name="touch_no_yt_lists">YouTube no devolvió listas. Comprueba la cuenta seleccionada o vuelve a intentarlo.</string>
     <string name="touch_playlist_snapshot">¿Guardar esta lista en su orden original?\n%1$d elementos · %2$d descargas nuevas</string>
     <string name="touch_play_from">Reproducir desde…</string>
+    <string name="touch_erase_all">Borrar todas las descargas</string>
+    <string name="touch_erase_confirm">¿Borrar todas las descargas (%1$d)?</string>
+    <string name="touch_erase_detail">Se eliminarán todos los vídeos de esta biblioteca, incluidos los ocultos por filtros y los protegidos, y se cancelarán las descargas pendientes. Las listas y las demás bibliotecas conservarán sus entradas. Las descargas automáticas pueden volver a añadir vídeos.</string>
 </resources>

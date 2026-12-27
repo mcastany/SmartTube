@@ -661,4 +661,7 @@
     <string name="touch_no_yt_lists">YouTube returned no playlists. Check the selected account or try again.</string>
     <string name="touch_playlist_snapshot">Save this playlist in its original order?\n%1$d entries · %2$d new downloads</string>
     <string name="touch_play_from">Play from…</string>
+    <string name="touch_erase_all">Erase all downloads</string>
+    <string name="touch_erase_confirm">Erase all downloads (%1$d)?</string>
+    <string name="touch_erase_detail">This removes all videos from this download library, including filtered and protected videos, and cancels pending downloads. Playlists and other libraries keep their entries. Automatic downloads may add videos again.</string>
 </resources>

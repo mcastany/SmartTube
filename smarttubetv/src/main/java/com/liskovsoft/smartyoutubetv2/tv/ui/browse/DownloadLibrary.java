@@ -42,7 +42,7 @@ public final class DownloadLibrary extends LinearLayout {
     private final Button clearFilters;
     private final EditText search;
     private final Spinner status;
-    private final Button select, delete, protect, playlists, order, pause, retry, resume;
+    private final Button select, delete, eraseAll, protect, playlists, order, pause, retry, resume;
     private final ProgressBar usage;
     private boolean selecting;
     static final class Position {
@@ -165,6 +165,8 @@ public final class DownloadLibrary extends LinearLayout {
         pause = button(actions,R.string.pad_pause_jobs,() -> bulk(1));
         resume = button(actions,R.string.pad_resume_all,() -> bulk(3));
         retry = button(actions,R.string.pad_retry_jobs,() -> bulk(4));
+        eraseAll = button(actions,R.string.touch_erase_all,this::confirmEraseAll);
+        eraseAll.setTextColor(TabletTheme.of(host).light ? 0xffb3261e : 0xffff8279);
 
         RecyclerView grid = new RecyclerView(host);
         layout = new GridLayoutManager(host,1);
@@ -277,6 +279,22 @@ public final class DownloadLibrary extends LinearLayout {
         return titles;
     }
 
+    private void confirmEraseAll() {
+        if (all.isEmpty()) return;
+        String scope = DownloadLibraries.current(host);
+        Set<String> keys = new LinkedHashSet<>();
+        for (Card card : all) keys.add(card.key());
+        AlertDialog confirm = new AlertDialog.Builder(host,R.style.TabletDialog)
+                .setTitle(host.getString(R.string.touch_erase_confirm,keys.size()))
+                .setMessage(R.string.touch_erase_detail)
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(R.string.touch_erase_all,(dialog,which) -> {
+                    android.content.Context context = host.getApplicationContext();
+                    new Thread(() -> OfflineVideos.eraseDownloads(context,scope,keys),"Erase downloads").start();
+                }).show();
+        confirm.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(eraseAll.getCurrentTextColor());
+    }
+
     private void confirmSelection(boolean keep) {
         List<Card> chosen = new ArrayList<>();
         for (Card card : all) if (selected.contains(card.key()) && card.category() == 5 && (!keep || !card.kept)) chosen.add(card);
@@ -322,6 +340,7 @@ public final class DownloadLibrary extends LinearLayout {
         playlists.setText(selecting ? R.string.pad_add_list : R.string.pad_offline_lists);
         playlists.setEnabled(!selecting || !selected.isEmpty());
         protect.setVisibility(selecting && canKeep ? VISIBLE : GONE);
+        eraseAll.setVisibility(!selecting && !all.isEmpty() ? VISIBLE : GONE);
         delete.setVisibility(selecting ? VISIBLE : GONE);
         delete.setEnabled(!selected.isEmpty());
         delete.setText(str(R.string.tablet_delete)+" ("+selected.size()+")");

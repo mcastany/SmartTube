@@ -525,6 +525,18 @@ public final class OfflineVideos {
         return false;
     }
 
+    /** Only delete entries covered by the confirmation, even if a transfer finished in the meantime. */
+    public static void eraseDownloads(Context context,String scope,Set<String> confirmed) {
+        if (!scope.equals(DownloadLibraries.current(context)) || confirmed.isEmpty()) return;
+        for (SettingsItem item : library(context)) {
+            if (!(item instanceof Card)) continue;
+            Card card = (Card)item;
+            if (!scope.equals(card.scope) || !scope.equals(DownloadLibraries.current(context))) return;
+            if (confirmed.contains(card.key())) card.remove(context);
+        }
+        changed();
+    }
+
     public static boolean hasLibrary(Context context) {
         synchronized (jobs) {
             for (String name : jobs.keySet()) if (DownloadLibraries.visible(context,name)) return true;

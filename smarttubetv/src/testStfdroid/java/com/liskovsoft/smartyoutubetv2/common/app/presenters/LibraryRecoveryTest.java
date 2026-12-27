@@ -160,6 +160,42 @@ public class LibraryRecoveryTest {
         for (int i=0;i<3;i++) assertEquals("episode"+i,Video.fromString(rows.getString(i)).videoId);
     }
 
+    @Test public void eraseAllRemovesPausedAndFailedTransfersAfterRestart() {
+        Context c = RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences pending = c.getSharedPreferences("offline_pending",0);
+        pending.edit().putString("paused","PFirst").putString("failed","FSecond").commit();
+        OfflineVideos.resumeWaiting(c);
+        assertTrue(OfflineVideos.hasLibrary(c));
+        OfflineVideos.eraseDownloads(c,DownloadLibraries.current(c),
+                new HashSet<>(Arrays.asList("paused.mp4","failed.mp4")));
+        assertTrue(pending.getAll().isEmpty());
+        OfflineVideos.resumeWaiting(c);
+        assertFalse(OfflineVideos.hasLibrary(c));
+    }
+
+    @Test public void eraseAllRespectsLibraryAndConfirmedItems() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        java.io.File dir = c.getDir("offline",0);
+        String scope = DownloadLibraries.current(c);
+        Set<String> confirmed = new HashSet<>(Arrays.asList("kept.mp4","shared.mp4","private.mp4"));
+        for (String file : confirmed) assertTrue(new java.io.File(dir,file).createNewFile());
+        DownloadLibraries.claim(c,"private.mp4","other",false);
+        DownloadLibraries.claim(c,"shared.mp4","other",true);
+        DownloadLibraries.state(c,scope).edit().putBoolean("kept.mp4.keep",true).commit();
+        assertTrue(new java.io.File(dir,"kept.mp4.thumb").createNewFile());
+        assertTrue(new java.io.File(dir,"later.mp4").createNewFile());
+        OfflineVideos.eraseDownloads(c,"other",confirmed);
+        assertTrue(OfflineVideos.saved(c,"kept"));
+        OfflineVideos.eraseDownloads(c,scope,confirmed);
+        assertFalse(new java.io.File(dir,"kept.mp4").exists());
+        assertFalse(new java.io.File(dir,"kept.mp4.thumb").exists());
+        assertFalse(OfflineVideos.saved(c,"shared"));
+        assertTrue(DownloadLibraries.visible(c,"shared.mp4","other"));
+        assertTrue(new java.io.File(dir,"shared.mp4").isFile());
+        assertTrue(new java.io.File(dir,"private.mp4").isFile());
+        assertTrue(OfflineVideos.saved(c,"later"));
+    }
+
     @Test public void latestPlaybackWinsAndCompletionClearsResume() throws Exception {
         Context c = RuntimeEnvironment.getApplication();
         java.io.File file = new java.io.File(c.getDir("offline",0),"clip.mp4");
