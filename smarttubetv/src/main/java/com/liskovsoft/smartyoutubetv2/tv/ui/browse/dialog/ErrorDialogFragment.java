@@ -149,7 +149,6 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
         if (home) {
             action(body, getString(R.string.pad_find), host::findVideos, true, unit);
             action(body, mDialogData.getActionText(), mDialogData::onAction, false, unit);
-            action(body, getString(R.string.pad_explore), host::explore, false, unit);
             com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData general =
                     com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(host);
             if (!general.isChildModeEnabled()) {

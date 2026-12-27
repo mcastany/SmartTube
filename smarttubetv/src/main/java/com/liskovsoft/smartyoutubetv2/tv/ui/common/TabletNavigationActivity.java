@@ -180,7 +180,6 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
             button.setCompoundDrawables(null, icon, null, null);
             button.setCompoundDrawablePadding(dp(3));
             button.setOnClickListener(v -> navigate(destination));
-            button.setOnLongClickListener(v -> { navigate(MENU); return true; });
             bar.addView(button, new LinearLayout.LayoutParams(0, -1, 1));
             if (destination == OfflineVideos.SECTION) downloadButton = button;
         }

@@ -82,10 +82,6 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         new RecentTitles(this).show();
     }
 
-    public void explore() {
-        navigate(MENU);
-    }
-
     public void findVideos() {
         SearchPresenter.instance(this).startSearch(null);
         SearchTagsFragment page = search();
@@ -483,7 +479,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         }
     }
 
-    private boolean navigationGesture;
+    private boolean drawerGesture;
 
     public static final String DESTINATION = "touch_destination";
 
@@ -722,23 +718,18 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent event) {
-        BrowseFragment f = (BrowseFragment) getSupportFragmentManager().findFragmentById(R.id.main_frame);
-        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
-            navigationGesture = hitsTouchBar(event)
-                    || com.liskovsoft.smartyoutubetv2.tv.ui.playback.FloatingVideo.contains(this, event);
-        }
         if (!com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(this)) return super.dispatchTouchEvent(event);
-        if (searching() || shelf != null) {
-            if (navigationGesture) return super.dispatchTouchEvent(event);
-            View root = getWindow().getDecorView();
-            return sidebar.handle(event, root, null, false, root.getLayoutDirection() != View.LAYOUT_DIRECTION_RTL,
-                    () -> navigate(MENU), super::dispatchTouchEvent);
+        BrowseFragment f = browse();
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+            // Only intercept gestures that started with the drawer open, including the final up after dismissal.
+            drawerGesture = f != null && f.isShowingHeaders() && !searching() && shelf == null
+                    && !hitsTouchBar(event)
+                    && !com.liskovsoft.smartyoutubetv2.tv.ui.playback.FloatingVideo.contains(this, event);
         }
-        if (navigationGesture || f == null || f.getHeadersSupportFragment() == null) return super.dispatchTouchEvent(event);
-        android.view.View grid = f.getHeadersSupportFragment().getVerticalGridView();
-        return sidebar.handle(event, getWindow().getDecorView(), grid, f.isShowingHeaders(),
-                getWindow().getDecorView().getLayoutDirection() != android.view.View.LAYOUT_DIRECTION_RTL,
-                f::toggleSidebar, super::dispatchTouchEvent);
+        if (!drawerGesture || f == null || f.getHeadersSupportFragment() == null) return super.dispatchTouchEvent(event);
+        View root = getWindow().getDecorView();
+        return sidebar.handle(event, root, f.getHeadersSupportFragment().getVerticalGridView(), true,
+                root.getLayoutDirection() != View.LAYOUT_DIRECTION_RTL, this::closeDrawer, super::dispatchTouchEvent);
     }
 
 }
