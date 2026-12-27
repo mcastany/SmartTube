@@ -135,7 +135,11 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
             return;
         }
 
-        if (touchBrowse()) initSectionMapping(); // Rebuild localized titles after recreation.
+        if (touchBrowse()) {
+            // Rebuilding localized titles resets section types. Restore the matching data source too.
+            initSectionMapping();
+            updatePlaylistsStyle();
+        }
         updateSections();
 
         // Move default focus
@@ -245,7 +249,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         mRowMapping.put(MediaGroup.TYPE_NEWS, getContentService().getNewsObserve());
         mRowMapping.put(MediaGroup.TYPE_MUSIC, getContentService().getMusicObserve());
         mRowMapping.put(MediaGroup.TYPE_GAMING, getContentService().getGamingObserve());
-        mRowMapping.put(MediaGroup.TYPE_USER_PLAYLISTS, getContentService().getPlaylistRowsObserve());
+        mRowMapping.put(MediaGroup.TYPE_USER_PLAYLISTS, touchBrowse() ? SavedPlaylists.rows(getContentService()) : getContentService().getPlaylistRowsObserve());
 
         mGridMapping.put(MediaGroup.TYPE_SHORTS, getContentService().getShortsObserve());
         mGridMapping.put(MediaGroup.TYPE_SUBSCRIPTIONS, getContentService().getSubscriptionsObserve());
@@ -406,12 +410,12 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         switch (playlistsStyle) {
             case MainUIData.PLAYLISTS_STYLE_GRID:
                 mRowMapping.remove(MediaGroup.TYPE_USER_PLAYLISTS);
-                mGridMapping.put(MediaGroup.TYPE_USER_PLAYLISTS, getContentService().getPlaylistsObserve());
+                mGridMapping.put(MediaGroup.TYPE_USER_PLAYLISTS, touchBrowse() ? SavedPlaylists.grid(getContentService()) : getContentService().getPlaylistsObserve());
                 updateCategoryType(MediaGroup.TYPE_USER_PLAYLISTS, BrowseSection.TYPE_GRID);
                 break;
             case MainUIData.PLAYLISTS_STYLE_ROWS:
                 mGridMapping.remove(MediaGroup.TYPE_USER_PLAYLISTS);
-                mRowMapping.put(MediaGroup.TYPE_USER_PLAYLISTS, getContentService().getPlaylistRowsObserve());
+                mRowMapping.put(MediaGroup.TYPE_USER_PLAYLISTS, touchBrowse() ? SavedPlaylists.rows(getContentService()) : getContentService().getPlaylistRowsObserve());
                 updateCategoryType(MediaGroup.TYPE_USER_PLAYLISTS, BrowseSection.TYPE_ROW);
                 break;
         }
@@ -955,7 +959,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         List<List<?>> snapshot = new ArrayList<>();
         List<Video> videos = new ArrayList<>();
         if (!PrivateSession.active() && getGeneralData().getHistoryState() != com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.HISTORY_DISABLED) {
-            List<State> states = new ArrayList<>(VideoStateService.instance(getContext()).getStates());
+            List<State> states = ResumeLibrary.merge(getContext(),VideoStateService.instance(getContext()).getStates());
             java.util.Set<String> seen = hiddenResume();
             for (int i = states.size() - 1; i >= 0 && videos.size() < 24; i--) {
                 State state = states.get(i);
@@ -967,7 +971,8 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                 snapshot.add(Arrays.asList(source.videoId, state.positionMs, state.durationMs, source.title,
                         String.valueOf(source.secondTitle), source.cardImageUrl, source.author, source.badge));
                 Video copy = source.copy();
-                copy.percentWatched = 100f * state.positionMs / state.durationMs;
+                ResumeLibrary.decorate(getContext(),copy,state);
+                snapshot.add(java.util.Collections.singletonList(copy.altCardImageUrl));
                 videos.add(copy);
             }
         }
@@ -1558,6 +1563,14 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                 errorFragmentData = new SignInError(getContext());
             }
 
+            if (touchBrowse() && isPlaylistsSection()) {
+                Utils.removeCallbacks(mRefreshSection);
+                getView().showError(getSignInService().isSigned() && (error == null || !Helpers.startsWith(error.getMessage(),"AuthError"))
+                        ? new CategoryEmptyError(getContext(),error,true) {
+                            @Override public String getMessage() { return getContext().getString(R.string.touch_no_yt_lists); }
+                        } : new SignInError(getContext()));
+                return;
+            }
             getView().showError(errorFragmentData);
             if (touchBrowse() && isSection(MediaGroup.TYPE_TRENDING) && errorFragmentData instanceof SignInError) return;
             if (touchBrowse() && isHomeSection()) {

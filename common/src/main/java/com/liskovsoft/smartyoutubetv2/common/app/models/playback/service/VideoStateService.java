@@ -153,7 +153,7 @@ public class VideoStateService implements ProfileChangeListener {
             this(video, positionMs, durationMs, speed, System.currentTimeMillis());
         }
 
-        private State(Video video, long positionMs, long durationMs, float speed, long timestamp) {
+        public State(Video video, long positionMs, long durationMs, float speed, long timestamp) {
             this.timestamp = timestamp;
             this.video = video;
             this.positionMs = positionMs;

@@ -131,7 +131,7 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
         LinearLayout body = new LinearLayout(host);
         body.setGravity(Gravity.CENTER);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(unit * 3, unit * 10, unit * 3, unit * 3);
+        body.setPadding(unit * 3, unit * 10, unit * 3, unit * 4);
         scroll.addView(body);
         TextView title = new TextView(host);
         title.setGravity(Gravity.CENTER);
@@ -148,6 +148,7 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
         body.addView(detail);
         if (home) {
             action(body, getString(R.string.pad_find), host::findVideos, true, unit);
+            action(body, mDialogData.getActionText(), mDialogData::onAction, false, unit);
             action(body, getString(R.string.pad_explore), host::explore, false, unit);
             com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData general =
                     com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(host);
@@ -158,10 +159,42 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
                     action(body,getString(R.string.pad_local_history),host::recentTitles,false,unit);
             }
         }
-        else if (playlists) action(body, getString(R.string.pad_lists),
+        else if (playlists) action(body, getString(R.string.touch_saved_here),
                 () -> com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlayerPanel.library(host), false, unit);
         else action(body, getString(R.string.pad_channels), host::findVideos, false, unit);
-        action(body, mDialogData.getActionText(), mDialogData::onAction, !home, unit);
+        if (!home) action(body, mDialogData.getActionText(), mDialogData::onAction, true, unit);
+        else {
+            // Keep the two primary actions together and let secondary actions flow into columns.
+            android.widget.GridLayout extra = new android.widget.GridLayout(host);
+            while (body.getChildCount() > 4) {
+                View item = body.getChildAt(4);
+                body.removeView(item);
+                android.widget.GridLayout.LayoutParams lp = new android.widget.GridLayout.LayoutParams();
+                lp.setMargins(unit/2,unit,unit/2,0);
+                lp.setGravity(Gravity.FILL_HORIZONTAL);
+                extra.addView(item,lp);
+            }
+            body.addView(extra);
+            scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+                int width = 24*unit;
+                for (int i=0;i<extra.getChildCount();i++) {
+                    Button item = (Button)extra.getChildAt(i);
+                    width = Math.max(width,(int)Math.ceil(item.getPaint().measureText(item.getText().toString()))+6*unit);
+                }
+                int cols = Math.max(1,Math.min(extra.getChildCount(),(r-l-6*unit)/(width+unit)));
+                if (extra.getColumnCount() != cols) {
+                    // GridLayout resolves implicit indices during measurement. Reset them before shrinking.
+                    for (int i=0;i<extra.getChildCount();i++) {
+                        View child = extra.getChildAt(i);
+                        android.widget.GridLayout.LayoutParams params = (android.widget.GridLayout.LayoutParams)child.getLayoutParams();
+                        params.columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED,android.widget.GridLayout.FILL);
+                        params.rowSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED);
+                        child.setLayoutParams(params);
+                    }
+                    extra.setColumnCount(cols);
+                }
+            });
+        }
         return scroll;
     }
 

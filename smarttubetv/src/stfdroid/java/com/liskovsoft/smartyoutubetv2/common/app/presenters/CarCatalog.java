@@ -456,16 +456,20 @@ final class CarCatalog {
                 } else if (SUBS.equals(parent)) {
                     page.add(service.getSubscriptions());
                 } else if (LISTS.equals(parent)) {
-                    MediaGroup lists = service.getPlaylistsObserve().blockingFirst();
-                    if (lists != null && lists.getMediaItems() != null) {
-                        for (com.liskovsoft.mediaserviceinterfaces.data.MediaItem item : lists.getMediaItems()) {
-                            Page child = new Page();
-                            child.remote = item;
-                            page.folder(child.key, item.getTitle(), child);
-                        }
+                    for (com.liskovsoft.mediaserviceinterfaces.data.MediaItem item : SavedPlaylists.load(service)) {
+                        Page child = new Page();
+                        child.remote = item;
+                        page.folder(child.key,item.getTitle(),child);
                     }
                 } else if (folder != null && folder.remote != null) {
-                    page.add(service.getGroup(folder.remote));
+                    MediaGroup group = SavedPlaylists.videos(service,folder.remote);
+                    Set<String> visited = new HashSet<>();
+                    while (group != null) {
+                        page.add(group);
+                        String next = group.getNextPageKey();
+                        if (next == null || next.isEmpty() || !visited.add(next) || Thread.currentThread().isInterrupted()) break;
+                        group = service.continueGroup(group);
+                    }
                 }
             } catch (RuntimeException error) {
                 if (page.items.isEmpty() && page.tracks.isEmpty()) throw error;

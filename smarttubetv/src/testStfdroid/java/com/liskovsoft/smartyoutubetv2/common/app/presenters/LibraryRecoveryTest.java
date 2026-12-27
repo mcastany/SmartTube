@@ -1,0 +1,129 @@
+package com.liskovsoft.smartyoutubetv2.common.app.presenters;
+
+import android.content.Context;
+import com.liskovsoft.mediaserviceinterfaces.ContentService;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItem;
+import com.liskovsoft.youtubeapi.service.data.YouTubeMediaGroup;
+import com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State;
+import io.reactivex.Observable;
+import java.lang.reflect.Proxy;
+import java.util.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 28, application = android.app.Application.class)
+public class LibraryRecoveryTest {
+    private YouTubeMediaGroup page(String id,String cursor) {
+        YouTubeMediaItem item = new YouTubeMediaItem();
+        item.setTitle("Same title");
+        item.setPlaylistId(id);
+        item.setVideoId("preview");
+        YouTubeMediaGroup group = new YouTubeMediaGroup(MediaGroup.TYPE_USER_PLAYLISTS);
+        group.setMediaItems(Collections.singletonList(item));
+        group.mNextPageKey = cursor;
+        return group;
+    }
+
+    private int calls;
+    private ContentService service(boolean broken) {
+        return (ContentService)Proxy.newProxyInstance(ContentService.class.getClassLoader(),
+                new Class[]{ContentService.class},(proxy,method,args) -> {
+                    switch (method.getName()) {
+                        case "getPlaylistsObserve": return broken ? Observable.error(new IllegalStateException()) :
+                                Observable.just(page("PL1",null));
+                        case "continueGroup":
+                            assertEquals(1,++calls);
+                            return page("PL2","repeat");
+                        case "getChannelObserve":
+                            if ("FElibrary".equals(args[0])) {
+                                YouTubeMediaGroup saved = page(null,null);
+                                MediaItem card = saved.getMediaItems().get(0);
+                                ((YouTubeMediaItem)card).setVideoId(null);
+                                ((YouTubeMediaItem)card).setChannelId("VLPL3");
+                                return Observable.just(Arrays.asList(saved,page(null,null)));
+                            }
+                            if (broken) return Observable.empty();
+                            return Observable.just(Collections.singletonList(page("VLPL1","repeat")));
+                        default: throw new AssertionError(method);
+                    }
+                });
+    }
+
+    @Test public void cachedAndPagedListsDeduplicateByIdAndStopAtRepeatedCursor() {
+        List<MediaItem> lists = SavedPlaylists.load(service(false));
+        assertEquals(3,lists.size());
+        assertEquals("PL2",SavedPlaylists.id(lists.get(1)));
+        assertEquals(1,calls);
+        SavedPlaylists.Card card = new SavedPlaylists.Card(lists.get(0));
+        assertNull(card.getVideoId());
+        assertTrue(card.hasUploads());
+    }
+
+    @Test public void librarySurvivesPrimaryFailureAndExcludesVideos() {
+        List<MediaItem> lists = SavedPlaylists.load(service(true));
+        assertEquals(1,lists.size());
+        assertEquals("PL3",SavedPlaylists.id(lists.get(0)));
+    }
+
+    private YouTubeMediaGroup tracks(int from,int end,String next) {
+        YouTubeMediaGroup page = new YouTubeMediaGroup(MediaGroup.TYPE_CHANNEL_UPLOADS);
+        List<MediaItem> items = new ArrayList<>();
+        for (int i=from;i<end;i++) {
+            YouTubeMediaItem item = new YouTubeMediaItem();
+            item.setTitle("Track "+i);
+            item.setVideoId("episode"+i);
+            items.add(item);
+        }
+        page.setMediaItems(items);
+        page.mNextPageKey = next;
+        return page;
+    }
+
+    @Test public void downloadByPlaylistIdReadsEveryPageWithoutSyncLimit() throws Exception {
+        ContentService service = (ContentService)Proxy.newProxyInstance(ContentService.class.getClassLoader(),
+                new Class[]{ContentService.class},(proxy,method,args) -> {
+                    if ("getChannelObserve".equals(method.getName())) {
+                        assertEquals("VLPL1",args[0]);
+                        return Observable.just(Collections.singletonList(tracks(0,40,"more")));
+                    }
+                    if ("continueGroup".equals(method.getName())) return tracks(39,81,null);
+                    throw new AssertionError(method);
+                });
+        SavedPlaylists.Card card = new SavedPlaylists.Card(page("PL1",null).getMediaItems().get(0));
+        assertTrue(SavedPlaylists.downloadable(Video.from(card)));
+        Map<String,Video> queue = new LinkedHashMap<>();
+        OfflineVideos.collectPlaylist(service,SavedPlaylists.videos(service,card),null,queue,
+                () -> false,id -> "episode2".equals(id));
+        assertEquals(80,queue.size());
+        assertTrue(queue.containsKey("episode80"));
+        assertFalse(queue.containsKey("episode2"));
+    }
+
+    @Test(expected = java.io.IOException.class) public void interruptedPlaylistCannotBeQueuedAsComplete() throws Exception {
+        OfflineVideos.collectPlaylist(service(false),tracks(0,5,"repeat"),null,new LinkedHashMap<>(),
+                () -> false,id -> false);
+    }
+
+    @Test public void latestPlaybackWinsAndCompletionClearsResume() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        java.io.File file = new java.io.File(c.getDir("offline",0),"clip.mp4");
+        assertTrue(file.createNewFile());
+        android.content.SharedPreferences prefs = DownloadLibraries.state(c,DownloadLibraries.current(c));
+        prefs.edit().putInt("clip.mp4.position",42000).putLong("clip.mp4.playedAt",30).commit();
+        List<State> stream = Collections.singletonList(new State(Video.from("clip"),25000,90000,1f,20));
+        assertEquals(42000,ResumeLibrary.merge(c,stream).get(0).positionMs);
+        prefs.edit().putLong("clip.mp4.playedAt",10).commit();
+        assertEquals(25000,ResumeLibrary.merge(c,stream).get(0).positionMs);
+        prefs.edit().putLong("clip.mp4.completed",40).commit();
+        assertTrue(ResumeLibrary.merge(c,stream).isEmpty());
+        assertTrue(file.delete());
+    }
+}

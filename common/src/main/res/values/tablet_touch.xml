@@ -87,7 +87,7 @@
     <string name="tablet_doc_error">Could not read or write tablet preferences</string>
     <string name="tablet_bulk">Download %1$d videos?</string>
     <string name="tablet_bulk_size">Up to %1$dp · %2$s free.</string>
-    <string name="tablet_playlist">Download playlist</string>
+    <string name="tablet_playlist">Download entire playlist</string>
     <string name="tablet_download_one">Download</string>
     <string name="tablet_quality">Download · maximum quality</string>
     <string name="tablet_list_quality">Download playlist · maximum quality</string>
@@ -646,4 +646,17 @@
     <string name="touch_user_time">%1$s of %2$s</string>
     <string name="player_rotate_screen">Rotate screen. Hold to follow system settings.</string>
     <string name="touch_playback_channel">Media playback</string>
+    <string name="touch_play_failed">This video couldn’t load. Try again or open Downloads.</string>
+    <string name="touch_audio_group">Audio and listening</string>
+    <string name="touch_share_group">Share or continue elsewhere</string>
+    <string name="touch_view_group">Screen and controls</string>
+    <string name="touch_time_group">Timer and repeat</string>
+    <string name="touch_orientation_auto">Using system rotation</string>
+    <string name="touch_rotation_locked">Rotation locked. Hold Rotate to use system settings.</string>
+    <string name="touch_install_help">Android needs your permission to install updates from SmartTube. If you trust this source, allow it in Settings and return here to continue with the downloaded update.</string>
+    <string name="touch_install_settings">Open settings</string>
+    <string name="touch_playlist_refresh">Refresh YouTube playlists</string>
+    <string name="touch_yt_lists">YouTube playlists</string>
+    <string name="touch_saved_here">Playlists on this device</string>
+    <string name="touch_no_yt_lists">YouTube returned no playlists. Check the selected account or try again.</string>
 </resources>

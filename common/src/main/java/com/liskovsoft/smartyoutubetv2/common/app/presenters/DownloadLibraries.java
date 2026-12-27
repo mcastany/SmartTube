@@ -69,7 +69,7 @@ public final class DownloadLibraries {
         SharedPreferences.Editor editor = index(context).edit();
         if (owners.isEmpty()) editor.remove(name); else editor.putStringSet(name,owners);
         editor.apply();
-        state(context,scope).edit().remove(name+".position").remove(name+".completed").remove(name+".keep").apply();
+        state(context,scope).edit().remove(name+".position").remove(name+".playedAt").remove(name+".durationMs").remove(name+".completed").remove(name+".keep").apply();
     }
 
     static boolean shared(Context context,String name) {

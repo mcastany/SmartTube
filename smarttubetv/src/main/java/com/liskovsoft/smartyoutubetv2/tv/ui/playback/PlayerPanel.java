@@ -508,7 +508,7 @@ public final class PlayerPanel {
                         library(host);
                     }).setNegativeButton(android.R.string.cancel,null).show());
         }
-        AlertDialog.Builder dialog = new AlertDialog.Builder(host).setTitle(host.getString(R.string.pad_lists)
+        AlertDialog.Builder dialog = new AlertDialog.Builder(host).setTitle(host.getString(R.string.touch_saved_here)
                 + " · " + host.getString(owner.startsWith("tablet_guest_") ? R.string.tablet_guest : R.string.pad_library_profile))
                 .setNegativeButton(android.R.string.cancel,null);
         if (data.length() > 0) dialog.setPositiveButton(R.string.pad_smart_lists,(d,i) -> smartLists(host,owner,data));

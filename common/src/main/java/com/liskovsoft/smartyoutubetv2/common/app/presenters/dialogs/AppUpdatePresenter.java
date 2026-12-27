@@ -235,6 +235,15 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
         }
     }
 
+    public static final int INSTALL_ACCESS = 15971;
+    public void resumeInstall() {
+        Context context = getContext();
+        String expected = updatePrefs(context).getString("requested_install",null);
+        updatePrefs(context).edit().remove("requested_install").apply();
+        if (expected != null && expected.equals(readyVersion(context)) && android.os.Build.VERSION.SDK_INT >= 26
+                && context.getPackageManager().canRequestPackageInstalls()) installReady(expected);
+    }
+
     public void installReady(String version) {
         Context context = getContext();
         com.liskovsoft.appupdatechecker2.other.SettingsManager cache =
@@ -244,6 +253,24 @@ public class AppUpdatePresenter extends BasePresenter<Void> implements AppUpdate
                 || !version.equals(cache.getLatestVersionName()) || path == null || !matchesInstalledApp(path)) {
             if (version.equals(readyVersion(context))) updatePrefs(context).edit().remove(UPDATE_READY).apply();
             start(true);
+            return;
+        }
+        if (touch(context) && android.os.Build.VERSION.SDK_INT >= 26 && context instanceof android.app.Activity
+                && !context.getPackageManager().canRequestPackageInstalls()) {
+            android.app.Activity host = (android.app.Activity)context;
+            android.content.Intent intent = new android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse("package:"+host.getPackageName()));
+            new android.app.AlertDialog.Builder(host,R.style.TabletDialog)
+                    .setTitle(R.string.install_update).setMessage(R.string.touch_install_help)
+                    .setNegativeButton(android.R.string.cancel,null)
+                    .setPositiveButton(R.string.touch_install_settings,(d,i) -> {
+                        updatePrefs(host).edit().putString("requested_install",version).apply();
+                        try { host.startActivityForResult(intent,INSTALL_ACCESS); }
+                        catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+                            updatePrefs(host).edit().remove("requested_install").apply();
+                            com.liskovsoft.sharedutils.helpers.Helpers.installPackage(host,path);
+                        }
+                    }).show();
             return;
         }
         String notes = updatePrefs(context).getString("notes", "");

@@ -11,6 +11,14 @@ public final class TabletPolicy {
                 && context.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
     }
 
+    public static boolean connectionFailure(Throwable error) {
+        for (int i=0; error != null && i<12; i++,error=error.getCause()) {
+            if (error instanceof java.net.UnknownHostException || error instanceof java.net.ConnectException
+                    || error instanceof java.net.NoRouteToHostException || error instanceof java.net.SocketTimeoutException) return true;
+        }
+        return false;
+    }
+
     /** Window sizes in dp. Keep landscape navigation and the floating player in sync. */
     public static int railWidth(int width, int height) {
         if (width <= height || height < 320 || width < 600) return 0;

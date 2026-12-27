@@ -60,7 +60,16 @@ final class PhoneDownloads extends LinearLayout {
         addView(filters,-1,dp(54));
         all = chip(filters,R.string.phone_all,() -> { readyOnly=false; refresh(); });
         videos = chip(filters,R.string.phone_saved,() -> { readyOnly=true; refresh(); });
-        TextView link = chip(filters,R.string.phone_lists,() -> PlayerPanel.library(host));
+        TextView link = chip(filters,R.string.phone_lists,() -> {
+            if (OfflineVideos.localOnly(host)) { PlayerPanel.library(host); return; }
+            new android.app.AlertDialog.Builder(host).setTitle(R.string.phone_lists)
+                    .setItems(new String[]{host.getString(R.string.touch_yt_lists),host.getString(R.string.touch_saved_here)},
+                            (dialog,index) -> {
+                                if (index == 0) com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter.instance(host)
+                                        .selectSection(com.liskovsoft.mediaserviceinterfaces.data.MediaGroup.TYPE_USER_PLAYLISTS);
+                                else PlayerPanel.library(host);
+                            }).show();
+        });
         link.setBackground(null);
         link.setTextColor(colors.accent);
         list = new RecyclerView(host);

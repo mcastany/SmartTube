@@ -259,8 +259,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
             }));
         }
         if (com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active()) return;
-        if (mVideo != null && mVideo.hasPlaylist() && !mVideo.playlistId.startsWith("RD")
-                && (mVideo.hasVideo() || mVideo.getReloadPageKey() != null)) {
+        if (com.liskovsoft.smartyoutubetv2.common.app.presenters.SavedPlaylists.downloadable(mVideo)) {
             Video playlist = mVideo;
             mDialogPresenter.appendSingleButton(UiOptionItem.from(getContext().getString(R.string.tablet_playlist), option -> {
                 com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.chooseQuality(getContext(), playlist, true);

@@ -63,14 +63,20 @@ public final class SmartLibrary {
 
     private static String id(MediaItem item, boolean channels) {
         if (channels) return item.getChannelId();
-        String id = item.getPlaylistId();
-        if (id == null || id.isEmpty()) id = item.getChannelId();
-        return "VLWL".equals(id) ? "WL" : id;
+        String list = SavedPlaylists.id(item);
+        return list != null ? list : item.getChannelId();
     }
 
     private static Map<String,MediaItem> sources(ContentService service, boolean channels) {
-        MediaGroup page = channels ? service.getSubscribedChannels() :
-                service.getPlaylistsObserve().timeout(30,TimeUnit.SECONDS).blockingFirst();
+        if (!channels) {
+            Map<String,MediaItem> lists = new LinkedHashMap<>();
+            for (MediaItem item : SavedPlaylists.load(service)) {
+                String list = id(item,false);
+                if (list != null && !list.isEmpty()) lists.put(list,item);
+            }
+            return lists;
+        }
+        MediaGroup page = service.getSubscribedChannels();
         if (page == null) throw new IllegalStateException();
         Map<String,MediaItem> result = new LinkedHashMap<>();
         Set<String> visited = new HashSet<>();
@@ -85,6 +91,37 @@ public final class SmartLibrary {
             page = service.continueGroup(page);
         }
         return result;
+    }
+
+    public static void downloadPlaylist(Activity host) {
+        if (!allowed(host)) { Toast.makeText(host,R.string.smart_failed,Toast.LENGTH_LONG).show(); return; }
+        String profile = ChannelDownloads.key(host);
+        String library = key(host);
+        AlertDialog loading = new AlertDialog.Builder(host,R.style.TabletDialog).setMessage(R.string.tablet_list_loading).show();
+        io.reactivex.disposables.Disposable fetch = io.reactivex.Single.fromCallable(() -> {
+            List<Video> choices = new ArrayList<>();
+            for (MediaItem item : SavedPlaylists.load(YouTubeServiceManager.instance().getContentService())) {
+                Video video = Video.from(new SavedPlaylists.Card(item));
+                if (SavedPlaylists.downloadable(video)) choices.add(video);
+            }
+            return choices;
+        }).subscribeOn(io.reactivex.schedulers.Schedulers.io())
+                .onErrorReturnItem(Collections.emptyList())
+                .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+                .subscribe(choices -> {
+                    if (host.isFinishing() || host.isDestroyed()) return;
+                    loading.dismiss();
+                    if (!profile.equals(ChannelDownloads.key(host)) || !library.equals(key(host)) || !allowed(host)) return;
+                    if (choices.isEmpty()) { Toast.makeText(host,R.string.smart_failed,Toast.LENGTH_LONG).show(); return; }
+                    String[] titles = new String[choices.size()];
+                    for (int i=0;i<titles.length;i++) titles[i] = choices.get(i).getTitle();
+                    new AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.tablet_playlist)
+                            .setItems(titles,(dialog,index) -> {
+                                if (profile.equals(ChannelDownloads.key(host)) && library.equals(key(host)) && allowed(host))
+                                    OfflineVideos.chooseQuality(host,choices.get(index),true);
+                            }).setNegativeButton(android.R.string.cancel,null).show();
+                });
+        loading.setOnCancelListener(dialog -> fetch.dispose());
     }
 
     public static void choose(Activity host,boolean channels) {
@@ -159,9 +196,19 @@ public final class SmartLibrary {
             if (worker.isStopped() || !allowed(c) || !profile.equals(ChannelDownloads.key(c))
                     || !library.equals(key(c)) || !OfflineVideos.wifiConnected(c)) return;
             MediaItem list = lists.get(source);
-            MediaGroup page = list != null ? service.getGroup(list) : null;
+            if (list == null && source.startsWith("VL")) list = lists.get(source.substring(2));
+            MediaGroup page;
+            try {
+                page = list != null ? SavedPlaylists.videos(service,list) : null;
+            } catch (RuntimeException unavailable) {
+                if (!"WL".equals(source)) continue;
+                page = null;
+            }
             if (page == null && "WL".equals(source)) {
-                List<MediaGroup> groups = service.getChannelObserve("VLWL").timeout(30,TimeUnit.SECONDS).blockingFirst();
+                List<MediaGroup> groups;
+                try {
+                    groups = service.getChannelObserve("VLWL").timeout(30,TimeUnit.SECONDS).blockingFirst();
+                } catch (RuntimeException unavailable) { continue; }
                 if (!groups.isEmpty()) page = groups.get(0);
             }
             Set<String> visited = new HashSet<>();
@@ -175,7 +222,8 @@ public final class SmartLibrary {
                 }
                 String next = page.getNextPageKey();
                 if (added >= 10 || next == null || next.isEmpty() || !visited.add(next)) break;
-                page = service.continueGroup(page);
+                try { page = service.continueGroup(page); }
+                catch (RuntimeException unavailable) { break; }
             }
         }
     }

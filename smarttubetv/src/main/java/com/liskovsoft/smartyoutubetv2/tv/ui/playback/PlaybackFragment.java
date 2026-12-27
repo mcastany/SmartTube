@@ -273,6 +273,35 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         return getActivity() instanceof PlaybackActivity ? ((PlaybackActivity)getActivity()).touchLayer : null;
     }
 
+    private android.app.AlertDialog playbackFailure;
+
+    private void clearPlaybackFailure() {
+        if (playbackFailure != null) playbackFailure.dismiss();
+        playbackFailure = null;
+    }
+
+    @Override public void showPlaybackFailure(boolean offline,Runnable retry) {
+        if (!isAdded() || requireActivity().isFinishing() || playbackFailure != null) return;
+        Video target = getVideo();
+        if (layer() != null) layer().cancelSlide();
+        playbackFailure = new android.app.AlertDialog.Builder(requireActivity(),R.style.TabletDialog)
+                .setMessage(offline ? R.string.tablet_offline : R.string.touch_play_failed)
+                .setPositiveButton(R.string.tablet_retry,(d,i) -> {
+                    clearPlaybackFailure();
+                    if (target == getVideo() && isEngineInitialized()) retry.run();
+                })
+                .setNeutralButton(R.string.tablet_downloads,(d,i) -> {
+                    if (!isAdded()) return;
+                    android.app.Activity host = requireActivity();
+                    finishReally();
+                    com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter.instance(host)
+                            .selectSection(com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.SECTION);
+                })
+                .setNegativeButton(R.string.tablet_back,(d,i) -> finishReally())
+                .setOnCancelListener(d -> finishReally()).create();
+        playbackFailure.show();
+    }
+
     @Override public void prepareShortFrame(MediaItemFormatInfo info) {
         if (layer() != null && isResumed() && !FloatingVideo.active(this)) layer().frames.warm(info);
     }
@@ -1262,6 +1291,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     @Override
     public void setVideo(Video video) {
+        clearPlaybackFailure();
         mExoPlayerController.setVideo(video);
         if (mMediaSessionConnector != null) mMediaSessionConnector.invalidateMediaSessionMetadata();
         if (touchRows() && getView() != null) getView().requestLayout();
@@ -1609,6 +1639,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     @Override
     public void onDestroy() {
+        clearPlaybackFailure();
         super.onDestroy();
 
         Log.d(TAG, "Destroying PlaybackFragment...");

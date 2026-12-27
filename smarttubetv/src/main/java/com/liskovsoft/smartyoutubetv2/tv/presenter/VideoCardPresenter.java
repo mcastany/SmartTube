@@ -436,7 +436,8 @@ public class VideoCardPresenter extends LongClickPresenter {
 
         Glide.with(context)
                 //.asBitmap() // disable animation (webp, gif)
-                .load(ClickbaitRemover.updateThumbnail(video, mThumbQuality))
+                .load(video.altCardImageUrl != null && video.altCardImageUrl.startsWith("file:")
+                        ? video.altCardImageUrl : ClickbaitRemover.updateThumbnail(video, mThumbQuality))
                 //.placeholder(mDefaultCardImage)
                 .apply(ViewUtil.glideOptions())
                 // improve image compression on low end devices

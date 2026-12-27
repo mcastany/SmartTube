@@ -164,6 +164,7 @@ final class PhoneFeed extends RecyclerView {
         LinearLayout line = new LinearLayout(getContext());
         line.setGravity(Gravity.CENTER_VERTICAL);
         TextView heading = label(title,21,true);
+        heading.setPaddingRelative(0,0,dp(14),0);
         androidx.core.view.ViewCompat.setAccessibilityHeading(heading,true);
         line.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         if (row.getAdapter() instanceof com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter
@@ -175,7 +176,8 @@ final class PhoneFeed extends RecyclerView {
             all.setContentDescription(title + " · " + all.getText());
             all.setOnClickListener(v -> ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity)getContext())
                     .showShelf(title,(com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter)row.getAdapter()));
-            line.addView(all,-2,dp(48));
+            all.setMinHeight(dp(48));
+            line.addView(all,-2,-2);
         }
         box.addView(line,-1,-2);
     }
@@ -239,7 +241,8 @@ final class PhoneFeed extends RecyclerView {
         long duration = video.getDurationMs();
         String subtitle = video.getSecondTitle() == null ? video.getAuthor() : video.getSecondTitle().toString();
         if (compact && video.videoId != null) {
-            VideoStateService.State state = VideoStateService.instance(context).getByVideoId(video.videoId);
+            VideoStateService.State state = com.liskovsoft.smartyoutubetv2.common.app.presenters.ResumeLibrary.position(
+                    context,video.videoId,VideoStateService.instance(context).getByVideoId(video.videoId));
             if (state != null && state.durationMs > state.positionMs) {
                 duration = state.durationMs;
                 subtitle = context.getString(R.string.phone_left,DateUtils.formatElapsedTime((duration-state.positionMs)/1000));

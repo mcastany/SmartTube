@@ -67,7 +67,18 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
             emptyLibrary.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
                 float density = v.getResources().getDisplayMetrics().density;
                 boolean small = b-t < 300 * density;
-                android.view.View body = (android.view.View) illustration.getParent();
+                boolean wide = small && r-l >= 500*density;
+                android.view.View message = v.findViewById(R.id.library_message);
+                android.widget.LinearLayout body = (android.widget.LinearLayout)message.getParent();
+                body.setOrientation(wide ? android.widget.LinearLayout.HORIZONTAL : android.widget.LinearLayout.VERTICAL);
+                android.widget.LinearLayout.LayoutParams messageParams = (android.widget.LinearLayout.LayoutParams)message.getLayoutParams();
+                int desired = wide ? 0 : -2;
+                if (messageParams.width != desired) {
+                    messageParams.width = desired;
+                    messageParams.weight = wide ? 1 : 0;
+                    messageParams.setMarginEnd(wide ? Math.round(16*density) : 0);
+                    message.setLayoutParams(messageParams);
+                }
                 body.setPadding(body.getPaddingLeft(),small ? 0 : Math.round(12*density),
                         body.getPaddingRight(),small ? 0 : Math.round(48*density));
                 for (int id : new int[]{R.id.library_heading,R.id.find_videos}) {

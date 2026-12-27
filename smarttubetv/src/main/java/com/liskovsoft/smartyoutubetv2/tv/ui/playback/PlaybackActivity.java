@@ -871,38 +871,40 @@ public class PlaybackActivity extends LeanbackActivity {
                         markOwner == playing ? R.string.pad_repeat_end : R.string.pad_repeat_start),
                 getString(R.string.pad_repeat_chapter), getString(R.string.pad_share_time),
                 getString(panelOpen ? R.string.pad_close_split : R.string.pad_open_split)};
-        java.util.List<Integer> ids = new java.util.ArrayList<>();
-        java.util.List<String> labels = new java.util.ArrayList<>();
+        java.util.Map<Integer,String> options = new java.util.LinkedHashMap<>();
         if (playing != null && (playing.isShorts || playing.belongsToShorts())) {
-            ids.add(17);
-            labels.add(getString(mPlaybackFragment.getVolume() == 0 ? R.string.pad_unmute : R.string.pad_mute));
+            options.put(17,getString(mPlaybackFragment.getVolume() == 0 ? R.string.pad_unmute : R.string.pad_mute));
             if (playing.channelId != null) {
-                ids.add(18);
                 boolean subscribed = mPlaybackFragment.getButtonState(R.id.action_subscribe)
                         == com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI.BUTTON_ON;
-                labels.add(getString(subscribed ? R.string.subscribed_to_channel : R.string.action_subscribe));
+                options.put(18,getString(subscribed ? R.string.subscribed_to_channel : R.string.action_subscribe));
             }
-            ids.add(19);
-            labels.add(getString(R.string.open_comments));
+            options.put(19,getString(R.string.open_comments));
         }
         if (playing != null && !playing.isShorts && !playing.belongsToShorts()) {
-            ids.add(20);
-            labels.add(getString(R.string.touch_audio));
+            options.put(20,getString(R.string.touch_audio));
         }
         if (canBookmark) {
-            ids.add(21);
-            labels.add(getString(R.string.touch_send));
+            options.put(21,getString(R.string.touch_send));
         }
         for (int i=0;i<actions.length;i++) {
             if (transport != null && transport.hasShortcut(i)) continue;
             if (i == 9 && !chapters && !transcript || i == 7 && !canBookmark || i == 8 && loader == null) continue;
             if (i >= 13 && i <= 15 && (!canBookmark || i == 14 && !chapters)) continue;
-            ids.add(i);
-            labels.add(actions[i]);
+            options.put(i,actions[i]);
         }
-        new android.app.AlertDialog.Builder(this).setItems(labels.toArray(new String[0]),(dialog,row) -> {
-            int index = ids.get(row);
-            if (mPlaybackFragment == null || !mPlaybackFragment.isEngineInitialized()) return;
+        java.util.Map<Integer,int[]> groups = new java.util.LinkedHashMap<>();
+        groups.put(-1,new int[]{20,12,10});
+        groups.put(-2,new int[]{15,21});
+        groups.put(-3,new int[]{4,6,11,16,5});
+        groups.put(-4,new int[]{3,8,13,14});
+        options.put(-1,getString(R.string.touch_audio_group));
+        options.put(-2,getString(R.string.touch_share_group));
+        options.put(-3,getString(R.string.touch_view_group));
+        options.put(-4,getString(R.string.touch_time_group));
+        showActions(0,new int[]{17,18,19,-1,-2,0,1,2,9,7,-4,-3},options,groups,(dialog,index) -> {
+            if (mPlaybackFragment == null || !mPlaybackFragment.isEngineInitialized()
+                    || playing != mPlaybackFragment.getVideo()) return;
             switch (index) {
                 case 0:
                     com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.save(this, mPlaybackFragment.getVideo());
@@ -960,6 +962,30 @@ public class PlaybackActivity extends LeanbackActivity {
                     updateTabletLayout();
                     break;
             }
+        });
+    }
+
+    private void showActions(int parent,int[] order,java.util.Map<Integer,String> options,
+                             java.util.Map<Integer,int[]> groups,android.content.DialogInterface.OnClickListener action) {
+        java.util.List<Integer> ids = new java.util.ArrayList<>();
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        for (int id : order) {
+            if (!options.containsKey(id)) continue;
+            if (groups.containsKey(id)) {
+                int count = 0, last = 0;
+                for (int item : groups.get(id)) if (options.containsKey(item)) { count++; last = item; }
+                if (count == 0) continue;
+                if (count == 1) id = last;
+            }
+            ids.add(id);
+            labels.add(options.get(id)+(id < 0 ? "  ›" : ""));
+        }
+        android.app.AlertDialog.Builder menu = new android.app.AlertDialog.Builder(this);
+        if (parent != 0) menu.setTitle(options.get(parent)).setNegativeButton(R.string.tablet_back,(d,i) -> showPlayerMenu());
+        menu.setItems(labels.toArray(new String[0]),(dialog,row) -> {
+            int id = ids.get(row);
+            if (id < 0) showActions(id,groups.get(id),options,groups,action);
+            else action.onClick(dialog,id);
         }).show();
     }
 

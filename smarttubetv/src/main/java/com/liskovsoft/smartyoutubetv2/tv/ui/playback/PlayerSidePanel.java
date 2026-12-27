@@ -105,8 +105,22 @@ final class PlayerSidePanel extends LinearLayout {
         phoneActions.addView(actions,-1,dp(50));
         like = pill(shortcuts,R.string.phone_like,R.drawable.player_like,() -> player.shortAction(R.id.action_thumbs_up));
         save = pill(shortcuts,R.string.phone_save,R.drawable.player_save,() -> player.shortAction(R.id.action_playlist_add));
-        pill(shortcuts,R.string.phone_download,R.drawable.player_download,() -> {
+        TextView download = pill(shortcuts,R.string.phone_download,R.drawable.player_download,() -> {
             if (player.getVideo()!=null) com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.save(host,player.getVideo());
+        });
+        actions.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            int required = dp(16);
+            for (TextView button : new TextView[]{like,save,download}) {
+                if (button.getContentDescription() == null) button.setContentDescription(button.getText());
+                required += dp(59) + (int)Math.ceil(button.getPaint().measureText(button.getContentDescription().toString()));
+            }
+            boolean icons = required > r-l;
+            for (TextView button : new TextView[]{like,save,download}) {
+                CharSequence label = icons ? "" : button.getContentDescription();
+                if (!TextUtils.equals(button.getText(),label)) button.setText(label);
+                int padding = icons ? 0 : dp(6);
+                if (button.getCompoundDrawablePadding() != padding) button.setCompoundDrawablePadding(padding);
+            }
         });
         LinearLayout row = new LinearLayout(host);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -130,7 +144,7 @@ final class PlayerSidePanel extends LinearLayout {
                 required += Math.max(dp(48), (int)Math.ceil(button.getPaint().measureText(button.getText().toString()))
                         + button.getPaddingLeft() + button.getPaddingRight());
             }
-            boolean picker = r-l < required && !phoneWatch();
+            boolean picker = r-l < required;
             strip.setVisibility(picker ? GONE : VISIBLE);
             tabPicker.setVisibility(picker ? VISIBLE : GONE);
         });

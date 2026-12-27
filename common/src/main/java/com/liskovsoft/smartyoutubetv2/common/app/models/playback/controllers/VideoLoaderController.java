@@ -397,8 +397,9 @@ public class VideoLoaderController extends BasePlayerController {
 
         // Fix no progress on next video (the engine may still buffering a bit)
         //getPlayer().showProgressBar(true);
-        Utils.post(mShowProgressBar);
         disposeActions();
+        if (mErrorFixerController.stopIfOffline()) return;
+        Utils.post(mShowProgressBar);
 
         ServiceManager service = YouTubeServiceManager.instance();
         service.allowRestrictedVideos(!getGeneralData().isChildModeEnabled());
@@ -548,6 +549,10 @@ public class VideoLoaderController extends BasePlayerController {
 
     public void restartEngine() {
         restartEngine(1_000);
+    }
+
+    void cancelRecovery() {
+        Utils.removeCallbacks(mReloadVideo, mLoadNext, mRestartEngine, mMetadataSync);
     }
 
     public void reloadVideo() {

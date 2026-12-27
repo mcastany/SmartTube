@@ -463,6 +463,10 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
 
     @Override protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == AppUpdatePresenter.INSTALL_ACCESS) {
+            AppUpdatePresenter.instance(this).resumeInstall();
+            return;
+        }
         if (requestCode == TabletDiagnostics.EXPORT) {
             String report = pendingDiagnostics;
             pendingDiagnostics = null;
@@ -577,7 +581,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
                 action.setTag(actionId);
                 action.setCompoundDrawablePadding(0);
                 if (android.os.Build.VERSION.SDK_INT>=26) action.setTooltipText(null);
-                if (!filter) action.setText(local ? getString(R.string.pad_local) : downloads && !phone ? getString(R.string.tablet_manage_short) : "");
+                if (!filter) action.setText(local ? "⋯" : downloads && !phone ? getString(R.string.tablet_manage_short) : "");
                 action.setSingleLine(true);
                 action.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 action.setTextSize(17);
@@ -597,7 +601,15 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
                 if (!filter) action.setContentDescription(local ? getString(R.string.pad_lists) : getString(downloads ? R.string.tablet_manage : R.string.refresh_section));
                 action.setOnClickListener(v -> {
                     if (filter && f.getMainFragment() instanceof VideoGridFragment) ((VideoGridFragment) f.getMainFragment()).filterVideos();
-                    else if (local) com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlayerPanel.library(this);
+                    else if (local) new android.app.AlertDialog.Builder(this)
+                            .setTitle(R.string.touch_yt_lists)
+                            .setItems(new String[]{getString(R.string.touch_playlist_refresh),
+                                    getString(R.string.tablet_playlist),getString(R.string.touch_saved_here),getString(R.string.smart_playlists)}, (dialog,index) -> {
+                                if (index == 0) BrowsePresenter.instance(this).refresh(false);
+                                else if (index == 1) com.liskovsoft.smartyoutubetv2.common.app.presenters.SmartLibrary.downloadPlaylist(this);
+                                else if (index == 2) com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlayerPanel.library(this);
+                                else com.liskovsoft.smartyoutubetv2.common.app.presenters.SmartLibrary.choose(this,false);
+                            }).show();
 
                     else if (downloads) DownloadLibrary.show(this, false);
                     else {
@@ -641,6 +653,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
             int reserved = dp(phone ? 152 : 52) + (narrow ? 0 : clock.getWidth());
             if (action != null && action.getVisibility() == View.VISIBLE) reserved += action.getWidth() + dp(8);
             int max = Math.min(dp(480), available - reserved);
+            if (home && phone && heading.getPaint().measureText(name) > max) name = getString(R.string.header_home);
             if (home && PrivateSession.active()) name += "  ·  "+getString(R.string.pad_private_status);
             else if (home && guest && !phone) {
                 String fullName = name + "  ·  " + getString(R.string.tablet_guest);

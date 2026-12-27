@@ -166,6 +166,9 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
             button.setText(titles[i]);
             if (destination == MediaGroup.TYPE_SUBSCRIPTIONS) button.setContentDescription(getString(R.string.header_subscriptions));
             button.setTextSize(12);
+            if (android.os.Build.VERSION.SDK_INT >= 26)
+                button.setAutoSizeTextTypeUniformWithConfiguration(11, Math.max(12,Math.round(12*getResources().getConfiguration().fontScale)),
+                        1,android.util.TypedValue.COMPLEX_UNIT_DIP);
             button.setMinWidth(0);
             button.setMinimumWidth(0);
             button.setSingleLine();

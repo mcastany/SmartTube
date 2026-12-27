@@ -62,7 +62,7 @@ public final class TabletTransport extends FrameLayout {
     private final Controls player;
     private final LinearLayout header, center, footer, actions, status;
     private final TextView title, author, play, back, forward, time, chapter, speed, captions, pip;
-    private final TextView like, save, download, queue, screen;
+    private final TextView like, save, download, queue, screen, rotate;
     private final SeekBar seek;
     private final DecimalFormat rate = new DecimalFormat("0.##");
     private final Runnable tick = this::update;
@@ -97,14 +97,17 @@ public final class TabletTransport extends FrameLayout {
         tools.setGravity(Gravity.CENTER_VERTICAL);
         tools.setBackground(glass());
         header.addView(tools);
-        TextView rotate = button(tools,R.drawable.player_rotate,R.string.player_rotate_screen,48,() -> {
+        rotate = button(tools,R.drawable.player_rotate,R.string.player_rotate_screen,48,() -> {
             boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
             host.setRequestedOrientation(landscape ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                     : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+            syncRotation();
+            android.widget.Toast.makeText(host,R.string.touch_rotation_locked,android.widget.Toast.LENGTH_SHORT).show();
         });
         rotate.setOnLongClickListener(v -> {
             host.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-            android.widget.Toast.makeText(host,R.string.tablet_unlock,android.widget.Toast.LENGTH_SHORT).show();
+            syncRotation();
+            android.widget.Toast.makeText(host,R.string.touch_orientation_auto,android.widget.Toast.LENGTH_SHORT).show();
             return true;
         });
         pip = button(tools,R.drawable.player_pip,R.string.tablet_mini,48,player::openPip);
@@ -345,7 +348,16 @@ public final class TabletTransport extends FrameLayout {
         } else syncPlay();
     }
 
+    private void syncRotation() {
+        boolean locked = host.getRequestedOrientation() != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        if (rotate.isSelected() == locked) return;
+        rotate.setSelected(locked);
+        rotate.getCompoundDrawablesRelative()[0].setTint(locked ? 0xffff8279 : 0xffffffff);
+        rotate.setContentDescription(host.getString(locked ? R.string.touch_rotation_locked : R.string.player_rotate_screen));
+    }
+
     private void syncPlay() {
+        syncRotation();
         boolean playing = player.getPlayWhenReady();
         int id = playing ? R.drawable.player_pause : R.drawable.player_play;
         if (Integer.valueOf(id).equals(play.getTag())) return;

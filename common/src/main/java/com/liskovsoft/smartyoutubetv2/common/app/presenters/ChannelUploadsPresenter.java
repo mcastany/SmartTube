@@ -170,6 +170,9 @@ public class ChannelUploadsPresenter extends BasePresenter<ChannelUploadsView> i
 
         disposeActions();
 
+        if (item.mediaItem instanceof SavedPlaylists.Card) {
+            return com.liskovsoft.sharedutils.rx.RxHelper.fromCallable(() -> SavedPlaylists.videos(getContentService(),item.mediaItem));
+        }
         return item.hasNestedItems() || item.isChannel() ?
                getContentService().getGroupObserve(item.mediaItem != null ? item.mediaItem : SimpleMediaItem.from(item)) :
                item.hasReloadPageKey() ?

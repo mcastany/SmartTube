@@ -86,7 +86,7 @@
     <string name="tablet_doc_error">No se pudieron leer o guardar las preferencias de la tablet</string>
     <string name="tablet_bulk">¿Descargar %1$d vídeos?</string>
     <string name="tablet_bulk_size">Hasta %1$dp · %2$s libres.</string>
-    <string name="tablet_playlist">Descargar lista</string>
+    <string name="tablet_playlist">Descargar lista completa</string>
     <string name="tablet_download_one">Descargar</string>
     <string name="tablet_quality">Descargar · calidad máxima</string>
     <string name="tablet_list_quality">Descargar lista · calidad máxima</string>
@@ -645,4 +645,17 @@
     <string name="touch_user_time">%1$s de %2$s</string>
     <string name="player_rotate_screen">Girar pantalla. Mantené pulsado para usar la rotación del sistema.</string>
     <string name="touch_playback_channel">Reproducción multimedia</string>
+    <string name="touch_play_failed">No se pudo cargar el vídeo. Volvé a intentarlo o abrí Descargas.</string>
+    <string name="touch_audio_group">Audio y escucha</string>
+    <string name="touch_share_group">Compartir o continuar en otro dispositivo</string>
+    <string name="touch_view_group">Pantalla y controles</string>
+    <string name="touch_time_group">Temporizador y repetición</string>
+    <string name="touch_orientation_auto">Usando la rotación del sistema</string>
+    <string name="touch_rotation_locked">Rotación bloqueada. Mantené pulsado Girar para usar la rotación del sistema.</string>
+    <string name="touch_install_help">Android necesita tu permiso para instalar actualizaciones desde SmartTube. Si confiás en esta fuente, habilitala en Ajustes y volvé para continuar con la actualización descargada.</string>
+    <string name="touch_install_settings">Abrir Ajustes</string>
+    <string name="touch_playlist_refresh">Actualizar listas de YouTube</string>
+    <string name="touch_yt_lists">Listas de YouTube</string>
+    <string name="touch_saved_here">Listas de este dispositivo</string>
+    <string name="touch_no_yt_lists">YouTube no devolvió listas. Comprueba la cuenta seleccionada o vuelve a intentarlo.</string>
 </resources>

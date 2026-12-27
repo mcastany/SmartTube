@@ -28,7 +28,9 @@ public class VideoActionPresenter extends BasePresenter<Void> {
         }
 
         // Show playlist contents in channel instead of instant playback
-        if (item.hasVideo() && !item.isBadgePlaylistInChannel()) {
+        if (item.belongsToUserPlaylists() && !item.hasVideo() && item.hasNestedItems()) {
+            ChannelUploadsPresenter.instance(getContext()).openChannel(item);
+        } else if (item.hasVideo() && !item.isBadgePlaylistInChannel()) {
             PlaybackPresenter.instance(getContext()).openVideo(item);
         } else if (item.hasChannel() || (item.belongsToChannelUploads() && item.hasNestedItems())) {
             MediaServiceManager.chooseChannelPresenter(getContext(), item);

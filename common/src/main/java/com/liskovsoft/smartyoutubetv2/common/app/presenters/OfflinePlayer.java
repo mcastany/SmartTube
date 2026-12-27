@@ -150,10 +150,16 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
                 }
             }
         });
-        int position = restricted() ? 0 : watchState.getInt(name+".position",0);
+        long position = getIntent().getLongExtra("startMs",0);
+        if (position <= 0 && !restricted()) {
+            String id = name.substring(0,name.length()-4);
+            com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State latest =
+                    ResumeLibrary.position(this,id,com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.instance(this).getByVideoId(id));
+            if (latest != null && (latest.durationMs <= 0 || latest.positionMs < latest.durationMs-1500)) position = latest.positionMs;
+        }
         if (state != null) {
             resume = state.getBoolean("resume",true);
-            position = state.getInt("position",position);
+            position = state.getInt("position",(int)position);
             setSpeed(state.getFloat("speed",1f));
         } else setSpeed(getIntent().getFloatExtra("speed",1f));
         if (Build.VERSION.SDK_INT >= 21 && TabletPolicy.enabled(this) &&
@@ -299,7 +305,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
             watchState.edit().putLong(name+".playedAt",System.currentTimeMillis()).remove(name+".position").apply();
             return;
         }
-        if (pos > 0) watchState.edit().putLong(name+".playedAt",System.currentTimeMillis()).putInt(name+".position",(int)pos)
+        if (pos > 0) watchState.edit().putLong(name+".durationMs",player.getDuration()).putLong(name+".playedAt",System.currentTimeMillis()).putInt(name+".position",(int)pos)
                 .remove(name+".completed").apply();
     }
 

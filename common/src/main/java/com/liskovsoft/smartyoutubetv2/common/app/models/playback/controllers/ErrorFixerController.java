@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
 
 import android.annotation.SuppressLint;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.TabletPolicy;
 
 import com.google.android.exoplayer2.source.sabr.parser.exceptions.PoTokenError;
 import com.google.android.exoplayer2.source.sabr.parser.exceptions.SabrBackoffError;
@@ -66,6 +68,7 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
             return;
         }
 
+        if (manualRecovery(null,false)) return;
         if (handleUnthrownErrors()) {
             return;
         }
@@ -159,6 +162,8 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
             getPlayer().finish();
             return;
         }
+
+        if (type == PlayerEventListener.ERROR_TYPE_SOURCE && manualRecovery(error,false)) return;
 
         // Url no longer works (e.g. live stream ended) or error on the last segment of a regular video.
         if (isStreamEnded() || isVideoNearEnd()) {
@@ -372,6 +377,30 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
         return errorTitle;
     }
 
+    boolean stopIfOffline() {
+        return !isEmbedPlayer() && TabletPolicy.enabled(getContext()) &&
+                (OfflineVideos.disconnected(getContext()) || OfflineVideos.localOnly(getContext())) &&
+                manualRecovery(null,false);
+    }
+
+    private boolean manualRecovery(Throwable error,boolean format) {
+        if (getPlayer() == null || isEmbedPlayer() || !TabletPolicy.enabled(getContext())) return false;
+        boolean offline = OfflineVideos.disconnected(getContext()) || OfflineVideos.localOnly(getContext());
+        if (!offline && !format && !TabletPolicy.connectionFailure(error)) return false;
+        if (format && !offline && !TabletPolicy.connectionFailure(error)
+                && (error instanceof PoTokenError || Helpers.containsAny(error.getMessage(),
+                "Unexpected token", "Syntax error", "invalid argument", "is not defined")
+                || Helpers.equalsAny(error.getClass().getSimpleName(),"PoTokenException","BadWebViewException"))
+                && getVideo() != null && !checkAttempts(getVideo())) return false;
+        if (error != null) Log.e(TAG,"Playback unavailable: "+error);
+        mBufferingDetector.reset();
+        mVideoLoaderController.cancelRecovery();
+        getPlayer().showProgressBar(false);
+        getPlayer().setPlayWhenReady(false);
+        getPlayer().showPlaybackFailure(offline,mVideoLoaderController::reloadVideo);
+        return true;
+    }
+
     public void runFormatErrorAction(Throwable error) {
         if (getPlayer() == null) {
             return;
@@ -382,6 +411,7 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
             return;
         }
 
+        if (manualRecovery(error,true)) return;
         String message = error.getMessage();
         String className = error.getClass().getSimpleName();
         String fullMsg = String.format("loadFormatInfo error: %s: %s", className, Utils.getStackTraceAsString(error));
