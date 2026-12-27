@@ -127,16 +127,37 @@ public class LibraryRecoveryTest {
         SavedPlaylists.Card card = new SavedPlaylists.Card(page("PL1",null).getMediaItems().get(0));
         assertTrue(SavedPlaylists.downloadable(Video.from(card)));
         Map<String,Video> queue = new LinkedHashMap<>();
-        OfflineVideos.collectPlaylist(service,SavedPlaylists.videos(service,card),null,queue,
+        List<Video> ordered = new ArrayList<>();
+        OfflineVideos.collectPlaylist(service,SavedPlaylists.videos(service,card),null,queue,ordered,
                 () -> false,id -> "episode2".equals(id));
+        assertEquals(82,ordered.size());
+        assertEquals("episode2",ordered.get(2).videoId);
+        assertEquals("episode39",ordered.get(39).videoId);
+        assertEquals("episode39",ordered.get(40).videoId);
         assertEquals(80,queue.size());
         assertTrue(queue.containsKey("episode80"));
         assertFalse(queue.containsKey("episode2"));
     }
 
     @Test(expected = java.io.IOException.class) public void interruptedPlaylistCannotBeQueuedAsComplete() throws Exception {
-        OfflineVideos.collectPlaylist(service(false),tracks(0,5,"repeat"),null,new LinkedHashMap<>(),
+        OfflineVideos.collectPlaylist(service(false),tracks(0,5,"repeat"),null,new LinkedHashMap<>(),new ArrayList<>(),
                 () -> false,id -> false);
+    }
+
+    @Test public void alreadyDownloadedTracksKeepOrderWithoutReplacingLocalLists() throws Exception {
+        Map<String,Video> queue = new LinkedHashMap<>();
+        List<Video> ordered = new ArrayList<>();
+        OfflineVideos.collectPlaylist(service(false),tracks(0,3,null),null,queue,ordered,() -> false,id -> true);
+        assertTrue(queue.isEmpty());
+        org.json.JSONObject lists = new org.json.JSONObject();
+        DownloadedPlaylist.put(lists,"Road trip",Collections.singletonList(Video.from("old")));
+        DownloadedPlaylist.put(lists,"Road trip",ordered);
+        DownloadedPlaylist.put(lists,"Road trip",ordered);
+        assertEquals(2,lists.length());
+        assertEquals("old",Video.fromString(lists.getJSONArray("Road trip").getString(0)).videoId);
+        org.json.JSONArray rows = lists.getJSONArray("Road trip (2)");
+        assertEquals(3,rows.length());
+        for (int i=0;i<3;i++) assertEquals("episode"+i,Video.fromString(rows.getString(i)).videoId);
     }
 
     @Test public void latestPlaybackWinsAndCompletionClearsResume() throws Exception {

@@ -544,8 +544,30 @@ public final class PlayerPanel {
     private static void manage(Activity host,String owner,String name,List<Video> videos,boolean offline) {
         String[] options = {host.getString(offline ? R.string.pad_play_downloaded : R.string.pad_all_videos),host.getString(R.string.pad_edit_list),
                 host.getString(R.string.pad_rename_list),host.getString(R.string.tablet_delete)};
-        new AlertDialog.Builder(host).setTitle(name).setItems(options,(dialog,index) -> {
+        if (offline) options = new String[]{options[0],host.getString(R.string.touch_play_from),options[1],options[2],options[3]};
+        new AlertDialog.Builder(host).setTitle(name).setItems(options,(dialog,choice) -> {
             if (!owner.equals(AppPrefs.instance(host).tabletAccountKey(KEY))) return;
+            if (offline && choice == 1) {
+                List<Video> available = new ArrayList<>();
+                List<String> titles = new ArrayList<>();
+                for (int i=0;i<videos.size();i++) {
+                    Video track = videos.get(i);
+                    if (!OfflineVideos.saved(host,track.videoId)) continue;
+                    available.add(track);
+                    titles.add((i+1)+". "+track.getTitle());
+                }
+                if (available.isEmpty()) {
+                    Toast.makeText(host,R.string.tablet_empty,Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                new AlertDialog.Builder(host,R.style.TabletDialog).setTitle(name)
+                        .setItems(titles.toArray(new String[0]),(d,start) -> {
+                            if (owner.equals(AppPrefs.instance(host).tabletAccountKey(KEY)))
+                                OfflineVideos.playSaved(host,available.subList(start,available.size()));
+                        }).setNegativeButton(android.R.string.cancel,null).show();
+                return;
+            }
+            int index = offline && choice > 1 ? choice-1 : choice;
             if (index == 0) {
                 if (offline) OfflineVideos.playSaved(host,videos);
                 else playList(host,videos);

@@ -659,4 +659,6 @@
     <string name="touch_yt_lists">YouTube playlists</string>
     <string name="touch_saved_here">Playlists on this device</string>
     <string name="touch_no_yt_lists">YouTube returned no playlists. Check the selected account or try again.</string>
+    <string name="touch_playlist_snapshot">Save this playlist in its original order?\n%1$d entries · %2$d new downloads</string>
+    <string name="touch_play_from">Play from…</string>
 </resources>

@@ -827,7 +827,7 @@ public final class OfflineVideos {
 
     static void collectPlaylist(com.liskovsoft.mediaserviceinterfaces.ContentService service,
                                 com.liskovsoft.mediaserviceinterfaces.data.MediaGroup page, String playlistId,
-                                Map<String,Video> videos, java.util.concurrent.Callable<Boolean> cancelled,
+                                Map<String,Video> videos, List<Video> tracks, java.util.concurrent.Callable<Boolean> cancelled,
                                 io.reactivex.functions.Predicate<String> saved) throws Exception {
         Set<String> pages = new HashSet<>();
         boolean verifyId = playlistId != null;
@@ -837,9 +837,9 @@ public final class OfflineVideos {
                 if (item == null || (verifyId && !playlistId.equals(item.getPlaylistId()))) continue;
                 Video video = Video.from(item);
                 if (video != null && video.hasVideo() && !video.isLive && !video.isUpcoming
-                        && video.videoId.matches("[a-zA-Z0-9_-]+")
-                        && !saved.test(video.videoId)) {
-                    videos.put(video.videoId, video);
+                        && video.videoId.matches("[a-zA-Z0-9_-]+")) {
+                    tracks.add(video);
+                    if (!saved.test(video.videoId)) videos.put(video.videoId, video);
                 }
             }
             String next = page.getNextPageKey();
@@ -858,6 +858,7 @@ public final class OfflineVideos {
         }
         String scope = DownloadLibraries.current(activity);
         String account = ChannelDownloads.key(activity);
+        String owner = DownloadedPlaylist.owner(activity);
         android.app.ProgressDialog progress = new android.app.ProgressDialog(activity);
         progress.setMessage(context.getString(R.string.tablet_list_loading));
         java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
@@ -865,14 +866,19 @@ public final class OfflineVideos {
         progress.show();
         new Thread(() -> {
             Map<String, Video> videos = new LinkedHashMap<>();
+            List<Video> tracks = new ArrayList<>();
+            String title;
             try {
                 com.liskovsoft.mediaserviceinterfaces.ContentService service =
                         com.liskovsoft.youtubeapi.service.YouTubeServiceManager.instance().getContentService();
                 com.liskovsoft.mediaserviceinterfaces.data.MediaGroup page = firstPage(playlist);
                 if (page == null) throw new IOException();
+                String label = playlist.hasVideo() ? page.getTitle() : playlist.getTitle();
+                if (label == null || label.trim().isEmpty()) label = playlist.getGroupTitle();
+                title = label == null || label.trim().isEmpty() ? context.getString(R.string.header_playlists) : label.trim();
                 boolean verifyId = playlist.hasVideo() && (playlist.mediaItem == null ||
                         playlist.mediaItem.getReloadPageKey() == null);
-                collectPlaylist(service,page,verifyId ? playlist.playlistId : null,videos,
+                collectPlaylist(service,page,verifyId ? playlist.playlistId : null,videos,tracks,
                         () -> {
                             if (blocked(context) || !account.equals(ChannelDownloads.key(context))) throw new IOException();
                             return cancelled.get();
@@ -887,7 +893,9 @@ public final class OfflineVideos {
             activity.runOnUiThread(() -> {
                 if (cancelled.get() || activity.isFinishing() || activity.isDestroyed()) return;
                 progress.dismiss();
-                if (videos.isEmpty()) {
+                if (!scope.equals(DownloadLibraries.current(context)) || !account.equals(ChannelDownloads.key(context))
+                        || !owner.equals(DownloadedPlaylist.owner(context)) || PrivateSession.active()) return;
+                if (tracks.isEmpty()) {
                     message(context, context.getString(R.string.tablet_list_empty));
                     return;
                 }
@@ -901,14 +909,23 @@ public final class OfflineVideos {
                 String size = estimate > 0 ? "≈ " + android.text.format.Formatter.formatFileSize(context, estimate)
                         : context.getString(R.string.pad_unknown_size);
                 new android.app.AlertDialog.Builder(activity)
-                        .setTitle(context.getString(R.string.tablet_bulk, videos.size()))
-                        .setMessage(context.getString(R.string.tablet_bulk_size, height, android.text.format.Formatter.formatFileSize(
+                        .setTitle(title)
+                        .setMessage(context.getString(R.string.touch_playlist_snapshot,tracks.size(),videos.size())
+                                + (videos.isEmpty() ? "" : "\n" + context.getString(R.string.tablet_bulk_size, height, android.text.format.Formatter.formatFileSize(
                                 context, DownloadStorage.free(context))) + "\n" + size
                                 + (unknown == 0 ? "" : " · " + context.getString(R.string.pad_unknown_count,unknown))
-                                + "\n" + space(activity))
+                                + "\n" + space(activity)))
                         .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(R.string.tablet_download_one, (dialog, which) -> {
+                        .setPositiveButton(videos.isEmpty() ? R.string.pad_save : R.string.tablet_download_one, (dialog, which) -> {
                             if (!scope.equals(DownloadLibraries.current(context)) || !account.equals(ChannelDownloads.key(context)) || PrivateSession.active()) return;
+                            if (!DownloadedPlaylist.save(context,owner,title,tracks)) {
+                                message(context,context.getString(R.string.tablet_list_error));
+                                return;
+                            }
+                            if (videos.isEmpty()) {
+                                message(context,context.getString(R.string.saved_to_playlists));
+                                return;
+                            }
                             for (Video video : videos.values()) enqueue(context, video, height, false);
                             message(context, context.getString(R.string.tablet_list_queued));
                             notifications(activity);

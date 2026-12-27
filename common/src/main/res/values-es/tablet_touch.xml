@@ -658,4 +658,6 @@
     <string name="touch_yt_lists">Listas de YouTube</string>
     <string name="touch_saved_here">Listas de este dispositivo</string>
     <string name="touch_no_yt_lists">YouTube no devolvió listas. Comprueba la cuenta seleccionada o vuelve a intentarlo.</string>
+    <string name="touch_playlist_snapshot">¿Guardar esta lista en su orden original?\n%1$d elementos · %2$d descargas nuevas</string>
+    <string name="touch_play_from">Reproducir desde…</string>
 </resources>
