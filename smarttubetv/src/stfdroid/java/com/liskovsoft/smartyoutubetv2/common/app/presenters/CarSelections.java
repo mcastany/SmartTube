@@ -17,6 +17,13 @@ final class CarSelections {
         return UUID.nameUUIDFromBytes((scope + "\n" + id).getBytes(StandardCharsets.UTF_8)).toString();
     }
 
+    // A track can appear in Downloads and Resume in different positions.
+    static String queueKey(String scope, List<Video> tracks) {
+        StringBuilder ids = new StringBuilder();
+        for (Video track : tracks) ids.append(track.videoId).append('/');
+        return key(scope,ids.toString());
+    }
+
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences("auto_selection_cache",0);
     }
@@ -31,10 +38,11 @@ final class CarSelections {
         String owner = key(scope,"owner");
         int slot = (store.getInt("slot",-1)+1)%KEEP;
         store.edit().putString("owner"+slot,owner).putString("items"+slot,data.toString())
+                .putString("queue"+slot,page.selectionKey)
                 .putInt("slot",slot).apply();
     }
 
-    static synchronized List<Video> lookup(Context context, String scope, String token) {
+    static synchronized List<Video> lookup(Context context, String scope, String token, CarCatalog.Page page) {
         List<Video> restored = new ArrayList<>();
         if (token == null || scope == null || !LocalHistory.allowed(context)) return restored;
         SharedPreferences store = prefs(context);
@@ -44,6 +52,8 @@ final class CarSelections {
             if (!owner.equals(store.getString("owner"+slot,null))) continue;
             try {
                 JSONArray data = new JSONArray(store.getString("items"+slot,"[]"));
+                // Older cache entries used the account scope directly.
+                String queue = store.getString("queue"+slot,scope);
                 boolean found = false;
                 for (int j=0;j<data.length();j++) {
                     JSONArray row = data.getJSONArray(j);
@@ -53,9 +63,12 @@ final class CarSelections {
                     video.title = row.optString(1,id);
                     video.author = row.optString(2,"");
                     restored.add(video);
-                    found |= key(scope,id).equals(token);
+                    found |= key(queue,id).equals(token);
                 }
-                if (found) return restored;
+                if (found) {
+                    page.selectionKey = queue;
+                    return restored;
+                }
             } catch (JSONException ignored) { }
             restored.clear();
         }

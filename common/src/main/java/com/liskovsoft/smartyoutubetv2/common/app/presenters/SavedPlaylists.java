@@ -63,12 +63,13 @@ public final class SavedPlaylists {
         RuntimeException failure = null;
         MediaGroup primary = null;
         try {
-            primary = service.getPlaylistsObserve().timeout(20,TimeUnit.SECONDS).blockingFirst();
+            primary = service.getPlaylistsObserve().timeout(8,TimeUnit.SECONDS).blockingFirst();
             collect(service,primary,false,result,publish);
         } catch (RuntimeException error) { failure = error; }
         if (result.isEmpty() && service == YouTubeServiceManager.instance().getContentService()
                 && YouTubeServiceManager.instance().getSignInService().isSigned()) {
-            WebPlaylists.read(result,publish);
+            if (!WebPlaylists.read(result,publish) && failure == null)
+                failure = new IllegalStateException("Playlist library unavailable");
         }
         // The cached TV wrapper merges local entries and drops the original continuation token.
         boolean raw = result.isEmpty() || primary instanceof YouTubeMediaGroup || failure != null;
@@ -76,12 +77,12 @@ public final class SavedPlaylists {
             if (Thread.currentThread().isInterrupted() || ("FEmy_youtube".equals(endpoint) && !result.isEmpty())) break;
             try {
                 for (List<MediaGroup> rows : service.getChannelObserve(endpoint)
-                        .timeout(12,TimeUnit.SECONDS).blockingIterable()) {
+                        .timeout(5,TimeUnit.SECONDS).blockingIterable()) {
                     for (MediaGroup row : rows) collect(service,row,!"FEplaylist_aggregation".equals(endpoint),result,publish);
                 }
             } catch (RuntimeException error) { if (failure == null) failure = error; }
         }
-        if (result.isEmpty() && failure != null && primary == null) throw failure;
+        if (result.isEmpty() && failure != null) throw failure;
         return new ArrayList<>(result.values());
     }
 
@@ -153,20 +154,26 @@ public final class SavedPlaylists {
 
     static Observable<List<MediaGroup>> rows(ContentService service) {
         return RxHelper.create(emitter -> {
-            RuntimeException failure = null;
-            boolean emitted = false;
-            for (MediaItem item : load(service)) {
-                if (emitter.isDisposed()) return;
-                try {
-                    MediaGroup row = videos(service,item);
-                    if (row == null || row.isEmpty()) continue;
-                    if (row instanceof BaseMediaGroup) ((BaseMediaGroup)row).setTitle(item.getTitle());
-                    if (row instanceof YouTubeMediaGroup) ((YouTubeMediaGroup)row).setTitle(item.getTitle());
-                    emitter.onNext(Collections.singletonList(row));
-                    emitted = true;
-                } catch (RuntimeException error) { failure = error; }
-            }
-            if (!emitted && failure != null) emitter.tryOnError(failure);
+            boolean[] emitted = {false};
+            Set<String> published = new HashSet<>();
+            Map<String,MediaItem> lists = new LinkedHashMap<>();
+            final RuntimeException[] rowError = {null};
+            load(service,lists,() -> {
+                for (Map.Entry<String,MediaItem> entry : lists.entrySet()) {
+                    if (emitter.isDisposed()) return;
+                    if (!published.add(entry.getKey())) continue;
+                    MediaItem item = entry.getValue();
+                    try {
+                        MediaGroup row = videos(service,item);
+                        if (row == null || row.isEmpty()) continue;
+                        if (row instanceof BaseMediaGroup) ((BaseMediaGroup)row).setTitle(item.getTitle());
+                        if (row instanceof YouTubeMediaGroup) ((YouTubeMediaGroup)row).setTitle(item.getTitle());
+                        emitter.onNext(Collections.singletonList(row));
+                        emitted[0] = true;
+                    } catch (RuntimeException error) { rowError[0] = error; }
+                }
+            });
+            if (rowError[0] != null && !emitted[0]) emitter.tryOnError(rowError[0]);
             else emitter.onComplete();
         });
     }

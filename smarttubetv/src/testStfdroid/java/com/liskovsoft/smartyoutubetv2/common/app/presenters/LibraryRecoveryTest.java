@@ -200,6 +200,68 @@ public class LibraryRecoveryTest {
         for (int i=0;i<3;i++) assertEquals("episode"+i,Video.fromString(rows.getString(i)).videoId);
     }
 
+    @Test public void updatingBySourcePreservesOtherListsAndSupportsCopies() throws Exception {
+        org.json.JSONObject lists = new org.json.JSONObject();
+        Video a = Video.from("a"), b = Video.from("b"), other = Video.from("a");
+        a.playlistId = b.playlistId = "PL1";
+        other.playlistId = "PL2";
+        DownloadedPlaylist.put(lists,"Trips",Collections.singletonList(other));
+        DownloadedPlaylist.put(lists,"Trips",Arrays.asList(a,b));
+        String target = DownloadedPlaylist.existing(lists.toString(),"PL1");
+        assertEquals("Trips (2)",target);
+        assertNull(DownloadedPlaylist.existing(lists.toString(),"PL3"));
+        assertNull(DownloadedPlaylist.existing(lists.toString(),null));
+        DownloadedPlaylist.replace(lists,target,Arrays.asList(b,a));
+        assertEquals(2,lists.length());
+        assertEquals("b",Video.fromString(lists.getJSONArray(target).getString(0)).videoId);
+        assertEquals("PL2",Video.fromString(lists.getJSONArray("Trips").getString(0)).playlistId);
+        DownloadedPlaylist.put(lists,"Trips",Arrays.asList(b,a),true);
+        assertEquals(3,lists.length());
+        DownloadedPlaylist.replace(lists,target,Collections.singletonList(a));
+        assertEquals(1,lists.getJSONArray(target).length());
+        assertEquals(2,lists.getJSONArray("Trips (3)").length());
+    }
+
+    @Test public void playlistConfirmationRejectsStaleUpdatesAndPreservesSavedCopy() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        String owner = DownloadedPlaylist.owner(context);
+        DownloadedPlaylist.store(context,owner,"{}");
+        Video a = Video.from("first"), b = Video.from("second");
+        a.playlistId = b.playlistId = "PLsame";
+        assertTrue(DownloadedPlaylist.save(context,owner,"Trip",Arrays.asList(a,b),"{}",null,false));
+        String original = DownloadedPlaylist.data(context);
+        String target = DownloadedPlaylist.existing(original,"PLsame");
+        assertEquals("Trip",target);
+        assertTrue(DownloadedPlaylist.save(context,owner,"Trip",Arrays.asList(b,a),original,target,true));
+        assertFalse(DownloadedPlaylist.save(context,owner,"Trip",Collections.singletonList(b),original,target,false));
+        assertTrue(DownloadedPlaylist.save(context,owner,"Trip",Collections.singletonList(b),
+                DownloadedPlaylist.data(context),target,false));
+        Map<String,List<Video>> available = DownloadedPlaylist.available(DownloadedPlaylist.data(context),
+                Collections.singleton("second"));
+        assertEquals(2,available.size());
+        assertEquals(1,available.get("Trip").size());
+        assertEquals("first",available.get("Trip (2)").get(1).videoId);
+    }
+
+    @Test public void failedFallbackIsDifferentFromEmptyLibrary() {
+        for (boolean broken : new boolean[]{true,false}) {
+            ContentService stub = (ContentService)Proxy.newProxyInstance(ContentService.class.getClassLoader(),
+                    new Class[]{ContentService.class},(proxy,method,args) -> {
+                        if (method.getName().equals("getPlaylistsObserve"))
+                            return Observable.just(new YouTubeMediaGroup(MediaGroup.TYPE_USER_PLAYLISTS));
+                        if (method.getName().equals("getChannelObserve"))
+                            return broken ? Observable.error(new IllegalStateException("offline")) : Observable.empty();
+                        throw new AssertionError(method);
+                    });
+            try {
+                assertTrue(SavedPlaylists.load(stub).isEmpty());
+                assertFalse(broken);
+            } catch (IllegalStateException unavailable) {
+                assertTrue(broken);
+            }
+        }
+    }
+
     @Test public void eraseAllRemovesPausedAndFailedTransfersAfterRestart() {
         Context c = RuntimeEnvironment.getApplication();
         android.content.SharedPreferences pending = c.getSharedPreferences("offline_pending",0);

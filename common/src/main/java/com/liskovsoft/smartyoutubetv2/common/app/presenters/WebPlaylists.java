@@ -23,26 +23,35 @@ final class WebPlaylists {
         Call<ResponseBody> browse(@Body String query);
     }
 
-    static void read(Map<String,MediaItem> lists, Runnable publish) {
+    static boolean read(Map<String,MediaItem> lists, Runnable publish) {
+        boolean failed = false;
         Api api = RetrofitHelper.create(Api.class);
         for (String endpoint : new String[]{"FEplaylist_aggregation","FEplaylists"}) {
             Set<String> seen = new HashSet<>();
             String query = "\"browseId\":" + JSONObject.quote(endpoint);
             try {
                 while (!Thread.currentThread().isInterrupted()) {
-                    try (ResponseBody body = RetrofitHelper.get(api.browse(PostDataHelper.createQueryWeb(query)))) {
-                        if (body == null) break;
-                        String next = parse(new JSONObject(body.string()),lists);
-                        publish.run();
-                        if (next == null || next.isEmpty() || !seen.add(next)) break;
-                        query = "\"continuation\":" + JSONObject.quote(next);
-                    }
+                    Call<ResponseBody> request = api.browse(PostDataHelper.createQueryWeb(query));
+                    String json = io.reactivex.Observable.fromCallable(() -> {
+                        try (ResponseBody body = RetrofitHelper.get(request)) {
+                            if (body == null) throw new IOException("Library unavailable");
+                            return body.string();
+                        }
+                    }).subscribeOn(io.reactivex.schedulers.Schedulers.io())
+                            .doOnDispose(request::cancel)
+                            .timeout(6,java.util.concurrent.TimeUnit.SECONDS).blockingFirst();
+                    String next = parse(new JSONObject(json),lists);
+                    publish.run();
+                    if (next == null || next.isEmpty() || !seen.add(next)) break;
+                    query = "\"continuation\":" + JSONObject.quote(next);
                 }
-            } catch (IOException | JSONException | RuntimeException unavailable) {
+            } catch (JSONException | RuntimeException unavailable) {
+                failed = true;
                 android.util.Log.w("WebPlaylists","Library request failed: "+unavailable.getClass().getSimpleName());
             }
-            if (!lists.isEmpty()) return;
+            if (!lists.isEmpty()) return true;
         }
+        return !failed;
     }
 
     private static String value(JSONObject obj,String... path) {

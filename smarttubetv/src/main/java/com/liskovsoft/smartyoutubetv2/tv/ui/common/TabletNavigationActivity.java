@@ -25,7 +25,8 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
 
     @Override
     protected boolean installBrowseNavigation(LinearLayout bar) {
-        if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(this)) return phoneBar(bar);
+        phoneNavigation = com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(this);
+        if (phoneNavigation) return phoneBar(bar);
         android.widget.TextView top = connection = new android.widget.TextView(this);
         top.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
         top.setTextSize(11);
@@ -209,8 +210,10 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         return true;
     }
 
+    private boolean phoneNavigation;
+
     protected void attachPhoneHeader(android.widget.TextView heading) {
-        if (profile == null || heading == null || !com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.phone(this)) return;
+        if (profile == null || heading == null || !phoneNavigation) return;
         LinearLayout row = (LinearLayout) heading.getParent();
         if (profile.getParent() == row) return;
         if (profile.getParent() != null) ((android.view.ViewGroup)profile.getParent()).removeView(profile);

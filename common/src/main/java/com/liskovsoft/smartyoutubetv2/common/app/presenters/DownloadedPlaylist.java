@@ -58,13 +58,40 @@ public final class DownloadedPlaylist {
         return AppPrefs.instance(context).tabletAccountKey("tablet_local_playlists");
     }
 
-    static boolean save(Context context,String owner,String title,List<Video> tracks) {
+    // Older snapshots already contain playlist IDs when YouTube supplied them.
+    // Never infer identity from the display name alone.
+    static String existing(String raw,String source) {
+        if (raw == null || source == null || source.isEmpty()) return null;
+        try {
+            JSONObject lists = new JSONObject(raw);
+            for (Iterator<String> it = lists.keys();it.hasNext();) {
+                String name = it.next();
+                JSONArray entries = lists.optJSONArray(name);
+                if (entries == null || entries.length() == 0) continue;
+                boolean same = true;
+                for (int i=0;i<entries.length();i++) {
+                    Video item = Video.fromString(entries.optString(i));
+                    if (item == null || !source.equals(item.playlistId)) { same = false; break; }
+                }
+                if (same) return name;
+            }
+        } catch (JSONException ignored) { }
+        return null;
+    }
+
+    static boolean save(Context context,String owner,String title,List<Video> tracks,
+                        String original,String replace,boolean copy) {
         if (PrivateSession.active() || !owner.equals(owner(context)) || tracks.isEmpty()) return false;
         AppPrefs prefs = AppPrefs.instance(context);
         String raw = prefs.getData(owner);
         try {
             JSONObject lists = raw == null || raw.isEmpty() ? new JSONObject() : new JSONObject(raw);
-            put(lists,title,tracks);
+            if (replace != null && !copy) {
+                if (!java.util.Objects.equals(original,raw) || !lists.has(replace)) return false;
+                replace(lists,replace,tracks);
+            } else {
+                put(lists,title,tracks,copy);
+            }
             store(context,owner,lists.toString());
             return true;
         } catch (JSONException malformed) {
@@ -73,11 +100,19 @@ public final class DownloadedPlaylist {
     }
 
     static void put(JSONObject lists,String title,List<Video> tracks) throws JSONException {
+        put(lists,title,tracks,false);
+    }
+
+    static void put(JSONObject lists,String title,List<Video> tracks,boolean forceCopy) throws JSONException {
         String name = title;
         for (int suffix=2;lists.has(name);suffix++) {
-            if (matches(lists.optJSONArray(name),tracks)) return;
+            if (!forceCopy && matches(lists.optJSONArray(name),tracks)) return;
             name = title+" ("+suffix+")";
         }
+        replace(lists,name,tracks);
+    }
+
+    static void replace(JSONObject lists,String name,List<Video> tracks) throws JSONException {
         JSONArray rows = new JSONArray();
         for (Video track : tracks) rows.put(track.toString());
         lists.put(name,rows);
@@ -87,7 +122,8 @@ public final class DownloadedPlaylist {
         if (rows == null || rows.length() != tracks.size()) return false;
         for (int i=0;i<rows.length();i++) {
             Video existing = Video.fromString(rows.optString(i));
-            if (existing == null || !tracks.get(i).videoId.equals(existing.videoId)) return false;
+            if (existing == null || !tracks.get(i).videoId.equals(existing.videoId)
+                    || !java.util.Objects.equals(tracks.get(i).playlistId,existing.playlistId)) return false;
         }
         return true;
     }

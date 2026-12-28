@@ -42,6 +42,22 @@ public class CarRecoveryTest {
         CarCatalog restarted = new CarCatalog(context);
         assertEquals(last,restarted.restore(owner,token).tracks.get(0).videoId);
         assertTrue(restarted.restore(owner+"other",token).tracks.isEmpty());
+        CarCatalog.Page first = new CarCatalog.Page();
+        first.add(com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from(last));
+        first.add(com.liskovsoft.smartyoutubetv2.common.app.models.data.Video.from("other"));
+        first.selectionKey = CarSelections.queueKey(owner,first.tracks);
+        CarSelections.remember(context,owner,first);
+        CarCatalog.Page second = new CarCatalog.Page();
+        second.add(first.tracks.get(1));
+        second.add(first.tracks.get(0));
+        second.selectionKey = CarSelections.queueKey(owner,second.tracks);
+        CarSelections.remember(context,owner,second);
+        assertNotEquals(first.selectionKey,second.selectionKey);
+        String selected = CarSelections.key(first.selectionKey,last);
+        CarCatalog.Page restored = restarted.restore(owner,selected);
+        assertEquals(first.selectionKey,restored.selectionKey);
+        assertEquals(last,restored.tracks.get(0).videoId);
+        assertTrue(restarted.restore(owner+"other",selected).tracks.isEmpty());
         assertTrue(file.delete());
         assertTrue(restarted.restore(owner,token).tracks.isEmpty());
     }

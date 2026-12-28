@@ -120,6 +120,7 @@ public class VideoCardPresenter extends LongClickPresenter {
     }
 
     private void addOptions(ComplexImageCardView card) {
+        com.liskovsoft.smartyoutubetv2.tv.util.TapGuard.install(card);
         Context context = card.getContext();
         android.widget.RelativeLayout image = card.findViewById(R.id.main_image_wrapper);
         int size = Math.round(52 * context.getResources().getDisplayMetrics().density);
@@ -406,6 +407,7 @@ public class VideoCardPresenter extends LongClickPresenter {
             android.view.View metadata = cardView.findViewById(R.id.content_text);
             if (metadata != null) {
                 boolean link = video.channelId != null && !video.channelId.isEmpty();
+                com.liskovsoft.smartyoutubetv2.tv.util.TapGuard.install(metadata);
                 metadata.setOnClickListener(link ? v ->
                         com.liskovsoft.smartyoutubetv2.common.app.presenters.ChannelPresenter.instance(context).openChannel(video) : null);
                 metadata.setClickable(link);

@@ -1567,7 +1567,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                 Utils.removeCallbacks(mRefreshSection);
                 getView().showError(getSignInService().isSigned() && (error == null || !Helpers.startsWith(error.getMessage(),"AuthError"))
                         ? new CategoryEmptyError(getContext(),error,true) {
-                            @Override public String getMessage() { return getContext().getString(R.string.touch_no_yt_lists); }
+                            @Override public String getMessage() { return getContext().getString(error == null ? R.string.touch_no_yt_lists : R.string.touch_yt_lists_failed); }
                         } : new SignInError(getContext()));
                 return;
             }

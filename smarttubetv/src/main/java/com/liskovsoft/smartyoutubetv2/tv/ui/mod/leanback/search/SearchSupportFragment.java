@@ -402,6 +402,9 @@ public class SearchSupportFragment extends Fragment {
         });
         mSearchSettingsOrbView.setOnOrbClickedListener(v -> onSearchSettingsClicked());
         if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())) {
+            mSearchTextEditor.setImeOptions(mSearchTextEditor.getImeOptions()
+                    | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                    | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
             View field = mSearchBar.findViewById(R.id.lb_search_bar_items);
             android.widget.RelativeLayout.LayoutParams lp = (android.widget.RelativeLayout.LayoutParams) field.getLayoutParams();
             lp.width = ViewGroup.LayoutParams.MATCH_PARENT;

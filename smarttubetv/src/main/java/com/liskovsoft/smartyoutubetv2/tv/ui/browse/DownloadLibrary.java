@@ -113,6 +113,9 @@ public final class DownloadLibrary extends LinearLayout {
         search.setTextColor(TabletTheme.of(host).text);
         search.setHintTextColor(TabletTheme.of(host).muted);
         search.setSingleLine();
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
         search.setMinHeight(dp(48));
         search.setText(position == null ? initial : position.query);
         filters.addView(search,new LayoutParams(0,-2,1));
@@ -165,8 +168,12 @@ public final class DownloadLibrary extends LinearLayout {
         pause = button(actions,R.string.pad_pause_jobs,() -> bulk(1));
         resume = button(actions,R.string.pad_resume_all,() -> bulk(3));
         retry = button(actions,R.string.pad_retry_jobs,() -> bulk(4));
-        eraseAll = button(actions,R.string.touch_erase_all,this::confirmEraseAll);
-        eraseAll.setTextColor(TabletTheme.of(host).light ? 0xffb3261e : 0xffff8279);
+        eraseAll = button(header,R.string.context_menu,this::libraryActions);
+        eraseAll.setText("⋮");
+        eraseAll.setContentDescription(str(R.string.context_menu));
+        eraseAll.setTextSize(22);
+        eraseAll.setPadding(0,0,0,0);
+        eraseAll.setLayoutParams(new LayoutParams(dp(48),dp(48)));
 
         RecyclerView grid = new RecyclerView(host);
         layout = new GridLayoutManager(host,1);
@@ -279,8 +286,15 @@ public final class DownloadLibrary extends LinearLayout {
         return titles;
     }
 
+    private void libraryActions() {
+        PopupMenu menu = new PopupMenu(host,eraseAll);
+        menu.getMenu().add(R.string.touch_erase_all);
+        menu.setOnMenuItemClickListener(item -> { confirmEraseAll(); return true; });
+        menu.show();
+    }
+
     private void confirmEraseAll() {
-        if (all.isEmpty()) return;
+        if (eraseAll.getVisibility() != VISIBLE || all.isEmpty()) return;
         String scope = DownloadLibraries.current(host);
         Set<String> keys = new LinkedHashSet<>();
         for (Card card : all) keys.add(card.key());
@@ -292,7 +306,8 @@ public final class DownloadLibrary extends LinearLayout {
                     android.content.Context context = host.getApplicationContext();
                     new Thread(() -> OfflineVideos.eraseDownloads(context,scope,keys),"Erase downloads").start();
                 }).show();
-        confirm.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(eraseAll.getCurrentTextColor());
+        confirm.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(TabletTheme.of(host).text);
+        confirm.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(TabletTheme.of(host).light ? 0xffb3261e : 0xffff8279);
     }
 
     private void confirmSelection(boolean keep) {
@@ -340,7 +355,7 @@ public final class DownloadLibrary extends LinearLayout {
         playlists.setText(selecting ? R.string.pad_add_list : R.string.pad_offline_lists);
         playlists.setEnabled(!selecting || !selected.isEmpty());
         protect.setVisibility(selecting && canKeep ? VISIBLE : GONE);
-        eraseAll.setVisibility(!selecting && !all.isEmpty() ? VISIBLE : GONE);
+        eraseAll.setVisibility(!selecting && term.isEmpty() && group <= 0 && !all.isEmpty() ? VISIBLE : GONE);
         delete.setVisibility(selecting ? VISIBLE : GONE);
         delete.setEnabled(!selected.isEmpty());
         delete.setText(str(R.string.tablet_delete)+" ("+selected.size()+")");
@@ -393,6 +408,7 @@ public final class DownloadLibrary extends LinearLayout {
             holder.check.setChecked(selected.contains(item.key()));
             holder.card.view.setContentDescription(item.title+" · "+(item.dueSoon ? item.cleanupLabel+" · " : "")+(selected.contains(item.key()) ?
                     str(android.R.string.ok) : OfflineVideos.statusLabel(host,item.status)));
+            com.liskovsoft.smartyoutubetv2.tv.util.TapGuard.install(holder.card.view);
             holder.card.view.setOnClickListener(v -> {
                 if (selecting) {
                     if (item.category() != 5) return;

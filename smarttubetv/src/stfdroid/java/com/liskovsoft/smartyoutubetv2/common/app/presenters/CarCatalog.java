@@ -61,7 +61,7 @@ final class CarCatalog {
     Page restore(String owner,String id) {
         Page result = new Page();
         boolean online = online();
-        for (Video video : CarSelections.lookup(context,owner,id)) {
+        for (Video video : CarSelections.lookup(context,owner,id,result)) {
             if (online || local(video.videoId) != null) result.add(video);
         }
         return result;
@@ -113,6 +113,8 @@ final class CarCatalog {
         final Set<String> hidden = new HashSet<>();
         boolean ranked, ordered, resumeOrder;
         String more;
+        // Preserve the issuing queue when restoring a cached selection with unavailable tracks.
+        String selectionKey;
         void trimFolders() {
             if (items.size() <= LIMIT) return;
             Page next = new Page();
@@ -216,6 +218,7 @@ final class CarCatalog {
             result.more = next.key;
             tracks = tracks.subList(0,LIMIT);
         }
+        result.selectionKey = page.selectionKey != null ? page.selectionKey : CarSelections.queueKey(owner,tracks);
         String library = DownloadLibraries.current(context);
         boolean history = LocalHistory.allowed(context);
         for (Video video : tracks) {
@@ -252,7 +255,7 @@ final class CarCatalog {
             extras.putInt("android.media.browse.CONTENT_STYLE_SINGLE_ITEM_HINT",
                     RESUME.equals(parent) || LISTEN.equals(parent) ? GRID : ROW);
             result.items.add(new MediaItem(new MediaDescriptionCompat.Builder()
-                    .setMediaId(CarSelections.key(owner,id))
+                    .setMediaId(CarSelections.key(result.selectionKey,id))
                     .setIconUri(CarArtwork.register(context, owner, file, video.getCardImageUrl(), id))
                     .setTitle(video.getTitle() == null ? id : video.getTitle())
                     .setSubtitle(subtitle).setExtras(extras).build(), MediaItem.FLAG_PLAYABLE));

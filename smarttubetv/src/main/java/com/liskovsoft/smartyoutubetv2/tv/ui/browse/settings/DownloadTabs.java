@@ -36,6 +36,7 @@ final class DownloadTabs extends LinearLayout {
     private final TabletTheme colors;
     private final TextView storage, all, videos, playlists, heading;
     private final LinearLayout filters, detail;
+    private final HorizontalScrollView filterStrip;
     private final View gridDock;
     private final boolean phone;
     private final Map<String,Card> files = new LinkedHashMap<>();
@@ -77,7 +78,9 @@ final class DownloadTabs extends LinearLayout {
         storage.setVisibility(phone ? VISIBLE : GONE);
         filters = new LinearLayout(host);
         filters.setGravity(Gravity.CENTER_VERTICAL);
-        addView(filters,-1,dp(54));
+        filterStrip = new HorizontalScrollView(host);
+        filterStrip.addView(filters,-2,-1);
+        addView(filterStrip,-1,dp(54));
         all = chip(filters,phone ? R.string.phone_all : R.string.touch_download_videos,() -> switchTab(false,false));
         videos = chip(filters,R.string.phone_saved,() -> switchTab(false,true));
         videos.setVisibility(phone ? VISIBLE : GONE);
@@ -92,6 +95,7 @@ final class DownloadTabs extends LinearLayout {
                                 else PlayerPanel.offlineLists(host,java.util.Collections.emptyList(),null);
                             }).show();
         });
+        link.setPadding(0,0,0,0);
         link.setText("⋮");
         link.setTextSize(22);
         link.setContentDescription(host.getString(R.string.phone_lists));
@@ -155,9 +159,10 @@ final class DownloadTabs extends LinearLayout {
         view.setGravity(Gravity.CENTER);
         view.setOnClickListener(v -> action.run());
         style(view,false);
-        if (android.os.Build.VERSION.SDK_INT >= 26)
-            view.setAutoSizeTextTypeUniformWithConfiguration(11,16,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
-        LayoutParams lp = phone ? new LayoutParams(0,-1,1) : new LayoutParams(dp(142),-1);
+        view.setSingleLine();
+        view.setPaddingRelative(dp(16),0,dp(16),0);
+        view.setMinWidth(dp(64));
+        LayoutParams lp = new LayoutParams(-2,-1);
         lp.setMarginEnd(dp(6));
         parent.addView(view,lp);
         return view;
@@ -251,7 +256,7 @@ final class DownloadTabs extends LinearLayout {
         if (groups.isEmpty()) browsing = false;
         if (!groups.containsKey(selected)) selected = null;
         playlists.setVisibility(groups.isEmpty() ? GONE : VISIBLE);
-        filters.setVisibility(phone || !groups.isEmpty() ? VISIBLE : GONE);
+        filterStrip.setVisibility(phone || !groups.isEmpty() ? VISIBLE : GONE);
         detail.setVisibility(selected != null ? VISIBLE : GONE);
         heading.setText(selected);
         list.setVisibility(phone || browsing ? VISIBLE : GONE);
@@ -283,6 +288,7 @@ final class DownloadTabs extends LinearLayout {
         final TextView title = text(16,true), channel=text(13,false), size=text(13,false), duration=text(12,true), menu=text(22,true);
         Row(LinearLayout row) {
             super(row);
+            com.liskovsoft.smartyoutubetv2.tv.util.TapGuard.install(row);
             row.setLayoutParams(new RecyclerView.LayoutParams(-1,-2));
             row.setPadding(0,dp(8),0,dp(8));
             row.setGravity(Gravity.CENTER_VERTICAL);

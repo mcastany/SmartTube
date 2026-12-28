@@ -668,4 +668,8 @@
     <string name="touch_lists_tab">Listas</string>
     <string name="touch_not_downloaded">Sin descargar</string>
     <string name="touch_download_videos">Vídeos</string>
+    <string name="touch_update_list">Actualizar</string>
+    <string name="touch_copy_list">Guardar copia</string>
+    <string name="touch_update_list_hint">¿Reemplazar el orden y el contenido de «%1$s»? Se conservarán los archivos descargados.</string>
+    <string name="touch_yt_lists_failed">No se pudieron cargar las listas de YouTube. Comprueba tu conexión y vuelve a intentarlo.</string>
 </resources>

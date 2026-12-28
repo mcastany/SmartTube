@@ -945,43 +945,53 @@ public final class OfflineVideos {
                 }
                 String size = estimate > 0 ? "≈ " + android.text.format.Formatter.formatFileSize(context, estimate)
                         : context.getString(R.string.pad_unknown_size);
-                new android.app.AlertDialog.Builder(activity)
+                String source = playlist.playlistId;
+                if (source == null && playlist.mediaItem != null) source = SavedPlaylists.id(playlist.mediaItem);
+                if (source != null && !source.isEmpty()) for (Video track : tracks) track.playlistId = source;
+                String original = DownloadedPlaylist.data(context);
+                String replace = DownloadedPlaylist.existing(original,source);
+                android.app.AlertDialog.Builder prompt = new android.app.AlertDialog.Builder(activity)
                         .setTitle(title)
-                        .setMessage(context.getString(R.string.touch_playlist_snapshot,tracks.size(),videos.size())
+                        .setMessage((replace == null ? "" : context.getString(R.string.touch_update_list_hint,replace)+"\n")
+                                + context.getString(R.string.touch_playlist_snapshot,tracks.size(),videos.size())
                                 + (skipped == 0 ? "" : "\n"+context.getString(R.string.touch_skipped_tracks,skipped))
                                 + (videos.isEmpty() ? "" : "\n" + context.getString(R.string.tablet_bulk_size, height, android.text.format.Formatter.formatFileSize(
                                 context, DownloadStorage.free(context))) + "\n" + size
                                 + (unknown == 0 ? "" : " · " + context.getString(R.string.pad_unknown_count,unknown))
                                 + "\n" + space(activity)))
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(videos.isEmpty() ? R.string.pad_save : R.string.tablet_download_one, (dialog, which) -> {
-                            if (!scope.equals(DownloadLibraries.current(context)) || !account.equals(ChannelDownloads.key(context)) || PrivateSession.active()) return;
-                            if (!DownloadedPlaylist.save(context,owner,title,tracks)) {
-                                message(context,context.getString(R.string.tablet_list_error));
-                                return;
+                        .setNegativeButton(android.R.string.cancel, null);
+                android.content.DialogInterface.OnClickListener save = (dialog, which) -> {
+                    if (!scope.equals(DownloadLibraries.current(context)) || !account.equals(ChannelDownloads.key(context)) || PrivateSession.active()) return;
+                    if (!DownloadedPlaylist.save(context,owner,title,tracks,original,replace,
+                            which == android.content.DialogInterface.BUTTON_NEUTRAL)) {
+                        message(context,context.getString(R.string.tablet_list_error));
+                        return;
+                    }
+                    if (videos.isEmpty()) {
+                        message(context,context.getString(R.string.saved_to_playlists));
+                        return;
+                    }
+                    notifications(activity);
+                    new Thread(() -> {
+                        int failed = 0;
+                        for (Video video : videos.values()) {
+                            if (!scope.equals(DownloadLibraries.current(context)) || !account.equals(ChannelDownloads.key(context))
+                                    || PrivateSession.active()) return;
+                            try {
+                                enqueue(context,video,height,false);
+                                if (!pending(context).contains(video.videoId) && !saved(context,video.videoId)) failed++;
+                            } catch (RuntimeException error) {
+                                android.util.Log.w("OfflineVideos","Playlist queue error: "+error.getClass().getSimpleName());
+                                failed++;
                             }
-                            if (videos.isEmpty()) {
-                                message(context,context.getString(R.string.saved_to_playlists));
-                                return;
-                            }
-                            notifications(activity);
-                            new Thread(() -> {
-                                int failed = 0;
-                                for (Video video : videos.values()) {
-                                    if (!scope.equals(DownloadLibraries.current(context)) || !account.equals(ChannelDownloads.key(context))
-                                            || PrivateSession.active()) return;
-                                    try {
-                                        enqueue(context,video,height,false);
-                                        if (!pending(context).contains(video.videoId) && !saved(context,video.videoId)) failed++;
-                                    } catch (RuntimeException error) {
-                                        android.util.Log.w("OfflineVideos","Playlist queue error: "+error.getClass().getSimpleName());
-                                        failed++;
-                                    }
-                                }
-                                message(context,failed == 0 ? context.getString(R.string.tablet_list_queued)
-                                        : context.getString(R.string.touch_skipped_tracks,failed));
-                            },"Playlist queue").start();
-                        }).show();
+                        }
+                        message(context,failed == 0 ? context.getString(R.string.tablet_list_queued)
+                                : context.getString(R.string.touch_skipped_tracks,failed));
+                    },"Playlist queue").start();
+                };
+                if (replace != null) prompt.setNeutralButton(R.string.touch_copy_list,save);
+                prompt.setPositiveButton(replace != null ? R.string.touch_update_list :
+                        videos.isEmpty() ? R.string.pad_save : R.string.tablet_download_one,save).show();
             });
         }, "Playlist reader").start();
     }

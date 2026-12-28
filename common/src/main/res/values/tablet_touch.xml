@@ -669,4 +669,8 @@
     <string name="touch_lists_tab">Playlists</string>
     <string name="touch_not_downloaded">Not downloaded</string>
     <string name="touch_download_videos">Videos</string>
+    <string name="touch_update_list">Update</string>
+    <string name="touch_copy_list">Save copy</string>
+    <string name="touch_update_list_hint">Replace the order and contents of “%1$s”? Downloaded files are kept.</string>
+    <string name="touch_yt_lists_failed">Could not load YouTube playlists. Check your connection and try again.</string>
 </resources>

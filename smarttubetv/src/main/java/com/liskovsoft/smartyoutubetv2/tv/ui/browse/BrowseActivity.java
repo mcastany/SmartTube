@@ -555,7 +555,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         android.widget.TextView action = title.findViewById(R.id.tablet_section_action);
         TabletTheme palette = TabletTheme.of(this);
         boolean phone = TabletUi.phone(this);
-        if (phone) attachPhoneHeader(heading);
+        attachPhoneHeader(heading);
         if (heading != null && getResources().getConfiguration().smallestScreenWidthDp < 600) {
             android.view.ViewGroup.MarginLayoutParams lp = (android.view.ViewGroup.MarginLayoutParams) heading.getLayoutParams();
             if (lp.getMarginStart() != 0) {

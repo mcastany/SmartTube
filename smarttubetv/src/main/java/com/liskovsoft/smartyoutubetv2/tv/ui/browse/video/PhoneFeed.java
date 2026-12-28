@@ -167,13 +167,14 @@ final class PhoneFeed extends RecyclerView {
         heading.setPaddingRelative(0,0,dp(14),0);
         androidx.core.view.ViewCompat.setAccessibilityHeading(heading,true);
         line.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-        if (row.getAdapter() instanceof com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter
+        if (row.getAdapter().size() > 1 && row.getAdapter() instanceof com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter
                 && getContext() instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity) {
             TextView all = label(getContext().getString(R.string.pad_all_row),14,true);
             all.setTextColor(colors.accent);
             all.setGravity(Gravity.CENTER);
             all.setMinWidth(dp(64));
             all.setContentDescription(title + " · " + all.getText());
+            com.liskovsoft.smartyoutubetv2.tv.util.TapGuard.install(all);
             all.setOnClickListener(v -> ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity)getContext())
                     .showShelf(title,(com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter)row.getAdapter()));
             all.setMinHeight(dp(48));
@@ -273,6 +274,7 @@ final class PhoneFeed extends RecyclerView {
         info.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
         labels.addView(label(video.getTitle(),compact ? 15 : 17,true));
         labels.addView(label(subtitle,13,false));
+        com.liskovsoft.smartyoutubetv2.tv.util.TapGuard.install(tile);
         tile.setOnClickListener(v -> BrowsePresenter.instance(context).onVideoItemClicked(video));
         tile.setOnLongClickListener(v -> {
             BrowsePresenter.instance(context).onVideoItemLongClicked(video);

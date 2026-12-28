@@ -156,7 +156,9 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         search.setTextSize(16);
         search.setBackground(null);
         search.setPadding(dp(16),dp(10),0,dp(10));
-        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
         field.addView(search,new LinearLayout.LayoutParams(0,-2,1));
         TextView clear = text("×",24,MUTED);
         clear.setGravity(Gravity.CENTER);
@@ -918,6 +920,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         row.setBackground(surface(active ? TabletTheme.of(host).selected : parent == categories ? TabletTheme.of(host).rail : SURFACE));
         androidx.core.view.ViewCompat.setScreenReaderFocusable(row,true);
         row.setFocusable(true);
+        com.liskovsoft.smartyoutubetv2.tv.util.TapGuard.install(row);
         row.setOnClickListener(v -> click.run());
         if (icon != 0) {
             ImageView image = new ImageView(host);

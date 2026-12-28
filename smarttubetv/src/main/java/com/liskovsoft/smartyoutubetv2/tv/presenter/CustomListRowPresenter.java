@@ -60,6 +60,8 @@ public class CustomListRowPresenter extends ListRowPresenter {
         holder.view.setVisibility(View.VISIBLE);
         Button toggle = header.findViewWithTag("home_fold");
         if (toggle != null) toggle.setVisibility(View.GONE);
+        View previousAction = header.findViewWithTag("phone_all");
+        if (previousAction != null) previousAction.setVisibility(View.GONE);
         ListRow row = (ListRow)item;
         ObjectAdapter adapter = row.getAdapter();
         if (!(adapter instanceof VideoGroupObjectAdapter) || row.getHeaderItem() == null) return;
@@ -68,9 +70,12 @@ public class CustomListRowPresenter extends ListRowPresenter {
         if (label == null && header instanceof android.widget.TextView) label = (android.widget.TextView)header;
         if (label == null) return;
         label.setTextColor(com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme.of(context).text);
-        label.setText(title + "    ›  " + context.getString(com.liskovsoft.smartyoutubetv2.tv.R.string.pad_all_row));
-        header.setContentDescription(label.getText());
-        if (header instanceof LinearLayout && context.getResources().getConfiguration().smallestScreenWidthDp < 600) {
+        label.setText(title);
+        label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(label,true);
+        header.setContentDescription(null);
+        header.setClickable(false);
+        if (header instanceof LinearLayout) {
             LinearLayout container = (LinearLayout) header;
             container.setOrientation(LinearLayout.HORIZONTAL);
             container.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -78,7 +83,6 @@ public class CustomListRowPresenter extends ListRowPresenter {
             container.setMinimumHeight(unit);
             container.getLayoutParams().width = android.view.ViewGroup.LayoutParams.MATCH_PARENT;
             label.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
-            label.setText(title);
             label.setMaxLines(2);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             label.setTextSize(17);
@@ -86,7 +90,9 @@ public class CustomListRowPresenter extends ListRowPresenter {
             if (all == null) {
                 all = new android.widget.TextView(context);
                 all.setTag("phone_all");
-                all.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                all.setMinimumHeight(unit);
+                all.setFocusable(true);
+                com.liskovsoft.smartyoutubetv2.tv.util.TapGuard.install(all);
                 all.setGravity(android.view.Gravity.CENTER);
                 all.setTextSize(14);
                 all.setTextColor(com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme.of(context).accent);
@@ -94,6 +100,11 @@ public class CustomListRowPresenter extends ListRowPresenter {
                 all.setText(context.getString(R.string.pad_all_row)+"  ›");
                 container.addView(all,1,new LinearLayout.LayoutParams(-2,-2));
             }
+            all.setVisibility(adapter.size() > 1 ? View.VISIBLE : View.GONE);
+            all.setContentDescription(context.getString(R.string.pad_all_row)+" "+title);
+            all.setOnClickListener(v ->
+                    ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity)context)
+                            .showShelf(title,(VideoGroupObjectAdapter)adapter));
         }
         if (header instanceof LinearLayout && BrowsePresenter.instance(context).isHomeSection()
                 && !((com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity)context).searching()) {
@@ -142,9 +153,7 @@ public class CustomListRowPresenter extends ListRowPresenter {
                 }
             });
         }
-        header.setOnClickListener(v ->
-                ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity)context)
-                        .showShelf(title,(VideoGroupObjectAdapter)adapter));
+
     }
 
     public CustomListRowPresenter() {

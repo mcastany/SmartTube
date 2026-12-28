@@ -52,6 +52,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         return com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs.instance(requireContext()).tabletAccountKey("search");
     }
     private LinearLayout feedback, filters;
+    private android.widget.ScrollView feedbackScroll;
     private enum ChipFocus { SCOPE, FILTER, SORT }
     private ChipFocus chipFocus = ChipFocus.SCOPE;
     private int scope, order, dateIndex, durationIndex;
@@ -215,12 +216,47 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
             ((androidx.leanback.widget.SearchBar)bar).setEditorColors(palette.text,palette.muted);
         }
         if (bar != null) bar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
-            if (b > 0 && params.topMargin != b) {
-                params.topMargin = b;
-                strip.setLayoutParams(params);
-            }
+            layoutSearch(bar,strip);
         });
+        if (bar != null) getView().addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> layoutSearch(bar,strip));
         drawFilters();
+    }
+
+    private void layoutSearch(View bar, HorizontalScrollView strip) {
+        if (getView() == null || bar.getBottom() <= 0 || getView().getWidth() == 0) return;
+        int width = getView().getWidth();
+        boolean compact = getResources().getConfiguration().screenHeightDp < 420 && width >= dp(520);
+        FrameLayout.LayoutParams field = (FrameLayout.LayoutParams)bar.getLayoutParams();
+        FrameLayout.LayoutParams chips = (FrameLayout.LayoutParams)strip.getLayoutParams();
+        if (compactResults != compact) {
+            compactResults = compact;
+            for (VideoGroupObjectAdapter adapter : mSearchGroupAdapters.values()) {
+                if (adapter.size() == 0) continue;
+                androidx.leanback.widget.Presenter current = adapter.getPresenter(adapter.get(0));
+                if (current == mCardPresenter || current == compactCards)
+                    adapter.setPresenterSelector(new androidx.leanback.widget.SinglePresenterSelector(
+                            compact ? compactCards : mCardPresenter));
+            }
+        }
+        int fieldWidth = compact ? Math.round(width * .62f) : -1;
+        if (field.width != fieldWidth) {
+            field.width = fieldWidth;
+            bar.setLayoutParams(field);
+        }
+        int start = compact ? fieldWidth : dp(getResources().getConfiguration().smallestScreenWidthDp < 600 ? 12 : 24);
+        int top = compact ? Math.max(0,bar.getBottom()-chips.height) : bar.getBottom();
+        if (chips.getMarginStart() != start || chips.topMargin != top) {
+            chips.setMarginStart(start);
+            chips.topMargin = top;
+            strip.setLayoutParams(chips);
+        }
+        if (getRowsSupportFragment() == null) return;
+        androidx.leanback.widget.VerticalGridView grid = getRowsSupportFragment().getVerticalGridView();
+        int inset = top + chips.height + dp(8);
+        if (grid != null && grid.getPaddingTop() != inset) {
+            grid.setWindowAlignmentOffset(inset);
+            grid.setPaddingRelative(grid.getPaddingStart(),inset,grid.getPaddingEnd(),grid.getPaddingBottom());
+        }
     }
 
     private void revealFilter() {
@@ -364,23 +400,26 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
     }
 
     private void positionFeedback(int bottom) {
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams)feedback.getLayoutParams();
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams)feedbackScroll.getLayoutParams();
+        bottom += dp(12);
         if (lp.topMargin != bottom) {
             lp.topMargin = bottom;
-            feedback.setLayoutParams(lp);
+            feedbackScroll.setLayoutParams(lp);
         }
     }
 
     @Override public void searchStatus(String query, boolean loading, boolean error) {
         if (!isTabletSearch() || getView() == null) return;
-        if (feedback == null || feedback.getParent() != getView()) {
+        if (feedbackScroll == null || feedbackScroll.getParent() != getView()) {
             feedback = new LinearLayout(requireContext());
             feedback.setOrientation(LinearLayout.VERTICAL);
-            if (getResources().getConfiguration().smallestScreenWidthDp < 600)
-                feedback.setPadding(dp(16),0,dp(16),0);
-            feedback.setGravity(android.view.Gravity.CENTER);
+            int inset = dp(getResources().getConfiguration().smallestScreenWidthDp < 600 ? 16 : 24);
+            feedback.setPadding(inset,0,inset,0);
+            feedback.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
             feedback.setAccessibilityLiveRegion(1);
-            ((FrameLayout)getView()).addView(feedback,new FrameLayout.LayoutParams(-1,-2,android.view.Gravity.CENTER));
+            feedbackScroll = new android.widget.ScrollView(requireContext());
+            feedbackScroll.addView(feedback,-1,-2);
+            ((FrameLayout)getView()).addView(feedbackScroll,new FrameLayout.LayoutParams(-1,-2,android.view.Gravity.TOP | android.view.Gravity.START));
             if (filters != null && filters.getParent() instanceof View) positionFeedback(((View)filters.getParent()).getBottom());
         }
         feedback.removeAllViews();
@@ -477,11 +516,14 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
     }
 
     @Override public void onDestroyView() {
+        feedbackScroll = null;
         feedback = null;
         filters = null;
         super.onDestroyView();
     }
     private String mNewQuery;
+    private final CompactResultPresenter compactCards = new CompactResultPresenter();
+    private boolean compactResults;
     private VideoCardPresenter mCardPresenter;
     private ShortsCardPresenter mShortsPresenter;
     private SearchData mSearchData;
@@ -514,6 +556,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
     private void setupEventListeners() {
         ItemViewLongPressedListener listener = new ItemViewLongPressedListener();
         mCardPresenter.setOnItemViewLongPressedListener(listener);
+        compactCards.setOnItemViewLongPressedListener(listener);
         mShortsPresenter.setOnItemViewLongPressedListener(listener);
         setSearchTagsLongPressListener(listener);
     }
@@ -856,7 +899,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         VideoGroupObjectAdapter existingAdapter = mSearchGroupAdapters.get(mediaGroupId);
 
         if (existingAdapter == null) {
-            VideoGroupObjectAdapter mediaGroupAdapter = new VideoGroupObjectAdapter(group, group.isShorts() ? mShortsPresenter : mCardPresenter);
+            VideoGroupObjectAdapter mediaGroupAdapter = new VideoGroupObjectAdapter(group, group.isShorts() ? mShortsPresenter : compactResults ? compactCards : mCardPresenter);
 
             mSearchGroupAdapters.put(mediaGroupId, mediaGroupAdapter);
             
