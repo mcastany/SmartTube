@@ -21,6 +21,18 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
             ComplexImageCardView card = (ComplexImageCardView) holder.view;
             card.enableTextAutoScroll(false);
             card.setTitleLinesNum(2);
+            android.widget.RelativeLayout image = card.findViewById(R.id.main_image_wrapper);
+            int size = Math.round(48 * context.getResources().getDisplayMetrics().density);
+            android.widget.ImageButton remove = new android.widget.ImageButton(context);
+            remove.setTag("remove_failed");
+            remove.setImageResource(android.R.drawable.ic_menu_delete);
+            remove.setColorFilter(android.graphics.Color.WHITE);
+            android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
+            circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            circle.setColor(0xe6282024);
+            remove.setBackground(new android.graphics.drawable.InsetDrawable(circle,size/8));
+            remove.setVisibility(android.view.View.GONE);
+            image.addView(remove,new android.widget.RelativeLayout.LayoutParams(size,size));
         }
         return holder;
     }
@@ -32,6 +44,8 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
         Pair<Integer, Integer> size = cardSize(context);
         view.setMainImageDimensions(size.first, size.second);
         styleTabletCard(view);
+        android.view.View remove = view.findViewWithTag("remove_failed");
+        if (remove != null) bindRemoval(remove,card);
         view.setTitleText(card.title);
         view.setContentText((card.dueSoon ? card.cleanupLabel+" · " : "") + (card.size.isEmpty() ? statusLabel(context, card.status) + (card.estimate.isEmpty() ? "" : " · " + card.estimate) : card.size + (card.tracks.isEmpty() ? "" : " · " + card.tracks)) + (card.channel.isEmpty() ? "" : " • " + card.channel));
         view.setBadgeText(card.kept ? "★ " + card.duration : card.duration);
@@ -49,6 +63,30 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
         });
     }
 
+    public static void bindRemoval(android.view.View remove,Card card) {
+        remove.setVisibility(card.failed() ? android.view.View.VISIBLE : android.view.View.GONE);
+        if (!card.failed()) {
+            remove.setOnClickListener(null);
+            return;
+        }
+        remove.setContentDescription(remove.getContext().getString(R.string.pad_remove,card.title));
+        remove.setOnClickListener(v -> confirmRemoval(v.getContext(),java.util.Collections.singletonList(card)));
+    }
+
+    public static void confirmRemoval(Context context,java.util.List<Card> failed) {
+        if (failed.isEmpty()) return;
+        new AlertDialog.Builder(context,R.style.TabletDialog)
+                .setTitle(context.getString(R.string.touch_remove_failed_prompt,failed.size()))
+                .setMessage(failed.size() == 1 ? failed.get(0).title : null)
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(R.string.touch_remove_failed,(dialog,which) -> {
+                    Context app = context.getApplicationContext();
+                    new Thread(() -> {
+                        for (Card card : failed) card.removeFailed(app);
+                    },"Remove failed downloads").start();
+                }).show();
+    }
+
     public static void showActions(Context context, Card card) {
             String action = card.active ? context.getString(R.string.tablet_cancel) : context.getString(R.string.tablet_delete);
             String[] options = card.canPrioritize() ? new String[]{context.getString(R.string.tablet_pause), context.getString(R.string.pad_prioritize), action}
@@ -57,6 +95,10 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
                     : new String[]{context.getString(R.string.tablet_details), context.getString(card.kept ? R.string.pad_unkeep : R.string.pad_keep), context.getString(R.string.tablet_selection), action};
             new AlertDialog.Builder(context).setTitle(card.title).setItems(options, (dialog, index) -> {
                 if (index == options.length - 1) {
+                    if (card.failed()) {
+                        confirmRemoval(context,java.util.Collections.singletonList(card));
+                        return;
+                    }
                     new AlertDialog.Builder(context)
                             .setTitle(card.active ? context.getString(R.string.tablet_cancel_prompt) : context.getString(R.string.tablet_delete_prompt))
                             .setMessage(card.title).setNegativeButton(context.getString(R.string.tablet_keep), null)

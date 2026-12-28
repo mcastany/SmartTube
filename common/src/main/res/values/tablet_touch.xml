@@ -678,4 +678,7 @@
     <string name="touch_repair_list">Download missing videos (%1$d)</string>
     <string name="touch_skip_missing">Unavailable videos skipped · %1$d</string>
     <string name="touch_repair_offline">Connect to the internet to download missing videos.</string>
+    <string name="touch_remove_failed">Remove failed</string>
+    <string name="touch_remove_failed_prompt">Remove failed downloads (%1$d)?</string>
+    <string name="touch_remove_all_failed">Remove all failed (%1$d)</string>
 </resources>

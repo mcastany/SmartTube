@@ -153,6 +153,7 @@ public class GridFragmentHelper {
             boolean shorts, android.view.View sideColumn, Enabled enabled) {
         if (!TabletUi.enabled(viewport.getContext())) return;
         grid.setColumnsFitViewport(true);
+        grid.setClipToPadding(true);
         Runnable fit = new Runnable() {
             int lastWidth, lastHeight;
 

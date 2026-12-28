@@ -402,6 +402,19 @@ public final class OfflineVideos {
             return active ? 1 : 4;
         }
 
+        public boolean failed() {
+            return category() == 4 && size.isEmpty();
+        }
+
+        public void removeFailed(Context context) {
+            synchronized (jobs) {
+                // A retry or completion may have replaced this card while the prompt was open.
+                if (!failed() || job.cancelled || !matchesBulk(4,job.active,job.waiting,job.paused)
+                        || !current(context) || jobs.get(key()) != job || file.exists() || saved(context,file.getName().replace(".mp4",""))) return;
+                remove(context);
+            }
+        }
+
         public boolean canPrioritize() {
             return job != null && job.worker == null && (active && "Queued".equals(status) || job.waiting && !paused);
         }

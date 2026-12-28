@@ -280,6 +280,28 @@ public class LibraryRecoveryTest {
         }
     }
 
+    @Test public void removeFailedKeepsPausedFilteredAndCompletedDownloads() throws Exception {
+        Context c = RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences pending = c.getSharedPreferences("offline_pending",0);
+        pending.edit().putString("paused","PFirst").putString("failed","FSecond")
+                .putString("other","UThird").putString("finished","FFourth").commit();
+        OfflineVideos.resumeWaiting(c);
+        java.io.File completed = new java.io.File(c.getDir("offline",0),"finished.mp4");
+        List<com.liskovsoft.smartyoutubetv2.common.app.models.data.SettingsItem> cards = OfflineVideos.library(c);
+        assertTrue(completed.createNewFile());
+        for (Object item : cards) if (item instanceof OfflineVideos.Card) {
+            OfflineVideos.Card card = (OfflineVideos.Card)item;
+            if (!card.key().equals("other.mp4")) card.removeFailed(c);
+        }
+        assertFalse(pending.contains("failed"));
+        assertTrue(pending.contains("paused"));
+        assertTrue(pending.contains("other"));
+        assertTrue(completed.isFile());
+        assertTrue(completed.delete());
+        OfflineVideos.eraseDownloads(c,DownloadLibraries.current(c),
+                new HashSet<>(Arrays.asList("paused.mp4","other.mp4","finished.mp4")));
+    }
+
     @Test public void eraseAllRemovesPausedAndFailedTransfersAfterRestart() {
         Context c = RuntimeEnvironment.getApplication();
         android.content.SharedPreferences pending = c.getSharedPreferences("offline_pending",0);

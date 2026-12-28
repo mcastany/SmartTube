@@ -554,6 +554,9 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         android.widget.TextView heading = title.findViewById(R.id.tablet_section_title);
         android.widget.TextView action = title.findViewById(R.id.tablet_section_action);
         TabletTheme palette = TabletTheme.of(this);
+        if (!(title.getBackground() instanceof android.graphics.drawable.ColorDrawable)
+                || ((android.graphics.drawable.ColorDrawable)title.getBackground()).getColor() != palette.background)
+            title.setBackgroundColor(palette.background);
         boolean phone = TabletUi.phone(this);
         attachPhoneHeader(heading);
         if (heading != null && getResources().getConfiguration().smallestScreenWidthDp < 600) {

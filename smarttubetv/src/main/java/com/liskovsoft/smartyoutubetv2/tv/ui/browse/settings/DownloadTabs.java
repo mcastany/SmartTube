@@ -36,7 +36,8 @@ final class DownloadTabs extends LinearLayout {
     private final TabletTheme colors;
     private final TextView storage, all, videos, playlists, heading;
     private final ImageButton repair;
-    private final LinearLayout filters, detail;
+    private final LinearLayout filters, detail, actions;
+    private final Button removeAllFailed;
     private final HorizontalScrollView filterStrip;
     private final View gridDock;
     private final boolean phone;
@@ -81,7 +82,31 @@ final class DownloadTabs extends LinearLayout {
         filters.setGravity(Gravity.CENTER_VERTICAL);
         filterStrip = new HorizontalScrollView(host);
         filterStrip.addView(filters,-2,-1);
-        addView(filterStrip,-1,dp(54));
+        actions = new LinearLayout(host);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        actions.addView(filterStrip,new LayoutParams(0,dp(54),1));
+        removeAllFailed = new Button(host,null,android.R.attr.borderlessButtonStyle);
+        removeAllFailed.setAllCaps(false);
+        removeAllFailed.setTextColor(colors.accent);
+        removeAllFailed.setMinHeight(dp(48));
+        removeAllFailed.setMaxLines(2);
+        removeAllFailed.setVisibility(GONE);
+        removeAllFailed.setOnClickListener(v -> {
+            List<Card> failed = new ArrayList<>();
+            for (Card card : rows) if (card.failed()) failed.add(card);
+            DownloadCardPresenter.confirmRemoval(host,failed);
+        });
+        actions.addView(removeAllFailed,-2,dp(54));
+        actions.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            if (r <= l) return;
+            boolean stack = phone && r-l < dp(480);
+            int orientation = stack ? VERTICAL : HORIZONTAL;
+            if (actions.getOrientation() == orientation) return;
+            actions.setOrientation(orientation);
+            filterStrip.setLayoutParams(new LayoutParams(stack ? -1 : 0,dp(54),stack ? 0 : 1));
+            removeAllFailed.setLayoutParams(new LayoutParams(stack ? -1 : -2,dp(54)));
+        });
+        addView(actions,-1,-2);
         all = chip(filters,phone ? R.string.phone_all : R.string.touch_download_videos,() -> switchTab(false,false));
         videos = chip(filters,R.string.phone_saved,() -> switchTab(false,true));
         videos.setVisibility(phone ? VISIBLE : GONE);
@@ -251,10 +276,11 @@ final class DownloadTabs extends LinearLayout {
         rows.clear();
         Map<String,Card> available = new LinkedHashMap<>();
         long bytes=0;
-        int ready=0;
+        int ready=0, failed=0;
         for (int i=0;i<library.size();i++) {
             if (!(library.get(i) instanceof Card)) continue;
             Card card=(Card)library.get(i);
+            if (card.failed()) failed++;
             if (!card.size.isEmpty()) {
                 bytes+=card.bytes;
                 ready++;
@@ -279,7 +305,11 @@ final class DownloadTabs extends LinearLayout {
         if (groups.isEmpty()) browsing = false;
         if (!groups.containsKey(selected)) selected = null;
         playlists.setVisibility(groups.isEmpty() ? GONE : VISIBLE);
+        boolean showRemoval = failed > 0 && !readyOnly && !browsing;
+        removeAllFailed.setVisibility(showRemoval ? VISIBLE : GONE);
+        if (showRemoval) removeAllFailed.setText(host.getString(R.string.touch_remove_all_failed,failed));
         filterStrip.setVisibility(phone || !groups.isEmpty() ? VISIBLE : GONE);
+        actions.setVisibility(phone || !groups.isEmpty() || showRemoval ? VISIBLE : GONE);
         detail.setVisibility(selected != null ? VISIBLE : GONE);
         heading.setText(selected);
         int missing = missingTracks().size();
@@ -289,7 +319,7 @@ final class DownloadTabs extends LinearLayout {
         if (!phone) {
             gridDock.setVisibility(browsing ? INVISIBLE : VISIBLE);
             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams)gridDock.getLayoutParams();
-            int offset = groups.isEmpty() ? 0 : dp(54);
+            int offset = actions.getVisibility() == GONE ? 0 : dp(54);
             if (lp.topMargin != offset) { lp.topMargin = offset; gridDock.setLayoutParams(lp); }
         }
         long free = DownloadStorage.free(host);
@@ -311,6 +341,7 @@ final class DownloadTabs extends LinearLayout {
 
     private final class Row extends RecyclerView.ViewHolder {
         final ImageView image = new ImageView(host);
+        final ImageButton remove = new ImageButton(host,null,android.R.attr.borderlessButtonStyle);
         final TextView title = text(16,true), channel=text(13,false), size=text(13,false), duration=text(12,true), menu=text(22,true);
         Row(LinearLayout row) {
             super(row);
@@ -338,12 +369,16 @@ final class DownloadTabs extends LinearLayout {
             info.addView(channel);
             info.addView(size);
             row.addView(info,new LayoutParams(0,-2,1));
+            remove.setImageResource(android.R.drawable.ic_menu_delete);
+            remove.setColorFilter(colors.accent);
+            row.addView(remove,dp(48),dp(48));
             menu.setText("⋮");
             menu.setGravity(Gravity.CENTER);
             menu.setContentDescription(host.getString(R.string.phone_more));
             row.addView(menu,dp(48),dp(60));
         }
         void playlist(String name) {
+            remove.setVisibility(GONE);
             List<Video> tracks = groups.get(name);
             int count = 0;
             Card cover = null;
@@ -372,6 +407,7 @@ final class DownloadTabs extends LinearLayout {
         }
 
         void track(Video video,int index) {
+            remove.setVisibility(GONE);
             Card file = files.get(video.videoId);
             if (file != null) {
                 bind(file);
@@ -395,6 +431,7 @@ final class DownloadTabs extends LinearLayout {
         }
 
         void bind(Card card) {
+            DownloadCardPresenter.bindRemoval(remove,card);
             itemView.setAlpha(1f);
             menu.setVisibility(VISIBLE);
             Glide.with(image).load(card.thumbnail).centerCrop().error(R.drawable.card_placeholder).into(image);

@@ -42,7 +42,7 @@ public final class DownloadLibrary extends LinearLayout {
     private final Button clearFilters;
     private final EditText search;
     private final Spinner status;
-    private final Button select, delete, eraseAll, protect, playlists, order, pause, retry, resume;
+    private final Button select, delete, eraseAll, protect, playlists, order, pause, retry, resume, removeFailed;
     private final ProgressBar usage;
     private boolean selecting;
     static final class Position {
@@ -168,6 +168,11 @@ public final class DownloadLibrary extends LinearLayout {
         pause = button(actions,R.string.pad_pause_jobs,() -> bulk(1));
         resume = button(actions,R.string.pad_resume_all,() -> bulk(3));
         retry = button(actions,R.string.pad_retry_jobs,() -> bulk(4));
+        removeFailed = button(actions,R.string.touch_remove_failed,() -> {
+            List<Card> failed = new ArrayList<>();
+            for (Card card : matches) if (card.failed()) failed.add(card);
+            DownloadCardPresenter.confirmRemoval(host,failed);
+        });
         eraseAll = button(header,R.string.context_menu,this::libraryActions);
         eraseAll.setText("⋮");
         eraseAll.setContentDescription(str(R.string.context_menu));
@@ -344,6 +349,9 @@ public final class DownloadLibrary extends LinearLayout {
         Set<String> existing = new HashSet<>();
         for (Card card : all) if (card.category() == 5) existing.add(card.key());
         selected.retainAll(existing);
+        boolean hasFailure = false;
+        for (Card card : matches) if (card.failed()) { hasFailure = true; break; }
+        removeFailed.setVisibility(hasFailure && !selecting ? VISIBLE : GONE);
         select.setVisibility(visible.isEmpty() && !selecting ? GONE : VISIBLE);
         select.setText(selecting ? android.R.string.cancel : R.string.tablet_select);
         boolean canKeep = false;

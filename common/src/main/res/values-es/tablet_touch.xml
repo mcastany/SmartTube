@@ -677,4 +677,7 @@
     <string name="touch_repair_list">Descargar videos pendientes (%1$d)</string>
     <string name="touch_skip_missing">Videos no disponibles omitidos · %1$d</string>
     <string name="touch_repair_offline">Conéctate a internet para descargar los videos pendientes.</string>
+    <string name="touch_remove_failed">Quitar fallidas</string>
+    <string name="touch_remove_failed_prompt">¿Quitar descargas fallidas (%1$d)?</string>
+    <string name="touch_remove_all_failed">Quitar todas las fallidas (%1$d)</string>
 </resources>
