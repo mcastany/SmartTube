@@ -25,7 +25,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     private PlayerView video;
     private android.support.v4.media.session.MediaSessionCompat session;
     private com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector connector;
-    private boolean playingWhileLocked;
+    private boolean keptInBackground;
     private TabletTransport toolbar;
     private final Video item = new Video();
     private final Runnable hide = () -> {
@@ -317,9 +317,11 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     @Override protected void onStop() {
         if (player != null) {
             save();
-            playingWhileLocked = !isFinishing() && Build.VERSION.SDK_INT >= 21 && PlaybackNotice.locked(this);
+            // Keep media controls authoritative while away, including a pause from the lock screen.
+            keptInBackground = !isFinishing() && !isChangingConfigurations() && accessible()
+                    && (session != null || (Build.VERSION.SDK_INT >= 21 && PlaybackNotice.locked(this)));
             resume = player.getPlayWhenReady();
-            if (!playingWhileLocked) player.setPlayWhenReady(false);
+            if (!keptInBackground) player.setPlayWhenReady(false);
         }
         super.onStop();
     }
@@ -328,8 +330,8 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         super.onStart();
         if (!accessible()) { finish(); return; }
         if (player != null) {
-            if (!playingWhileLocked) player.setPlayWhenReady(resume);
-            playingWhileLocked = false;
+            if (!keptInBackground) player.setPlayWhenReady(resume);
+            keptInBackground = false;
             reveal();
         }
     }
