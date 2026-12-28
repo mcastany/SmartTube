@@ -240,7 +240,25 @@ public class LibraryRecoveryTest {
                 Collections.singleton("second"));
         assertEquals(2,available.size());
         assertEquals(1,available.get("Trip").size());
+        String raw = DownloadedPlaylist.data(context);
+        List<String> choices = DownloadedPlaylist.matchingLists(raw,"PLsame");
+        assertEquals(Arrays.asList("Trip","Trip (2)"),choices);
+        assertTrue(DownloadedPlaylist.save(context,owner,"Trip",Collections.singletonList(a),
+                raw,choices.get(1),false));
+        org.json.JSONObject updated = new org.json.JSONObject(DownloadedPlaylist.data(context));
+        assertEquals("first",Video.fromString(updated.getJSONArray("Trip (2)").getString(0)).videoId);
+        assertEquals("second",Video.fromString(updated.getJSONArray("Trip").getString(0)).videoId);
         assertEquals("first",available.get("Trip (2)").get(1).videoId);
+    }
+
+    @Test public void libraryDeadlineKeepsPagesAndReportsTimeoutOnlyBeforeFirstResult() {
+        java.util.concurrent.TimeUnit ms = java.util.concurrent.TimeUnit.MILLISECONDS;
+        SavedPlaylists.bounded(Observable.just("first").concatWith(Observable.never()),250,ms)
+                .test().awaitDone(2,java.util.concurrent.TimeUnit.SECONDS).assertResult("first");
+        SavedPlaylists.bounded(Observable.never(),100,ms)
+                .test().awaitDone(2,java.util.concurrent.TimeUnit.SECONDS).assertError(java.util.concurrent.TimeoutException.class);
+        SavedPlaylists.bounded(Observable.empty(),500,ms)
+                .test().awaitDone(2,java.util.concurrent.TimeUnit.SECONDS).assertResult();
     }
 
     @Test public void failedFallbackIsDifferentFromEmptyLibrary() {

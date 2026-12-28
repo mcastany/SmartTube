@@ -673,4 +673,9 @@
     <string name="touch_copy_list">Save copy</string>
     <string name="touch_update_list_hint">Replace the order and contents of “%1$s”? Downloaded files are kept.</string>
     <string name="touch_yt_lists_failed">Could not load YouTube playlists. Check your connection and try again.</string>
+    <string name="touch_choose_copy">Choose the copy to update. Downloaded files will be kept.</string>
+    <string name="touch_library_changed">The library changed. Select a track again.</string>
+    <string name="touch_repair_list">Download missing videos (%1$d)</string>
+    <string name="touch_skip_missing">Unavailable videos skipped · %1$d</string>
+    <string name="touch_repair_offline">Connect to the internet to download missing videos.</string>
 </resources>

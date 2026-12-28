@@ -966,7 +966,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                 Video source = state.video;
                 if (source == null || source.videoId == null || !seen.add(source.videoId)
                         || source.isLive || source.isUpcoming || source.isShorts
-                        || !TabletPolicy.unfinished(state.positionMs, state.durationMs)) continue;
+                        || !TabletPolicy.showInContinueWatching(state.positionMs, state.durationMs)) continue;
                 // State.equals compares only the video, so capture progress and displayed metadata too.
                 snapshot.add(Arrays.asList(source.videoId, state.positionMs, state.durationMs, source.title,
                         String.valueOf(source.secondTitle), source.cardImageUrl, source.author, source.badge));

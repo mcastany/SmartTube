@@ -61,7 +61,13 @@ public final class DownloadedPlaylist {
     // Older snapshots already contain playlist IDs when YouTube supplied them.
     // Never infer identity from the display name alone.
     static String existing(String raw,String source) {
-        if (raw == null || source == null || source.isEmpty()) return null;
+        List<String> names = matchingLists(raw,source);
+        return names.isEmpty() ? null : names.get(0);
+    }
+
+    static List<String> matchingLists(String raw,String source) {
+        List<String> names = new ArrayList<>();
+        if (raw == null || source == null || source.isEmpty()) return names;
         try {
             JSONObject lists = new JSONObject(raw);
             for (Iterator<String> it = lists.keys();it.hasNext();) {
@@ -73,10 +79,10 @@ public final class DownloadedPlaylist {
                     Video item = Video.fromString(entries.optString(i));
                     if (item == null || !source.equals(item.playlistId)) { same = false; break; }
                 }
-                if (same) return name;
+                if (same) names.add(name);
             }
         } catch (JSONException ignored) { }
-        return null;
+        return names;
     }
 
     static boolean save(Context context,String owner,String title,List<Video> tracks,

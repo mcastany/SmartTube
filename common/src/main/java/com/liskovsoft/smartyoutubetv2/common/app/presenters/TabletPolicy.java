@@ -49,6 +49,10 @@ public final class TabletPolicy {
                 || name.equalsIgnoreCase("Seguir viendo");
     }
 
+    public static boolean showInContinueWatching(long positionMs,long durationMs) {
+        return unfinished(positionMs,durationMs) && durationMs-positionMs >= 10_000;
+    }
+
     public static boolean unfinished(long positionMs, long durationMs) {
         return durationMs > 0 && positionMs >= 10_000 && positionMs < durationMs * .95;
     }

@@ -672,4 +672,9 @@
     <string name="touch_copy_list">Guardar copia</string>
     <string name="touch_update_list_hint">¿Reemplazar el orden y el contenido de «%1$s»? Se conservarán los archivos descargados.</string>
     <string name="touch_yt_lists_failed">No se pudieron cargar las listas de YouTube. Comprueba tu conexión y vuelve a intentarlo.</string>
+    <string name="touch_choose_copy">Elige la copia que quieres actualizar. Se conservarán los archivos descargados.</string>
+    <string name="touch_library_changed">La biblioteca cambió. Vuelve a seleccionar un video.</string>
+    <string name="touch_repair_list">Descargar videos pendientes (%1$d)</string>
+    <string name="touch_skip_missing">Videos no disponibles omitidos · %1$d</string>
+    <string name="touch_repair_offline">Conéctate a internet para descargar los videos pendientes.</string>
 </resources>

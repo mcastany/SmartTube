@@ -95,6 +95,9 @@ public class TabletPolicyTest {
     }
 
     @Test public void resumeNeedsAValidPositionAndDuration() {
+        assertFalse(TabletPolicy.showInContinueWatching(22000,25000));
+        assertTrue(TabletPolicy.showInContinueWatching(15000,25000));
+        assertFalse(TabletPolicy.showInContinueWatching(960000,1000000));
         assertFalse(TabletPolicy.unfinished(9000, 100000));
         assertFalse(TabletPolicy.unfinished(12000, -1));
         assertTrue(TabletPolicy.unfinished(10000, 100000));

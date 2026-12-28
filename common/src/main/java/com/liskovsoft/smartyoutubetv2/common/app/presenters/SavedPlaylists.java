@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 /** Read the signed-in library, including saved lists that cannot be edited by this account. */
 public final class SavedPlaylists {
     private SavedPlaylists() {}
+    private static final int LIBRARY_TIMEOUT_SECONDS = 15;
 
     private static boolean present(String text) { return text != null && !text.isEmpty(); }
 
@@ -56,7 +57,25 @@ public final class SavedPlaylists {
 
     // Worker thread only. Keep successful sources when another shelf is unavailable.
     public static List<MediaItem> load(ContentService service) {
-        return load(service,new LinkedHashMap<>(),() -> {});
+        List<MediaItem> result = new ArrayList<>();
+        SavedPlaylists.<MediaGroup>library(emitter -> stream(service,emitter))
+                .blockingForEach(page -> {
+                    for (MediaItem item : page.getMediaItems()) result.add(((Card)item).source);
+                });
+        return result;
+    }
+
+    // One deadline across TV, web and continuation requests, independent of page count.
+    // Keep all pages already delivered. An empty successful response is not a timeout.
+    static <T> Observable<T> bounded(Observable<T> source,long limit,TimeUnit unit) {
+        return Observable.defer(() -> {
+            java.util.concurrent.atomic.AtomicBoolean expired = new java.util.concurrent.atomic.AtomicBoolean();
+            Observable<Long> deadline = Observable.timer(limit,unit).doOnNext(t -> expired.set(true));
+            return source.subscribeOn(io.reactivex.schedulers.Schedulers.io()).takeUntil(deadline)
+                    .switchIfEmpty(Observable.defer(() -> expired.get()
+                            ? Observable.error(new java.util.concurrent.TimeoutException("Playlist library"))
+                            : Observable.empty()));
+        });
     }
 
     private static List<MediaItem> load(ContentService service,Map<String,MediaItem> result,Runnable publish) {
@@ -66,6 +85,7 @@ public final class SavedPlaylists {
             primary = service.getPlaylistsObserve().timeout(8,TimeUnit.SECONDS).blockingFirst();
             collect(service,primary,false,result,publish);
         } catch (RuntimeException error) { failure = error; }
+        if (Thread.currentThread().isInterrupted()) return new ArrayList<>(result.values());
         if (result.isEmpty() && service == YouTubeServiceManager.instance().getContentService()
                 && YouTubeServiceManager.instance().getSignInService().isSigned()) {
             if (!WebPlaylists.read(result,publish) && failure == null)
@@ -112,7 +132,23 @@ public final class SavedPlaylists {
     }
 
     static Observable<MediaGroup> grid(ContentService service) {
-        return RxHelper.create(emitter -> stream(service,emitter));
+        return observeLibrary(output -> stream(service,output));
+    }
+
+    private static <T> Observable<T> library(io.reactivex.ObservableOnSubscribe<T> read) {
+        return bounded(Observable.create(emitter -> {
+            try {
+                read.subscribe(emitter);
+            } catch (Exception failure) {
+                // A cancelled network request can still return after the deadline.
+                emitter.tryOnError(failure);
+            }
+        }),LIBRARY_TIMEOUT_SECONDS,TimeUnit.SECONDS);
+    }
+
+    private static <T> Observable<T> observeLibrary(io.reactivex.ObservableOnSubscribe<T> read) {
+        return RxHelper.create(output -> output.setDisposable(library(read)
+                .subscribe(output::onNext,output::tryOnError,output::onComplete)));
     }
 
     static void stream(ContentService service,io.reactivex.ObservableEmitter<MediaGroup> emitter) {
@@ -153,28 +189,30 @@ public final class SavedPlaylists {
     }
 
     static Observable<List<MediaGroup>> rows(ContentService service) {
-        return RxHelper.create(emitter -> {
-            boolean[] emitted = {false};
-            Set<String> published = new HashSet<>();
-            Map<String,MediaItem> lists = new LinkedHashMap<>();
-            final RuntimeException[] rowError = {null};
-            load(service,lists,() -> {
-                for (Map.Entry<String,MediaItem> entry : lists.entrySet()) {
-                    if (emitter.isDisposed()) return;
-                    if (!published.add(entry.getKey())) continue;
-                    MediaItem item = entry.getValue();
-                    try {
-                        MediaGroup row = videos(service,item);
-                        if (row == null || row.isEmpty()) continue;
-                        if (row instanceof BaseMediaGroup) ((BaseMediaGroup)row).setTitle(item.getTitle());
-                        if (row instanceof YouTubeMediaGroup) ((YouTubeMediaGroup)row).setTitle(item.getTitle());
-                        emitter.onNext(Collections.singletonList(row));
-                        emitted[0] = true;
-                    } catch (RuntimeException error) { rowError[0] = error; }
-                }
-            });
-            if (rowError[0] != null && !emitted[0]) emitter.tryOnError(rowError[0]);
-            else emitter.onComplete();
+        return observeLibrary(output -> streamRows(service,output));
+    }
+
+    private static void streamRows(ContentService service,io.reactivex.ObservableEmitter<List<MediaGroup>> emitter) {
+        boolean[] emitted = {false};
+        Set<String> published = new HashSet<>();
+        Map<String,MediaItem> lists = new LinkedHashMap<>();
+        final RuntimeException[] rowError = {null};
+        load(service,lists,() -> {
+            for (Map.Entry<String,MediaItem> entry : lists.entrySet()) {
+                if (emitter.isDisposed()) return;
+                if (!published.add(entry.getKey())) continue;
+                MediaItem item = entry.getValue();
+                try {
+                    MediaGroup row = videos(service,item);
+                    if (row == null || row.isEmpty()) continue;
+                    if (row instanceof BaseMediaGroup) ((BaseMediaGroup)row).setTitle(item.getTitle());
+                    if (row instanceof YouTubeMediaGroup) ((YouTubeMediaGroup)row).setTitle(item.getTitle());
+                    emitter.onNext(Collections.singletonList(row));
+                    emitted[0] = true;
+                } catch (RuntimeException error) { rowError[0] = error; }
+            }
         });
+        if (rowError[0] != null && !emitted[0]) emitter.tryOnError(rowError[0]);
+        else emitter.onComplete();
     }
 }

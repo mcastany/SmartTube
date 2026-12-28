@@ -461,18 +461,23 @@ public final class FloatingVideo extends FrameLayout {
         int height = dp(typing ? 48 : 68);
         int rail = com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.railWidth(host,w,h);
         int bottomInset = rail > 0 ? 0 : dp(64);
-        originalBottom = bottomInset;
+        boolean compact = rail == 0 && w >= dp(520) && getResources().getConfiguration().screenHeightDp < 420
+                && host instanceof com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletNavigationActivity;
+        if (host instanceof com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity)
+            ((com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity)host).reserveMiniControls(compact ? dp(208) : 0);
+        if (compact) height = dp(64);
+        originalBottom = compact && typing ? 0 : bottomInset;
         View content = host.findViewById(android.R.id.content);
-        content.setPaddingRelative(content.getPaddingStart(),content.getPaddingTop(),content.getPaddingEnd(),bottomInset+height);
+        content.setPaddingRelative(content.getPaddingStart(),content.getPaddingTop(),content.getPaddingEnd(),compact ? originalBottom : bottomInset+height);
         setBackgroundColor(0xff212126);
         LayoutParams frame = (LayoutParams)getLayoutParams();
         if (frame == null) return;
-        frame.width = w - rail;
+        frame.width = compact ? dp(208) : w - rail;
         frame.height = height;
         setLayoutParams(frame);
-        setX(decor.getLayoutDirection() == LAYOUT_DIRECTION_RTL ? 0 : rail);
-        // The overlay already fits inside the IME-resized content.
-        setY(h-height-bottomInset);
+        setX(decor.getLayoutDirection() == LAYOUT_DIRECTION_RTL ? 0 : compact ? w-frame.width : rail);
+        // Share the navigation strip on short screens. Keep playback alive while typing.
+        setY(compact ? (typing ? h : h-height) : h-height-bottomInset);
         for (View v : new View[]{previous,next,queue,restore,count,videoMode}) v.setVisibility(GONE);
         surface.setVisibility(audioOnly || typing ? INVISIBLE : VISIBLE);
         LayoutParams thumb = new LayoutParams(dp(96),dp(54),Gravity.START|Gravity.CENTER_VERTICAL);
@@ -489,7 +494,7 @@ public final class FloatingVideo extends FrameLayout {
         audioTitle.setMaxLines(typing ? 1 : 2);
         audioTitle.setTextSize(14);
         audioTitle.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
-        audioTitle.setVisibility(VISIBLE);
+        audioTitle.setVisibility(compact && !audioOnly ? GONE : VISIBLE);
         LayoutParams toggle = new LayoutParams(dp(48),dp(48),Gravity.END|Gravity.CENTER_VERTICAL);
         toggle.setMarginEnd(dp(48));
         play.setLayoutParams(toggle);
@@ -502,6 +507,8 @@ public final class FloatingVideo extends FrameLayout {
     private void undock() {
         if (!docked) return;
         docked = false;
+        if (host instanceof com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity)
+            ((com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity)host).reserveMiniControls(0);
         View content = host.findViewById(android.R.id.content);
         content.setPaddingRelative(content.getPaddingStart(),content.getPaddingTop(),content.getPaddingEnd(),originalBottom);
         originalBottom = -1;

@@ -671,6 +671,7 @@ public final class OfflineVideos {
             if (name.matches("[a-zA-Z0-9_-]+[.]mp4") && DownloadLibraries.visible(context,name) && DownloadStorage.file(context,name).isFile()) files.add(name);
         }
         if (files.isEmpty()) { message(context,context.getString(R.string.tablet_empty)); return; }
+        if (files.size() < videos.size()) message(context,context.getString(R.string.touch_skip_missing,videos.size()-files.size()));
         Intent intent = new Intent(context,OfflinePlayer.class).putExtra("file",files.remove(0));
         if (!(context instanceof android.app.Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Video first = videos.get(0);
@@ -734,6 +735,50 @@ public final class OfflineVideos {
 
     public static void configureTransfer(Context context,int preset,int bandwidth) {
         prefs(context).edit().putInt("preset",preset).putInt("bandwidth",bandwidth).apply();
+    }
+
+    public static void repair(android.app.Activity activity,List<Video> missing) {
+        if (missing.isEmpty()) return;
+        if (PrivateSession.active()) { message(activity,activity.getString(R.string.pad_private_save)); return; }
+        if (localOnly(activity) || disconnected(activity)) {
+            message(activity,activity.getString(R.string.touch_repair_offline));
+            return;
+        }
+        Context context = activity.getApplicationContext();
+        String scope = DownloadLibraries.current(context);
+        String owner = DownloadedPlaylist.owner(context);
+        String snapshot = DownloadedPlaylist.data(context);
+        int[] heights = qualities();
+        String[] labels = new String[heights.length];
+        for (int i=0;i<heights.length;i++) labels[i] = heights[i]+"p";
+        new android.app.AlertDialog.Builder(activity,R.style.TabletDialog)
+                .setTitle(activity.getString(R.string.touch_repair_list,missing.size())+"\n"+space(activity))
+                .setNegativeButton(android.R.string.cancel,null)
+                .setItems(labels,(dialog,index) -> {
+                    if (!scope.equals(DownloadLibraries.current(context)) || !owner.equals(DownloadedPlaylist.owner(context))
+                            || !java.util.Objects.equals(snapshot,DownloadedPlaylist.data(context)) || PrivateSession.active()) {
+                        message(context,context.getString(R.string.touch_library_changed));
+                        return;
+                    }
+                    if (disconnected(context) || localOnly(context)) {
+                        message(context,context.getString(R.string.touch_repair_offline));
+                        return;
+                    }
+                    notifications(activity);
+                    new Thread(() -> {
+                        int failed = 0;
+                        for (Video item : missing) {
+                            if (!scope.equals(DownloadLibraries.current(context)) || !owner.equals(DownloadedPlaylist.owner(context))
+                                    || PrivateSession.active() || localOnly(context)) return;
+                            try {
+                                if (!saved(context,item.videoId)) enqueue(context,item,heights[index],false);
+                                if (!saved(context,item.videoId) && !pending(context).contains(item.videoId)) failed++;
+                            } catch (RuntimeException error) { failed++; }
+                        }
+                        message(context,failed == 0 ? context.getString(R.string.tablet_list_queued)
+                                : context.getString(R.string.touch_skipped_tracks,failed));
+                    },"Repair offline playlist").start();
+                }).show();
     }
 
     public static void save(Context activity, Video video) {
@@ -949,10 +994,13 @@ public final class OfflineVideos {
                 if (source == null && playlist.mediaItem != null) source = SavedPlaylists.id(playlist.mediaItem);
                 if (source != null && !source.isEmpty()) for (Video track : tracks) track.playlistId = source;
                 String original = DownloadedPlaylist.data(context);
-                String replace = DownloadedPlaylist.existing(original,source);
+                List<String> copies = DownloadedPlaylist.matchingLists(original,source);
+                String replace = copies.isEmpty() ? null : copies.get(0);
+                int[] selection = {0};
                 android.app.AlertDialog.Builder prompt = new android.app.AlertDialog.Builder(activity)
                         .setTitle(title)
-                        .setMessage((replace == null ? "" : context.getString(R.string.touch_update_list_hint,replace)+"\n")
+                        .setMessage((copies.size() > 1 ? context.getString(R.string.touch_choose_copy)+"\n" :
+                                replace == null ? "" : context.getString(R.string.touch_update_list_hint,replace)+"\n")
                                 + context.getString(R.string.touch_playlist_snapshot,tracks.size(),videos.size())
                                 + (skipped == 0 ? "" : "\n"+context.getString(R.string.touch_skipped_tracks,skipped))
                                 + (videos.isEmpty() ? "" : "\n" + context.getString(R.string.tablet_bulk_size, height, android.text.format.Formatter.formatFileSize(
@@ -960,9 +1008,21 @@ public final class OfflineVideos {
                                 + (unknown == 0 ? "" : " · " + context.getString(R.string.pad_unknown_count,unknown))
                                 + "\n" + space(activity)))
                         .setNegativeButton(android.R.string.cancel, null);
+                if (copies.size() > 1) {
+                    android.widget.Spinner picker = new android.widget.Spinner(activity);
+                    picker.setAdapter(new android.widget.ArrayAdapter<>(activity,
+                            android.R.layout.simple_spinner_dropdown_item,copies));
+                    picker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                        public void onItemSelected(android.widget.AdapterView<?> parent,android.view.View v,int index,long id) {
+                            selection[0] = index;
+                        }
+                        public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+                    });
+                    prompt.setView(picker);
+                }
                 android.content.DialogInterface.OnClickListener save = (dialog, which) -> {
                     if (!scope.equals(DownloadLibraries.current(context)) || !account.equals(ChannelDownloads.key(context)) || PrivateSession.active()) return;
-                    if (!DownloadedPlaylist.save(context,owner,title,tracks,original,replace,
+                    if (!DownloadedPlaylist.save(context,owner,title,tracks,original,copies.isEmpty() ? null : copies.get(selection[0]),
                             which == android.content.DialogInterface.BUTTON_NEUTRAL)) {
                         message(context,context.getString(R.string.tablet_list_error));
                         return;

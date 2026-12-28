@@ -415,6 +415,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     }
     private ArrayObjectAdapter mRowsAdapter;
     private ListRowPresenter mRowPresenter;
+    private final com.liskovsoft.smartyoutubetv2.tv.ui.search.tags.CompactResultPresenter chapterCards =
+            new com.liskovsoft.smartyoutubetv2.tv.ui.search.tags.CompactResultPresenter();
     private VideoCardPresenter mCardPresenter;
     private ShortsCardPresenter mShortsPresenter;
     private Map<Integer, VideoGroupObjectAdapter> mVideoGroupAdapters;
@@ -1155,6 +1157,18 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         if (com.liskovsoft.smartyoutubetv2.tv.util.TabletUi.enabled(requireContext())
                 && mRowsSupportFragment != null && mRowsSupportFragment.getVerticalGridView() != null) {
             mRowsSupportFragment.getVerticalGridView().setPreserveTouchScroll(true);
+            androidx.leanback.widget.VerticalGridView rows = mRowsSupportFragment.getVerticalGridView();
+            int originalTop = rows.getPaddingTop();
+            boolean originalClip = rows.getClipToPadding();
+            rows.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+                if (!isAdded() || mRowsSupportFragment == null || mRowsSupportFragment.getVerticalGridView() != rows) return;
+                boolean suggestions = touchRows() && isSuggestionsShown();
+                int top = suggestions ? Math.max(originalTop,Math.round(76*getResources().getDisplayMetrics().density)) : originalTop;
+                if (rows.getPaddingTop() != top) {
+                    rows.setClipToPadding(suggestions || originalClip);
+                    rows.setPaddingRelative(rows.getPaddingStart(),top,rows.getPaddingEnd(),rows.getPaddingBottom());
+                }
+            });
             mRowsSupportFragment.getVerticalGridView().addOnScrollListener(rowScroll);
         }
     }
@@ -1889,7 +1903,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
             HeaderItem rowHeader = new HeaderItem(group.getTitle());
             int videoGroupId = group.getId(); // Create unique int from category.
 
-            VideoGroupObjectAdapter videoGroupAdapter = new VideoGroupObjectAdapter(group, group.isShorts() ? mShortsPresenter : mCardPresenter);
+            VideoGroupObjectAdapter videoGroupAdapter = new VideoGroupObjectAdapter(group,
+                    group.isChapters() && touchRows() ? chapterCards : group.isShorts() ? mShortsPresenter : mCardPresenter);
 
             mVideoGroupAdapters.put(videoGroupId, videoGroupAdapter);
 

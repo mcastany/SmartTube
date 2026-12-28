@@ -55,6 +55,14 @@ public class VideoRowsFragment extends MultipleRowsFragment {
         return frame;
     }
 
+    public boolean onlyResume() {
+        if (getAdapter() == null || getAdapter().size() != 1 || !isAdded()) return false;
+        Object row = getAdapter().get(0);
+        if (!(row instanceof androidx.leanback.widget.ListRow)) return false;
+        androidx.leanback.widget.HeaderItem header = ((androidx.leanback.widget.ListRow)row).getHeaderItem();
+        return header != null && getString(com.liskovsoft.smartyoutubetv2.tv.R.string.tablet_continue).equals(header.getName());
+    }
+
     public void phoneHome(boolean home) {
         if (phoneFeed == null || getVerticalGridView() == null) return;
         if (home && isEmpty()) {

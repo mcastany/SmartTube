@@ -820,7 +820,12 @@ public class PlaybackActivity extends LeanbackActivity {
                 float scale = Math.max(1,getResources().getConfiguration().fontScale);
                 boolean showChapters = width >= dp(470) && !mPlaybackFragment.chapters().isEmpty();
                 chapters.setVisibility(showChapters ? 0 : 8);
-                int budget = width - (showChapters ? dp(112) : 0);
+                int chapterWidth = Math.min(dp(240),Math.max(dp(112),width/3));
+                if (chapters.getLayoutParams().width != chapterWidth) {
+                    chapters.getLayoutParams().width = chapterWidth;
+                    chapters.requestLayout();
+                }
+                int budget = width - (showChapters ? chapterWidth : 0);
                 speed.setVisibility(budget >= dp(560) && scale < 1.4f ? android.view.View.VISIBLE : android.view.View.GONE);
                 captions.setVisibility(budget >= dp(490) && scale < 1.6f ? android.view.View.VISIBLE : android.view.View.GONE);
                 int count = PlayerPanel.queueSize();

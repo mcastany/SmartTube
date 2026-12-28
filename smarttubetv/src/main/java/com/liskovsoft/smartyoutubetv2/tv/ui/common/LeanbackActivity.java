@@ -201,6 +201,11 @@ public abstract class LeanbackActivity extends MotherActivity {
 
     private LinearLayout touchBar;
 
+    public void reserveMiniControls(int width) {
+        if (touchBar != null && touchBar.getPaddingEnd() != width)
+            touchBar.setPaddingRelative(0,0,width,0);
+    }
+
     protected final boolean hitsTouchBar(android.view.MotionEvent event) {
         if (touchBar == null || !touchBar.isShown()) return false;
         android.graphics.Rect bounds = new android.graphics.Rect();
@@ -226,7 +231,7 @@ public abstract class LeanbackActivity extends MotherActivity {
             View.OnLayoutChangeListener resize = (v, l, t, r, b, ol, ot, or, ob) -> {
                 int width = TabletUi.railWidth(this,r-l,b-t);
                 boolean rail = width > 0;
-                int height = rail ? 0 : dp(64);
+                int height = rail || bar.getVisibility() != View.VISIBLE ? 0 : dp(64);
                 bar.setOrientation(rail ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
                 FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) bar.getLayoutParams();
                 if (params.width != (rail ? width : -1)) {
@@ -235,6 +240,20 @@ public abstract class LeanbackActivity extends MotherActivity {
                 }
                 content.setPaddingRelative(start + width, content.getPaddingTop(), content.getPaddingEnd(), bottom + height);
             };
+            decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+                if (bar.getOrientation() == LinearLayout.VERTICAL) return;
+                android.view.WindowInsets insets = android.os.Build.VERSION.SDK_INT >= 23 ? decor.getRootWindowInsets() : null;
+                boolean compact = getResources().getConfiguration().screenHeightDp < 420;
+                boolean ime = android.os.Build.VERSION.SDK_INT >= 30 && insets != null
+                        ? insets.isVisible(android.view.WindowInsets.Type.ime())
+                        : decor.getRootView().getHeight()-decor.getHeight() > dp(130);
+                int visibility = compact && ime ? View.INVISIBLE : View.VISIBLE;
+                if (bar.getVisibility() != visibility) {
+                    bar.setVisibility(visibility);
+                    content.setPaddingRelative(content.getPaddingStart(),content.getPaddingTop(),
+                            content.getPaddingEnd(),bottom+(visibility == View.VISIBLE ? dp(64) : 0));
+                }
+            });
             decor.addOnLayoutChangeListener(resize);
             resize.onLayoutChange(decor, 0, 0, decor.getWidth(), decor.getHeight(), 0, 0, 0, 0);
             return;

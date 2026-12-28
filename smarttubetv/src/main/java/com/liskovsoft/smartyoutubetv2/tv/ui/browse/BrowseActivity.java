@@ -574,6 +574,29 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         }
         boolean downloads = f.isSection(OfflineVideos.SECTION);
         boolean home = f.isSection(MediaGroup.TYPE_HOME);
+        if (heading != null && action != null && heading.getParent() instanceof android.widget.LinearLayout) {
+            android.widget.LinearLayout row = (android.widget.LinearLayout)heading.getParent();
+            View links = row.findViewWithTag("guest_discover");
+            boolean discover = home && guest && !phone && !f.isShowingHeaders() && !PrivateSession.active()
+                    && title.getWidth() > dp(680) && !OfflineVideos.localOnly(this)
+                    && f.getMainFragment() instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.VideoRowsFragment
+                    && ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.VideoRowsFragment) f.getMainFragment()).onlyResume();
+            if (links == null && discover) {
+                android.widget.LinearLayout shortcuts = new android.widget.LinearLayout(this);
+                shortcuts.setTag("guest_discover");
+                for (int id : new int[]{R.string.title_search,R.string.tablet_downloads}) {
+                    android.widget.Button button = new android.widget.Button(this,null,android.R.attr.borderlessButtonStyle);
+                    button.setText(id);
+                    button.setAllCaps(false);
+                    button.setTextColor(palette.accent);
+                    button.setOnClickListener(v -> navigate(id == R.string.title_search ? SEARCH : OfflineVideos.SECTION));
+                    shortcuts.addView(button,-2,dp(48));
+                }
+                row.addView(shortcuts,row.indexOfChild(action)+1,new android.widget.LinearLayout.LayoutParams(-2,-2));
+                links = shortcuts;
+            }
+            if (links != null) links.setVisibility(discover ? View.VISIBLE : View.GONE);
+        }
         if (phone && f.getMainFragment() instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.VideoRowsFragment)
             ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.VideoRowsFragment) f.getMainFragment()).phoneHome(home);
         boolean local = f.isSection(MediaGroup.TYPE_USER_PLAYLISTS);
