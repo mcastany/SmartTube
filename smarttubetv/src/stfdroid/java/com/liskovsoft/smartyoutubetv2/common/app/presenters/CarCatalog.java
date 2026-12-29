@@ -50,6 +50,7 @@ final class CarCatalog {
     static final String ROOT = "root", RESUME = "resume", SUBS = "subscriptions",
             LISTS = "lists", DOWNLOADS = "downloads";
     static final int LIMIT = 50;
+    private static final String MUSIC="download_music", FAVORITES="download_favorites";
     private static final String RECENT = "downloads_recent", ALPHA = "downloads_title", PARTIAL = "downloads_unfinished";
 
     static int matchRank(String title, String query) {
@@ -181,7 +182,8 @@ final class CarCatalog {
             android.content.SharedPreferences prefs = DownloadLibraries.state(context,DownloadLibraries.current(context));
             for (Iterator<Video> it = page.tracks.iterator(); it.hasNext();) {
                 String id = it.next().videoId;
-                String name = id+".mp4";
+                String name = DownloadKey.preferred(context,id,true);
+                if (name == null) name = id+".mp4";
                 VideoStateService.State state = states.get(id);
                 long saved = state == null ? 0 : state.timestamp;
                 long completed = prefs.getLong(name+".completed",0);
@@ -285,12 +287,17 @@ final class CarCatalog {
     }
 
     private File local(String id) {
-        String name = id + ".mp4";
+        String name = DownloadKey.preferred(context,id,true);
+        if (name == null) return null;
         File file = DownloadStorage.file(context, name);
         return DownloadLibraries.visible(context, name) && file.isFile() ? file : null;
     }
 
     private void downloads(Page page, String query, boolean unfinishedOnly) {
+        downloads(page,query,unfinishedOnly,null);
+    }
+
+    private void downloads(Page page,String query,boolean unfinishedOnly,String section) {
         String library = DownloadLibraries.current(context);
         List<File> files = new ArrayList<>();
         for (File root : DownloadStorage.roots(context)) {
@@ -302,11 +309,15 @@ final class CarCatalog {
             String name = file.getName();
             if (!file.isFile() || !DownloadLibraries.visible(context, name, library)) continue;
             if (unfinishedOnly && DownloadLibraries.state(context, library).getInt(name + ".position", 0) <= 0) continue;
-            String title = context.getSharedPreferences("offline", 0).getString(name, name);
-            if (query != null && !title.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))) continue;
-            Video video = Video.from(name.substring(0, name.length() - 4));
+            MusicTags tags = context.getSharedPreferences("offline",0).getBoolean(name+".audioOnly",false)
+                    ? AudioLibrary.tags(context,name) : null;
+            String title = tags == null ? context.getSharedPreferences("offline", 0).getString(name,name) : tags.title;
+            if ((MUSIC.equals(section) || FAVORITES.equals(section)) && tags==null) continue;
+            if (FAVORITES.equals(section) && !AudioLibrary.favorite(context,name)) continue;
+            if (query != null && !(title+" "+(tags==null ? "" : tags.artist+" "+tags.album)).toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))) continue;
+            Video video = Video.from(DownloadKey.source(name));
             video.title = title;
-            video.author = new OfflineMetadata(context, name).data.optString("Channel", null);
+            video.author = tags == null ? new OfflineMetadata(context,name).data.optString("Channel",null) : tags.artist;
             page.add(video);
         }
     }
@@ -403,13 +414,17 @@ final class CarCatalog {
             if (query != null && page.tracks.isEmpty() && network) suggestions(page);
         } else if (LISTEN.equals(parent)) {
             suggestions(page);
-        } else if (DOWNLOADS.equals(parent) || RECENT.equals(parent) || ALPHA.equals(parent) || PARTIAL.equals(parent)) {
+        } else if (MUSIC.equals(parent) || FAVORITES.equals(parent) || DOWNLOADS.equals(parent) || RECENT.equals(parent) || ALPHA.equals(parent) || PARTIAL.equals(parent)) {
             boolean unfinished = PARTIAL.equals(parent);
             if (unfinished && !LocalHistory.allowed(context)) return page;
-            downloads(page, null, unfinished);
+            downloads(page, null, unfinished,parent);
             page.ordered = true;
-            if (DOWNLOADS.equals(parent) && page.tracks.size() > LIMIT) {
+            if (DOWNLOADS.equals(parent) && !page.tracks.isEmpty()) {
                 Page sections = new Page();
+                sections.folder(MUSIC,context.getString(R.string.audio_tab),null);
+                sections.folder(FAVORITES,context.getString(R.string.music_favorites),null);
+                sections.folder(LISTS,context.getString(R.string.car_lists),null);
+
                 if (LocalHistory.allowed(context)) sections.folder(PARTIAL,context.getString(R.string.car_unfinished),null);
                 sections.folder(RECENT,context.getString(R.string.car_recent),null);
                 sections.folder(ALPHA,context.getString(R.string.car_alphabetical),null);
@@ -486,22 +501,24 @@ final class CarCatalog {
     static final class Source {
         final MediaSource media;
         final boolean downloaded;
-        Source(MediaSource media, boolean downloaded) {
+        final String filename;
+        Source(MediaSource media, String filename) {
             this.media = media;
-            this.downloaded = downloaded;
+            this.filename = filename;
+            this.downloaded = filename != null;
         }
     }
 
     Source resolve(Video video) {
         File file = local(video.videoId);
         if (file != null) return new Source(new ProgressiveMediaSource.Factory(
-                new DefaultDataSourceFactory(context, "SmartTube")).createMediaSource(Uri.fromFile(file)), true);
+                new DefaultDataSourceFactory(context, "SmartTube")).createMediaSource(Uri.fromFile(file)), file.getName());
         if (!online()) return null;
         MediaItemFormatInfo info = YouTubeServiceManager.instance().getMediaItemService().getFormatInfo(video.videoId);
         if (info == null || !video.videoId.equals(info.getVideoId())) return null;
         ExoMediaSourceFactory factory = new ExoMediaSourceFactory(context);
-        if (info.containsDashFormats()) return new Source(factory.fromDashFormatInfo(info), false);
-        if (info.containsSabrFormats()) return new Source(factory.fromSabrFormatInfo(info), false);
+        if (info.containsDashFormats()) return new Source(factory.fromDashFormatInfo(info), null);
+        if (info.containsSabrFormats()) return new Source(factory.fromSabrFormatInfo(info), null);
         return null;
     }
 }

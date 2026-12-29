@@ -92,6 +92,13 @@ final class SettingsPages {
 
     private void downloads() {
         AppDialogPresenter presenter = AppDialogPresenter.instance(host);
+        android.content.SharedPreferences playback = host.getSharedPreferences("tablet_ui",0);
+        presenter.appendSingleSwitch(UiOptionItem.from(text(R.string.offline_background),text(R.string.offline_background_hint),
+                o -> playback.edit().putBoolean("offlineBackground",o.isSelected()).apply(),playback.getBoolean("offlineBackground",true)));
+        presenter.appendSingleSwitch(UiOptionItem.from(text(R.string.offline_lock),
+                o -> playback.edit().putBoolean("offlineLock",o.isSelected()).apply(),playback.getBoolean("offlineLock",true)));
+        presenter.appendSingleSwitch(UiOptionItem.from(text(R.string.music_restart),
+                o -> playback.edit().putBoolean("restartSongs",o.isSelected()).apply(),playback.getBoolean("restartSongs",false)));
         boolean personal = DownloadLibraries.personal(host);
         presenter.appendSingleSwitch(UiOptionItem.from(text(R.string.pad_personal_downloads),
                 text(personal ? R.string.pad_personal_detail : R.string.pad_shared_detail),o -> {

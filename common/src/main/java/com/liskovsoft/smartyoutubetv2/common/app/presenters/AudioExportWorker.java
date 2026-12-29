@@ -1,0 +1,221 @@
+package com.liskovsoft.smartyoutubetv2.common.app.presenters;
+
+import android.app.*;
+import android.content.*;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.DocumentsContract;
+import android.widget.Toast;
+import androidx.core.app.NotificationCompat;
+import androidx.work.*;
+import com.liskovsoft.smartyoutubetv2.common.R;
+import java.io.*;
+import java.util.*;
+import org.json.JSONArray;
+
+/** Persist a batch outside WorkManager's input-size limit. Each completed document is checkpointed. */
+public final class AudioExportWorker extends Worker {
+    private static final String CHANNEL = "audio_exports";
+    private static final int NOTICE = 41012;
+    private static final Object LOCK = new Object();
+    private final Context app;
+    private final SharedPreferences job;
+    private final Map<String,Uri> folders = new HashMap<>();
+    private boolean foreground;
+    private long started;
+    private int initial;
+    private String library;
+
+    public AudioExportWorker(Context context,WorkerParameters params) {
+        super(context,params);
+        app=getApplicationContext();
+        job=state(app);
+    }
+
+    private static SharedPreferences state(Context c) { return c.getSharedPreferences(CHANNEL,0); }
+
+    static void start(Context c,Uri tree,List<String> files,String owner,String album,int arrangement,boolean skip) {
+        if (files.isEmpty() || !DownloadLibraries.current(c).equals(owner)) return;
+        SharedPreferences state=state(c);
+        if (state.contains("active")) {
+            show(c,c.getString(R.string.export_busy));
+            return;
+        }
+        try {
+            c.getContentResolver().takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (SecurityException denied) {
+            show(c,c.getString(R.string.export_permission));
+            return;
+        }
+        String id=UUID.randomUUID().toString();
+        state.edit().clear().putString("active",id).putString("owner",owner).putString("tree",tree.toString())
+                .putString("files",new JSONArray(files).toString()).putString("album",album).putInt("layout",arrangement)
+                .putBoolean("skip",skip).apply();
+        schedule(c,id);
+        show(c,c.getString(R.string.audio_exporting));
+    }
+
+    private static void schedule(Context c,String id) {
+        WorkManager.getInstance(c).enqueueUniqueWork("export-"+id,ExistingWorkPolicy.KEEP,new OneTimeWorkRequest.Builder(AudioExportWorker.class)
+                .setInputData(new Data.Builder().putString("batch",id).build()).build());
+    }
+
+    public static boolean pending(Activity host) {
+        SharedPreferences state=state(host);
+        String owner=DownloadLibraries.current(host);
+        if (!owner.equals(state.getString("owner",null))) return false;
+        if (state.contains("active")) {
+            schedule(host,state.getString("active",""));
+            new AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.audio_export)
+                    .setMessage(state.getString("status",host.getString(R.string.audio_exporting)))
+                    .setNegativeButton(android.R.string.ok,null)
+                    .setPositiveButton(R.string.export_stop,(d,i)->state.edit().putBoolean("cancel",true).apply()).show();
+            return true;
+        }
+        Set<String> failed=state.getStringSet("failed",Collections.emptySet());
+        if (failed.isEmpty()) return false;
+        ArrayList<String> files=new ArrayList<>(failed);
+        String[] names=new String[files.size()];
+        boolean[] selected=new boolean[files.size()];
+        Arrays.fill(selected,true);
+        for (int i=0;i<names.length;i++) names[i]=AudioLibrary.tags(host,files.get(i)).title;
+        new AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.pad_retry_jobs)
+                .setMultiChoiceItems(names,selected,(d,i,checked)->selected[i]=checked)
+                .setNegativeButton(R.string.export_dismiss,(d,i)->state.edit().remove("failed").apply())
+                .setPositiveButton(R.string.tablet_retry,(d,i)->{
+                    if (!owner.equals(DownloadLibraries.current(host))) return;
+                    for (int j=selected.length-1;j>=0;j--) if (!selected[j]) files.remove(j);
+                    AudioExport.choose(host,files);
+                }).show();
+        return true;
+    }
+
+    static void show(Context c,String text) {
+        new android.os.Handler(c.getMainLooper()).post(()->Toast.makeText(c,text,Toast.LENGTH_LONG).show());
+    }
+    String album() { return job.getString("album",""); }
+    boolean cancelled() {
+        return isStopped() || job.getBoolean("cancel",false) || !library.equals(DownloadLibraries.current(app));
+    }
+    private void update(int done,int total) {
+        String status=app.getString(R.string.audio_exporting)+" "+done+" / "+total;
+        if (done>initial) {
+            long seconds=(android.os.SystemClock.elapsedRealtime()-started)*(total-done)/(done-initial)/1000;
+            if (seconds>1) status+=" · ≈ "+android.text.format.DateUtils.formatElapsedTime(seconds);
+        }
+        job.edit().putString("status",status).apply();
+        NotificationManager manager=(NotificationManager)app.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT>=26) manager.createNotificationChannel(new NotificationChannel(CHANNEL,
+                app.getString(R.string.audio_export),NotificationManager.IMPORTANCE_LOW));
+        Intent cancel=new Intent(app,Cancel.class).putExtra("batch",job.getString("active",""));
+        Notification notice=new NotificationCompat.Builder(app,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_upload)
+                .setContentTitle(app.getString(R.string.audio_exporting)).setContentText(status).setOnlyAlertOnce(true)
+                .setOngoing(true).setProgress(total,done,false).addAction(0,app.getString(R.string.export_stop),
+                        PendingIntent.getBroadcast(app,NOTICE,cancel,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE)).build();
+        try {
+            if (!foreground) {
+                setForegroundAsync(new ForegroundInfo(NOTICE,notice,Build.VERSION.SDK_INT>=29 ?
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC : 0)).get();
+                foreground=true;
+            } else manager.notify(NOTICE,notice);
+        } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        catch (Exception denied) { android.util.Log.w("AudioExport","Progress notification unavailable"); }
+    }
+
+    public static final class Cancel extends BroadcastReceiver {
+        @Override public void onReceive(Context c,Intent intent) {
+            String id=intent.getStringExtra("batch");
+            if (id!=null && id.equals(state(c).getString("active",null))) state(c).edit().putBoolean("cancel",true).apply();
+        }
+    }
+
+    private Uri child(Uri tree,Uri parent,String name) {
+        Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,DocumentsContract.getDocumentId(parent));
+        try (android.database.Cursor cursor=app.getContentResolver().query(children,new String[]{
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME},null,null,null)) {
+            if (cursor==null) throw new IllegalStateException();
+            while (cursor.moveToNext()) if (name.equalsIgnoreCase(cursor.getString(1)))
+                return DocumentsContract.buildDocumentUriUsingTree(tree,cursor.getString(0));
+        }
+        return null;
+    }
+
+    Uri folder(Uri tree,MusicTags tags) throws IOException {
+        Uri parent=DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree));
+        int layout=job.getInt("layout",0);
+        String group=layout==1 ? tags.artist : layout==2 ? tags.album : "";
+        if (group.isEmpty()) return parent;
+        String label=AudioExport.filename("",group,"Audio");
+        label=label.substring(0,label.length()-4);
+        if (label.equals(".") || label.equals("..")) return parent;
+        if (folders.containsKey(label)) return folders.get(label);
+        Uri dir=child(tree,parent,label);
+        if (dir==null) dir=DocumentsContract.createDocument(app.getContentResolver(),parent,DocumentsContract.Document.MIME_TYPE_DIR,label);
+        if (dir==null) throw new IOException();
+        folders.put(label,dir);
+        return dir;
+    }
+
+    boolean skip(Uri tree,Uri parent,String name) {
+        return job.getBoolean("skip",false) && child(tree,parent,name)!=null;
+    }
+
+    void created(Uri target) throws IOException {
+        if (!job.edit().putString("partial",target.toString()).commit()) throw new IOException();
+    }
+
+    private void cleanup() {
+        String partial=job.getString("partial",null);
+        if (partial!=null) {
+            try { DocumentsContract.deleteDocument(app.getContentResolver(),Uri.parse(partial)); }
+            catch (Exception ignored) {}
+            job.edit().remove("partial").commit();
+        }
+    }
+
+    @Override public Result doWork() {
+        synchronized (LOCK) {
+            String id=getInputData().getString("batch");
+            if (id==null || !id.equals(job.getString("active",null))) return Result.success();
+            library=job.getString("owner","");
+            Uri tree=Uri.parse(job.getString("tree",""));
+            Set<String> failed=new LinkedHashSet<>(job.getStringSet("failed",Collections.emptySet()));
+            started=android.os.SystemClock.elapsedRealtime();
+            initial=job.getInt("done",0);
+            File temp=new File(app.getCacheDir(),"audio-export-"+id+".m4a");
+            try {
+                cleanup();
+                JSONArray files=new JSONArray(job.getString("files","[]"));
+                int done=initial;
+                for (;done<files.length();done++) {
+                    if (cancelled()) break;
+                    update(done,files.length());
+                    String key=files.getString(done);
+                    boolean ok=AudioExport.copy(app,tree,key,library,this,temp);
+                    if (!ok) {
+                        cleanup();
+                        if (cancelled()) break;
+                        failed.add(key);
+                    }
+                    if (!job.edit().remove("partial").putInt("done",done+1)
+                            .putStringSet("failed",new HashSet<>(failed)).commit()) return Result.retry();
+                }
+                if (isStopped()) return Result.retry();
+                if (done<files.length()) {
+                    for (int i=done;i<files.length();i++) failed.add(files.getString(i));
+                    job.edit().putStringSet("failed",new HashSet<>(failed)).commit();
+                }
+                if (library.equals(DownloadLibraries.current(app)))
+                    show(app,app.getString(R.string.audio_export_result,files.length()-failed.size(),files.length())
+                            +(failed.isEmpty() ? "" : " · "+app.getString(R.string.pad_retry_jobs)));
+            } catch (org.json.JSONException malformed) {
+                show(app,app.getString(R.string.pad_transfer_error));
+            } finally { temp.delete(); }
+            try { app.getContentResolver().releasePersistableUriPermission(tree,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION); }
+            catch (SecurityException ignored) {}
+            job.edit().remove("active").remove("files").remove("tree").commit();
+            return Result.success();
+        }
+    }
+}

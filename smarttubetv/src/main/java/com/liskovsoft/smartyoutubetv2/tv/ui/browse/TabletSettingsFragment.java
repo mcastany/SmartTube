@@ -141,6 +141,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         boolean phone = getResources().getConfiguration().smallestScreenWidthDp < 600;
         int gutter = dp(phone ? 14 : 18);
         root.setPadding(gutter,dp(phone ? 70 : 78),gutter,dp(12));
+        BrowseActivity.insetBelowHeader(host,root,dp(8));
         root.setFocusableInTouchMode(true);
         root.requestFocus();
         navigation = column();

@@ -106,6 +106,14 @@ final class ProfilePage extends ScrollView implements AppDialogPresenter.PageHos
             detail.setTextIsSelectable(true);
             identity.addView(detail);
         }
+        if (account == null) {
+            identity.addView(label(host.getString(R.string.profile_guest),16,TabletTheme.of(host).muted));
+            layout.removeView(controls);
+            layout.addView(controls,0);
+        }
+        TextView activityTitle = label(host.getString(R.string.profile_activity),18,TabletTheme.of(host).text);
+        activityTitle.setPaddingRelative(dp(12),dp(20),0,dp(8));
+        identity.addView(activityTitle);
         if (account!=null && host instanceof BrowseActivity &&
                 !com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(host).isChildModeEnabled()) {
             Button subscriptions = new Button(host,null,android.R.attr.borderlessButtonStyle);
@@ -173,6 +181,19 @@ final class ProfilePage extends ScrollView implements AppDialogPresenter.PageHos
             resume.setAllCaps(false);
             resume.setOnClickListener(v -> receive());
             identity.addView(resume,-1,-2);
+        }
+        for (int i=identity.indexOfChild(activityTitle)+1;i<identity.getChildCount();i++) {
+            View v = identity.getChildAt(i);
+            if (!(v instanceof Button)) continue;
+            Button action = (Button)v;
+            action.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            action.setPaddingRelative(dp(16),dp(8),dp(16),dp(8));
+            action.setMinHeight(dp(52));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(14));
+            bg.setColor(TabletTheme.of(host).surface);
+            action.setBackground(new RippleDrawable(ColorStateList.valueOf(TabletTheme.of(host).ripple),bg,null));
+            ((LinearLayout.LayoutParams)action.getLayoutParams()).bottomMargin=dp(6);
         }
         controls.addView(label(host.getString(R.string.pad_waiting_account),16,TabletTheme.of(host).muted));
     }

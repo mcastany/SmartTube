@@ -64,7 +64,7 @@ public final class DownloadWorker extends Worker {
 
     @Override public Result doWork() {
         id = getInputData().getString("video");
-        if (id == null || !id.matches("[A-Za-z0-9_-]+")) return Result.failure();
+        if (id == null || !DownloadKey.valid(id)) return Result.failure();
         synchronized (TRANSFER) {
             if (isStopped() || delay(getApplicationContext()) > 0) return Result.retry();
             String first = OfflineVideos.nextTransfer(getApplicationContext(),id);

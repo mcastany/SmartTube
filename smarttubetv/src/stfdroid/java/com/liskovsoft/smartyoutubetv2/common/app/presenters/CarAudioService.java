@@ -265,7 +265,7 @@ public final class CarAudioService extends MediaBrowserServiceCompat {
                 main.removeCallbacks(expire);
                 player.setPlayWhenReady(true);
                 if (!player.getPlayWhenReady()) paused();
-            } else if (queue != null) play(queue, index);
+            } else if (queue != null) play(queue,index,true);
             else onPlayFromSearch("", null);
         }
         @Override public void onPause() {
@@ -279,10 +279,22 @@ public final class CarAudioService extends MediaBrowserServiceCompat {
             }
         }
         @Override public void onStop() { stop(0); }
-        @Override public void onSkipToNext() { play(queue, index + 1); }
-        @Override public void onSkipToPrevious() { play(queue, index - 1); }
+        @Override public void onSkipToNext() { advance(false); }
+        @Override public void onSetRepeatMode(int mode) {
+            session.setRepeatMode(mode);
+        }
+        @Override public void onSetShuffleMode(int mode) {
+            session.setShuffleMode(mode);
+        }
+        @Override public void onSkipToPrevious() {
+            if (index > 0) play(queue,index-1,false);
+            else if (!previousPages.isEmpty() && queue != null && valid()) {
+                Page previous = previousPages.pop();
+                play(previous,previous.tracks.size()-1,false);
+            }
+        }
         @Override public void onSkipToQueueItem(long id) {
-            if (id >= 0 && id < Integer.MAX_VALUE) play(queue, (int) id);
+            if (id >= 0 && id < Integer.MAX_VALUE) play(queue, (int) id,false);
         }
         @Override public void onRewind() {
             if (player != null) onSeekTo(player.getCurrentPosition() - 15000);
@@ -291,6 +303,12 @@ public final class CarAudioService extends MediaBrowserServiceCompat {
             if (player != null) onSeekTo(player.getCurrentPosition() + 15000);
         }
         @Override public void onCustomAction(String action, Bundle extras) {
+            if ("smarttube.restartQueue".equals(action) && queue!=null && valid()) {
+                Page first=previousPages.isEmpty() ? queue : previousPages.getLast();
+                previousPages.clear();
+                play(first,0,false);
+                return;
+            }
             if (BACK.equals(action)) onRewind();
             if (FORWARD.equals(action)) onFastForward();
             if (SPEED.equals(action)) {
@@ -334,7 +352,66 @@ public final class CarAudioService extends MediaBrowserServiceCompat {
         }
     }
 
+    private final java.util.Deque<Page> previousPages = new java.util.ArrayDeque<>();
+
+    private void advance(boolean automatic) {
+        if (queue == null || !valid()) return;
+        if (automatic && session.getController().getRepeatMode()==PlaybackStateCompat.REPEAT_MODE_ONE) {
+            play(queue,index,false);
+            return;
+        }
+        if (index + 1 < queue.tracks.size()) {
+            if (session.getController().getShuffleMode()==PlaybackStateCompat.SHUFFLE_MODE_ALL) {
+                int next=index+1+new java.util.Random().nextInt(queue.tracks.size()-index-1);
+                Page shuffled=new Page();
+                shuffled.tracks.addAll(queue.tracks);
+                shuffled.items.addAll(queue.items);
+                shuffled.folders.addAll(queue.folders);
+                shuffled.more=queue.more;
+                Collections.swap(shuffled.tracks,index+1,next);
+                Collections.swap(shuffled.items,index+1,next);
+                play(shuffled,index+1,false);
+                return;
+            }
+            play(queue,index+1,false);
+            return;
+        }
+        // Keep the host's queue bounded while playing through the browse page boundary.
+        for (Page child : queue.folders) {
+            if (child == null || !child.key.equals(queue.more) || child.tracks.isEmpty()) continue;
+            Page current = queue;
+            String scope = owner;
+            reset();
+            int request = generation;
+            if (!begin()) return;
+            java.util.Map<String,VideoStateService.State> states = catalog.snapshot();
+            workers.execute(() -> {
+                Page result;
+                try { result = catalog.describe(child,null,scope,states); }
+                catch (RuntimeException error) { result = null; }
+                Page next = result;
+                main.post(() -> {
+                    if (destroyed || request != generation || !valid() || !scope.equals(owner)) return;
+                    if (next == null || next.tracks.isEmpty()) { stop(R.string.car_error); return; }
+                    previousPages.push(current);
+                    play(next,0,false);
+                });
+            });
+            return;
+        }
+        if (session.getController().getRepeatMode()==PlaybackStateCompat.REPEAT_MODE_ALL) {
+            Page first=previousPages.isEmpty() ? queue : previousPages.getLast();
+            previousPages.clear();
+            play(first,0,false);
+        } else if (automatic) stop(0);
+    }
+
     private void play(Page page, int target) {
+        previousPages.clear();
+        play(page,target,true);
+    }
+
+    private void play(Page page, int target, boolean resume) {
         if (page == null || target < 0 || target >= page.tracks.size() || !valid()) return;
         if (!ViewingLimits.canStart(this)) {
             stop(R.string.car_error);
@@ -382,7 +459,7 @@ public final class CarAudioService extends MediaBrowserServiceCompat {
                 if (source == null || (!source.downloaded && !catalog.online())) stop(R.string.car_error);
                 else {
                     try {
-                        prepare(video, source);
+                        prepare(video, source, resume);
                     } catch (RuntimeException unavailable) {
                         stop(R.string.car_error);
                     }
@@ -405,10 +482,13 @@ public final class CarAudioService extends MediaBrowserServiceCompat {
         return new VideoStateService.State(video, phone.getPositionMs(), phone.getDurationMs(), phone.getSpeed());
     }
 
-    private void prepare(Video video, Source source) {
+    private String currentFile;
+
+    private void prepare(Video video, Source source, boolean resume) {
         VideoStateService.State phone = phoneState();
         downloaded = source.downloaded;
-        OfflineVideos.playing(this,downloaded ? video.videoId+".mp4" : null);
+        currentFile = source.filename;
+        OfflineVideos.playing(this,currentFile);
         if (PlaybackPresenter.instance(this).getPlayer() != null && PlaybackPresenter.instance(this).getPlayer().isEngineInitialized())
             PlaybackPresenter.instance(this).getPlayer().setPlayWhenReady(false);
         DefaultTrackSelector selector = new DefaultTrackSelector();
@@ -426,7 +506,7 @@ public final class CarAudioService extends MediaBrowserServiceCompat {
             VideoStateService.State state = VideoStateService.instance(this).getByVideoId(video.videoId);
             if (state != null && TabletPolicy.unfinished(state.positionMs, state.durationMs)) position = state.positionMs;
             if (downloaded) {
-                String name = video.videoId + ".mp4";
+                String name = currentFile;
                 long completed = progress().getLong(name+".completed",0);
                 if (state == null || CarCatalog.preferFile(state.timestamp,progress().getLong(name+".playedAt",0),completed))
                     position = completed > 0 ? 0 : progress().getInt(name + ".position", (int) position);
@@ -434,7 +514,7 @@ public final class CarAudioService extends MediaBrowserServiceCompat {
         }
         if (phone != null && video.videoId.equals(phone.video.videoId)) position = phone.positionMs;
         player.prepare(source.media);
-        if (position > 0) player.seekTo(position);
+        if (resume && position > 0) player.seekTo(position);
         player.setPlayWhenReady(true);
         if (!player.getPlayWhenReady()) paused();
     }
@@ -451,8 +531,7 @@ public final class CarAudioService extends MediaBrowserServiceCompat {
                 SimpleExoPlayer ended = player;
                 main.post(() -> {
                     if (player != ended) return;
-                    if (index + 1 < queue.tracks.size()) play(queue, index + 1);
-                    else stop(0);
+                    advance(true);
                 });
             } else if (playing) {
                 main.removeCallbacks(timeout);
@@ -508,7 +587,7 @@ public final class CarAudioService extends MediaBrowserServiceCompat {
         long pos = player.getCurrentPosition(), duration = player.getDuration();
         if (duration <= 0 || pos <= 0) return;
         if (downloaded) {
-            String name = video.videoId + ".mp4";
+            String name = currentFile;
             SharedPreferences.Editor edit = progress().edit();
             if (player.getPlaybackState() == Player.STATE_ENDED || duration - pos <= 1500)
                 edit.remove(name + ".position").putLong(name + ".completed", System.currentTimeMillis());
@@ -543,6 +622,7 @@ public final class CarAudioService extends MediaBrowserServiceCompat {
     private void stop(int error) {
         reset();
         queue = null;
+        previousPages.clear();
         session.setQueue(null);
         session.setMetadata(null);
         publish(error == 0 ? STATE_STOPPED : STATE_ERROR, error);
@@ -573,9 +653,9 @@ public final class CarAudioService extends MediaBrowserServiceCompat {
         if (state == STATE_BUFFERING || state == STATE_PLAYING) actions |= ACTION_PAUSE;
         if (player != null && player.isCurrentWindowSeekable()) actions |= ACTION_SEEK_TO | ACTION_FAST_FORWARD | ACTION_REWIND;
         if (queue != null) {
-            actions |= ACTION_SKIP_TO_QUEUE_ITEM;
-            if (index > 0) actions |= ACTION_SKIP_TO_PREVIOUS;
-            if (index + 1 < queue.items.size()) actions |= ACTION_SKIP_TO_NEXT;
+            actions |= ACTION_SKIP_TO_QUEUE_ITEM | ACTION_SET_REPEAT_MODE | ACTION_SET_SHUFFLE_MODE;
+            if (index > 0 || !previousPages.isEmpty()) actions |= ACTION_SKIP_TO_PREVIOUS;
+            if (index + 1 < queue.items.size() || queue.more != null) actions |= ACTION_SKIP_TO_NEXT;
         }
         if (player != null && Build.VERSION.SDK_INT >= 29) actions |= android.media.session.PlaybackState.ACTION_SET_PLAYBACK_SPEED;
         PlaybackStateCompat.Builder builder = new PlaybackStateCompat.Builder().setActions(actions)
@@ -585,7 +665,10 @@ public final class CarAudioService extends MediaBrowserServiceCompat {
             builder.addCustomAction(FORWARD, getString(R.string.car_forward15), R.drawable.car_forward15);
         }
         if (player != null) builder.addCustomAction(SPEED, getString(R.string.car_speed, Float.toString(speed)), R.drawable.car_speed);
-        if (queue != null) builder.setActiveQueueItemId(index);
+        if (queue != null) {
+            builder.setActiveQueueItemId(index);
+            builder.addCustomAction("smarttube.restartQueue",getString(R.string.car_restart_queue),android.R.drawable.ic_media_previous);
+        }
         if (error != 0) builder.setErrorMessage(ERROR_CODE_APP_ERROR, getString(error));
         session.setPlaybackState(builder.build());
     }

@@ -86,9 +86,10 @@ public final class OfflineVideos {
     }
 
     public static String progress(Context context,String id) {
-        if (!DownloadLibraries.visible(context,id+".mp4")) return null;
         synchronized (jobs) {
-            Job job = jobs.get(id + ".mp4");
+            Job job = DownloadLibraries.visible(context,id+".mp4") ? jobs.get(id + ".mp4") : null;
+            if (job == null && DownloadLibraries.visible(context,id+"~a.mp4")) job = jobs.get(id+"~a.mp4");
+            if (job == null && DownloadLibraries.visible(context,id+"~v.mp4")) job = jobs.get(id+"~v.mp4");
             return job == null ? null : job.status;
         }
     }
@@ -112,7 +113,7 @@ public final class OfflineVideos {
         for (Runnable listener : observers) listener.run();
     };
 
-    private static void changed() {
+    static void changed() {
         changes.incrementAndGet();
         if (scheduled.compareAndSet(false, true)) uiHandler.postDelayed(publish, 100);
     }
@@ -199,6 +200,7 @@ public final class OfflineVideos {
         String id = video.videoId;
         if (id == null || !id.matches("[a-zA-Z0-9_-]+") || !SmartLibrary.allowed(context) || !wifiConnected(context)) return false;
         synchronized (jobs) {
+            id = DownloadKey.forFormat(context,id,preset(context));
             if (pending(context).contains(id) || DownloadStorage.file(context,id+".mp4").isFile()
                     || ChannelDownloads.prefs(context).getBoolean("synced."+DownloadLibraries.current(context)+"."+id,false)) return false;
             prefs(context).edit().putString("wifi."+id,smartOwner(context)).apply();
@@ -336,10 +338,10 @@ public final class OfflineVideos {
             DownloadLibraries.state(context,scope).edit().putBoolean(file.getName() + ".keep", !kept).apply();
             changed();
         }
-        public final long bytes, durationSeconds;
+        public final long bytes, durationSeconds, downloadedAt;
         public final File thumbnail;
         public final String duration;
-        public final String channel;
+        public final String channel, album;
         public final String details;
         public final int watched;
         public final String size;
@@ -347,7 +349,11 @@ public final class OfflineVideos {
         private final Job job;
         private final Context contextForCard;
         Card(Context context, File file, String title, Job job) {
-            super(title, () -> {
+            this(context,file,title,job,job == null && prefs(context).getBoolean(file.getName()+".audioOnly",false)
+                    ? AudioLibrary.tags(context,file.getName()) : null);
+        }
+        private Card(Context context, File file, String title, Job job, MusicTags tags) {
+            super(tags == null ? title : tags.title, () -> {
                 if (file.isFile() && DownloadLibraries.visible(context,file.getName())) context.startActivity(new Intent(context, OfflinePlayer.class)
                         .putExtra("file", file.getName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 else message(context, job == null ? context.getString(R.string.tablet_unavailable) : statusLabel(context,job.status));
@@ -360,14 +366,16 @@ public final class OfflineVideos {
             thumbnail = new File(file + ".thumb");
             OfflineMetadata meta = new OfflineMetadata(context, file.getName());
             duration = meta.data.optString("Duration");
-            channel = meta.data.optString("Channel");
-            size = file.isFile() ? android.text.format.Formatter.formatFileSize(context, file.length()) : "";
+            channel = tags == null ? meta.data.optString("Channel") : tags.artist;
+            album = tags == null ? "" : tags.album;
+            size = job == null && file.isFile() ? android.text.format.Formatter.formatFileSize(context, file.length()) : "";
             int position = state.getInt(file.getName() + ".position", 0);
             long seconds = 0;
             if (duration.matches("[0-9]{1,6}(:[0-9]{2}){1,2}")) {
                 for (String part : duration.split(":")) seconds = seconds * 60 + Integer.parseInt(part);
             }
             bytes = file.length();
+            downloadedAt = file.lastModified();
             durationSeconds = seconds;
             long completedAt = state.getLong(file.getName()+".completed",0);
             completed = job == null && completedAt > 0;
@@ -380,7 +388,7 @@ public final class OfflineVideos {
             watched = completed ? 100 : seconds > 0 ? (int) Math.min(100, position / (10 * seconds)) : 0;
             estimate = job != null && job.active && job.secondsLeft > 0 && job.status.endsWith("%")
                     ? context.getString(R.string.pad_time_left,android.text.format.DateUtils.formatElapsedTime(job.secondsLeft)) : "";
-            audioOnly = file.isFile() && prefs(context).getBoolean(file.getName()+".audioOnly",false);
+            audioOnly = job == null && file.isFile() && prefs(context).getBoolean(file.getName()+".audioOnly",false);
             tracks = file.isFile() ? trackSummary(context,file) : "";
             details = (cleanupLabel.isEmpty() ? "" : cleanupLabel + "\n") + tracks + (tracks.isEmpty() ? "" : "\n") + meta.details(context) + (size.isEmpty() ? "" : "\n" + size);
             this.job = job;
@@ -413,7 +421,7 @@ public final class OfflineVideos {
             synchronized (jobs) {
                 // A retry or completion may have replaced this card while the prompt was open.
                 if (!failed() || job.cancelled || !matchesBulk(4,job.active,job.waiting,job.paused)
-                        || !current(context) || jobs.get(key()) != job || file.exists() || saved(context,file.getName().replace(".mp4",""))) return;
+                        || !current(context) || jobs.get(key()) != job || file.exists() || DownloadKey.exists(context,file.getName().replace(".mp4",""))) return;
                 remove(context);
             }
         }
@@ -472,7 +480,7 @@ public final class OfflineVideos {
                     pending(context).edit().putString(id, "P" + job.title).apply();
                 } else {
                     jobs.remove(file.getName());
-                    Video video = Video.from(id);
+                    Video video = Video.from(DownloadKey.source(id));
                     video.title = job.title;
                     enqueue(context, video, quality(context, id), true);
                 }
@@ -482,6 +490,17 @@ public final class OfflineVideos {
         public void remove(Context context) {
             synchronized (jobs) {
                 if (!current(context) || jobs.get(file.getName()) != job) return;
+                if (job != null && prefs(context).contains(key()+".replacement")) {
+                    job.cancelled=true;
+                    pending(context).edit().remove(key().substring(0,key().length()-4)).apply();
+                    prefs(context).edit().remove(key()+".replacement").apply();
+                    if (job.worker==null) {
+                        jobs.remove(key());
+                        cleanParts(file);
+                    }
+                    changed();
+                    return;
+                }
                 if (DownloadLibraries.otherCopies(context,key(),scope)) {
                     DownloadLibraries.forget(context,key(),scope);
                     changed();
@@ -529,7 +548,7 @@ public final class OfflineVideos {
     }
 
     public static boolean saved(Context context,String id) {
-        return id != null && id.matches("[a-zA-Z0-9_-]+") && DownloadLibraries.visible(context,id+".mp4") && DownloadStorage.file(context,id+".mp4").isFile();
+        return DownloadKey.preferred(context,id,false) != null;
     }
 
     public static boolean hasSavedVideos(Context context) {
@@ -623,7 +642,7 @@ public final class OfflineVideos {
                 items.add(new Card(context, DownloadStorage.pendingFile(context,entry.getKey()), job.title, job));
             }
             for (File dir : DownloadStorage.roots(context)) {
-                File[] files = dir.listFiles((d,name) -> name.matches("[a-zA-Z0-9_-]+[.]mp4"));
+                File[] files = dir.listFiles((d,name) -> DownloadKey.validFile(name));
                 if (files != null) Collections.addAll(saved,files);
             }
             Collections.sort(saved,(a,b) -> Long.compare(b.lastModified(),a.lastModified()));
@@ -691,8 +710,8 @@ public final class OfflineVideos {
         for (int i=0;i<videos.size();i++) {
             Video video = videos.get(i);
             if (i == start) index = files.size();
-            String name = video.videoId + ".mp4";
-            if (name.matches("[a-zA-Z0-9_-]+[.]mp4") && DownloadLibraries.visible(context,name) && DownloadStorage.file(context,name).isFile()) files.add(name);
+            String name = DownloadKey.preferred(context,video.videoId,false);
+            if (DownloadKey.validFile(name) && DownloadLibraries.visible(context,name) && DownloadStorage.file(context,name).isFile()) files.add(name);
         }
         if (index >= files.size()) { message(context,context.getString(R.string.tablet_empty)); return; }
         if (files.size() < videos.size()) message(context,context.getString(R.string.touch_skip_missing,videos.size()-files.size()));
@@ -700,7 +719,7 @@ public final class OfflineVideos {
         if (!(context instanceof android.app.Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Video first = videos.get(start);
         if (first.incognito) intent.putExtra("privateQueue",true);
-        if (first.pendingPosMs > 0 && (first.videoId+".mp4").equals(intent.getStringExtra("file")))
+        if (first.pendingPosMs > 0 && DownloadKey.source(intent.getStringExtra("file")).equals(first.videoId))
             intent.putExtra("startMs",first.pendingPosMs);
         context.startActivity(intent.putStringArrayListExtra("queue",files));
     }
@@ -709,9 +728,9 @@ public final class OfflineVideos {
         synchronized (jobs) {
             for (Map.Entry<String, ?> entry : pending(context).getAll().entrySet()) {
                 String id = entry.getKey();
-                if (!id.matches("[a-zA-Z0-9_-]+")) continue;
+                if (!DownloadKey.valid(id)) continue;
                 String name = id + ".mp4";
-                if (DownloadStorage.file(context,name).isFile()) {
+                if (DownloadStorage.file(context,name).isFile() && !prefs(context).contains(name+".replacement")) {
                     pending(context).edit().remove(id).apply();
                     continue;
                 }
@@ -737,7 +756,7 @@ public final class OfflineVideos {
                     if (!paused) DownloadWorker.schedule(context,id,false);
                     jobs.put(name, job);
                 } else {
-                    Video video = Video.from(id);
+                    Video video = Video.from(DownloadKey.source(id));
                     video.title = value.substring(1);
                     enqueue(context, video, quality(context, id), false,true);
                 }
@@ -746,7 +765,7 @@ public final class OfflineVideos {
     }
 
     private static int quality(Context context, String id) {
-        return prefs(context).getInt(id + ".quality", 720);
+        return prefs(context).getInt(id+".mp4.replacement",prefs(context).getInt(id + ".quality", 720));
     }
 
     private static final TransferPacer PACER = new TransferPacer();
@@ -800,8 +819,9 @@ public final class OfflineVideos {
                             if (!scope.equals(DownloadLibraries.current(context)) || !owner.equals(DownloadedPlaylist.owner(context))
                                     || PrivateSession.active() || localOnly(context)) return;
                             try {
-                                if (!saved(context,item.videoId)) enqueue(context,item,heights[index],false);
-                                if (!saved(context,item.videoId) && !pending(context).contains(item.videoId)) failed++;
+                                String local = DownloadKey.forFormat(context,item.videoId,heights[index]);
+                                if (!DownloadKey.exists(context,local)) enqueue(context,item,heights[index],false);
+                                if (!DownloadKey.exists(context,local) && !pending(context).contains(local)) failed++;
                             } catch (RuntimeException error) { failed++; }
                         }
                         message(context,failed == 0 ? context.getString(R.string.tablet_list_queued)
@@ -847,22 +867,6 @@ public final class OfflineVideos {
             return;
         }
         String library = DownloadLibraries.current(activity);
-        if (!playlist) {
-            String name = video.videoId+".mp4";
-            if (!DownloadLibraries.visible(activity,name,library) && DownloadStorage.file(activity,name).isFile()) {
-                new android.app.AlertDialog.Builder(activity,R.style.TabletDialog).setTitle(R.string.pad_reuse_title)
-                        .setMessage(R.string.pad_reuse_detail)
-                        .setNegativeButton(android.R.string.cancel,null)
-                        .setPositiveButton(android.R.string.ok,(d,i) -> {
-                            if (!library.equals(DownloadLibraries.current(activity)) || PrivateSession.active()) return;
-                            synchronized (jobs) {
-                                if (reuse(activity,name,library)) message(activity,activity.getString(R.string.pad_added_library));
-                                else message(activity,activity.getString(R.string.tablet_unavailable));
-                            }
-                        }).show();
-                return;
-            }
-        }
         int[] heights = qualities();
         String[] labels = new String[heights.length];
         int preferred = preset(activity);
@@ -874,6 +878,9 @@ public final class OfflineVideos {
             long seconds = video.getDurationMs() / 1000;
             for (int i=0;i<heights.length;i++) {
                 long bytes = TabletPolicy.estimateBytes(seconds, heights[i]);
+                String saved=DownloadKey.forFormat(activity,video.videoId,heights[i]);
+                if (DownloadKey.exists(activity,saved) && quality(activity,saved)==heights[i])
+                    labels[i]+=" · "+activity.getString(R.string.pad_saved);
                 labels[i] += bytes > 0 ? "   ≈ " + android.text.format.Formatter.formatFileSize(activity,bytes)
                         : "   · " + activity.getString(R.string.pad_unknown_size);
             }
@@ -888,6 +895,40 @@ public final class OfflineVideos {
                     if (!library.equals(DownloadLibraries.current(activity)) || PrivateSession.active()) return;
                     if (playlist) loadPlaylist((android.app.Activity) activity, video, heights[index]);
                     else {
+                        String name = DownloadKey.forFormat(activity,video.videoId,heights[index])+".mp4";
+                        if (!DownloadLibraries.visible(activity,name,library) && DownloadStorage.file(activity,name).isFile()) {
+                            new android.app.AlertDialog.Builder(activity,R.style.TabletDialog).setTitle(R.string.pad_reuse_title)
+                                    .setMessage(R.string.pad_reuse_detail)
+                                    .setNegativeButton(android.R.string.cancel,null)
+                                    .setPositiveButton(android.R.string.ok,(d,i) -> {
+                                        if (!library.equals(DownloadLibraries.current(activity)) || PrivateSession.active()) return;
+                                        synchronized (jobs) {
+                                            if (reuse(activity,name,library)) message(activity,activity.getString(R.string.pad_added_library));
+                                            else message(activity,activity.getString(R.string.tablet_unavailable));
+                                        }
+                                    }).show();
+                            return;
+                        }
+                        String key=name.substring(0,name.length()-4);
+                        if (DownloadKey.exists(activity,key) && quality(activity,key)!=heights[index]) {
+                            new android.app.AlertDialog.Builder(activity,R.style.TabletDialog).setTitle(R.string.tablet_quality)
+                                    .setMessage(activity.getString(R.string.replace_quality,qualityLabel(activity,quality(activity,key)),labels[index]))
+                                    .setNegativeButton(android.R.string.cancel,null)
+                                    .setPositiveButton(android.R.string.ok,(d,i)-> {
+                                        if (PrivateSession.active() || !library.equals(DownloadLibraries.current(activity))) return;
+                                        synchronized (jobs) {
+                                            if (!DownloadKey.exists(activity,key) || jobs.containsKey(name)
+                                                    || DownloadLibraries.otherCopies(activity,name,library)) {
+                                                message(activity,activity.getString(R.string.tablet_unavailable));
+                                                return;
+                                            }
+                                            prefs(activity).edit().putInt(name+".replacement",heights[index]).apply();
+                                            enqueue(activity,video,heights[index],true);
+                                            if (!pending(activity).contains(key)) prefs(activity).edit().remove(name+".replacement").apply();
+                                        }
+                                    }).show();
+                            return;
+                        }
                         enqueue(activity.getApplicationContext(), video, heights[index], true);
                         notifications(activity);
                     }
@@ -994,7 +1035,7 @@ public final class OfflineVideos {
                         () -> {
                             if (blocked(context) || !account.equals(ChannelDownloads.key(context))) throw new IOException();
                             return cancelled.get();
-                        },id -> saved(context,id));
+                        },id -> DownloadKey.exists(context,DownloadKey.forFormat(context,id,height)));
             } catch (Exception error) {
                 activity.runOnUiThread(() -> {
                     if (!activity.isDestroyed()) progress.dismiss();
@@ -1069,7 +1110,7 @@ public final class OfflineVideos {
                                     || PrivateSession.active()) return;
                             try {
                                 enqueue(context,video,height,false);
-                                if (!pending(context).contains(video.videoId) && !saved(context,video.videoId)) failed++;
+                                if (!pending(context).contains(DownloadKey.forFormat(context,video.videoId,height)) && !DownloadKey.exists(context,DownloadKey.forFormat(context,video.videoId,height))) failed++;
                             } catch (RuntimeException error) {
                                 android.util.Log.w("OfflineVideos","Playlist queue error: "+error.getClass().getSimpleName());
                                 failed++;
@@ -1100,20 +1141,22 @@ public final class OfflineVideos {
     private static void enqueue(Context activity, Video video, int height, boolean notify,boolean restoring) {
         Context context = activity.getApplicationContext();
 
-        if (PrivateSession.active() && video != null && !pending(context).contains(video.videoId)) return;
+        if (PrivateSession.active() && !restoring) return;
         if (video == null || video.videoId == null || !video.videoId.matches("[a-zA-Z0-9_-]+")
                 || video.isLive || video.isUpcoming) {
             message(context, context.getString(R.string.tablet_unavailable));
             return;
         }
-        String id = video.videoId;
+        String id = DownloadKey.forFormat(context,video.videoId,height);
         String title = video.title != null ? video.title : video.getTitle();
         if (title == null || title.trim().isEmpty()) title = id;
         Job job = new Job(title);
         synchronized (jobs) {
             String scope = DownloadLibraries.current(context);
             String name = id+".mp4";
-            if (!restoring && DownloadStorage.file(context,name).isFile()) {
+            boolean replacing=prefs(context).getInt(name+".replacement",Integer.MIN_VALUE)==height
+                    && (pending(context).contains(id) || notify);
+            if (!restoring && !replacing && DownloadStorage.file(context,name).isFile()) {
                 boolean added = !DownloadLibraries.visible(context,name,scope) && reuse(context,name,scope);
                 if (notify) message(context,context.getString(added ? R.string.pad_added_library : R.string.pad_already));
                 return;
@@ -1133,7 +1176,7 @@ public final class OfflineVideos {
                 return;
             }
             Job existing = jobs.get(dest.getName());
-            if (dest.exists() || (existing != null && existing.active)) {
+            if ((dest.exists() && !replacing) || (existing != null && existing.active)) {
                 if (!notify) return;
                 message(context, context.getString(dest.exists() ? R.string.pad_already : R.string.pad_active));
                 return;
@@ -1141,7 +1184,8 @@ public final class OfflineVideos {
             job.context = context;
             job.source = video;
             long estimate = TabletPolicy.estimateBytes(video.getDurationMs()/1000,height);
-            android.content.SharedPreferences.Editor config = prefs(context).edit().putInt(id + ".quality",height);
+            android.content.SharedPreferences.Editor config = prefs(context).edit();
+            if (!replacing) config.putInt(id + ".quality",height);
             if (!pending(context).contains(id)) DownloadLibraries.claim(context,dest.getName(),scope,false);
             DownloadStorage.pin(context,config,dest);
             if (estimate > 0) config.putLong(dest.getName()+".estimatedSize",estimate);
@@ -1174,7 +1218,7 @@ public final class OfflineVideos {
                 job.update("Storage unavailable");
                 return false;
             }
-            if (dest.isFile()) return true;
+            if (dest.isFile() && !prefs(context).contains(dest.getName()+".replacement")) return true;
             job = jobs.get(dest.getName());
             if (job == null || job.cancelled || job.paused) {
                 job = new Job(value.substring(1));
@@ -1193,7 +1237,7 @@ public final class OfflineVideos {
         }
         worker.progress(job.title,"Starting…");
         try {
-            Video video = job.source != null ? job.source : Video.from(id);
+            Video video = job.source != null ? job.source : Video.from(DownloadKey.source(id));
             if (job.source == null) video.title = job.title;
             download(context,id,quality(context,id),dest,job,video,job.title);
         } finally {
@@ -1217,11 +1261,11 @@ public final class OfflineVideos {
                     job.check();
                     job.update("Starting…");
                 }
-                MediaItemFormatInfo info = cached != null && id.equals(cached.getVideoId())
+                MediaItemFormatInfo info = cached != null && video.videoId.equals(cached.getVideoId())
                         ? cached : com.liskovsoft.youtubeapi.service.YouTubeServiceManager.instance()
-                        .getMediaItemService().getFormatInfo(id);
+                        .getMediaItemService().getFormatInfo(video.videoId);
                 job.check();
-                if (info == null || !id.equals(info.getVideoId()) || info.isLive() || info.isUnplayable()) {
+                if (info == null || !video.videoId.equals(info.getVideoId()) || info.isLive() || info.isUnplayable()) {
                     job.update("Unavailable");
                     message(context, context.getString(R.string.tablet_unavailable));
                     return;
@@ -1299,19 +1343,23 @@ public final class OfflineVideos {
                 OfflineMetadata meta = new OfflineMetadata();
                 meta.collect(video, info);
                 job.check();
-                meta.thumbnail(video, new File(dest + ".thumb"), part);
+                boolean replacing = dest.isFile();
+                if (!replacing) meta.thumbnail(video, new File(dest + ".thumb"), part);
                 job.check();
-                OfflineCaptions.remove(dest);
-                String subtitleLanguage = audioOnly ? "" : OfflineCaptions.save(info,dest,OfflineCaptions.languages(context));
+                if (!replacing) OfflineCaptions.remove(dest);
+                String subtitleLanguage = replacing ? prefs(context).getString(dest.getName()+".subtitleLanguage","") : audioOnly ? "" : OfflineCaptions.save(info,dest,OfflineCaptions.languages(context));
                 synchronized (jobs) {
                     job.check();
                     if (limit > 0 && used(context) - picture.length() - sound.length() > limit) throw new LimitReached();
+                    if (replacing && (!prefs(context).contains(dest.getName()+".replacement")
+                            || DownloadLibraries.otherCopies(context,dest.getName(),DownloadLibraries.current(context)))) throw new IOException();
                     if (!part.renameTo(dest)) throw new IOException();
                     if (job.smartId != null) {
                         ChannelDownloads.prefs(context).edit().putBoolean("synced."+DownloadLibraries.current(context)+"."+id,true).apply();
                         prefs(context).edit().remove("wifi."+id).apply();
                     }
                     context.getSharedPreferences("offline", 0).edit()
+                            .remove(dest.getName()+".replacement").putInt(id+".quality",height)
                             .putString(dest.getName(), meta.data.optString("Title", title))
                             .putBoolean(dest.getName()+".audioOnly",audioOnly)
                             .putString(dest.getName()+".audioLanguage",audioLanguage == null ? "" : audioLanguage)
@@ -1340,7 +1388,7 @@ public final class OfflineVideos {
                     job.active = false;
                     if (job.waiting && !job.cancelled && !job.paused) {
                         job.update("Waiting for network");
-                    } else if (job.paused && !job.cancelled && !dest.isFile()) {
+                    } else if (job.paused && !job.cancelled && (!dest.isFile() || prefs(context).contains(dest.getName()+".replacement"))) {
                         job.waiting = false;
                         job.update("Paused");
                     } else if (jobs.get(dest.getName()) == null || jobs.get(dest.getName()) == job) {
@@ -1354,6 +1402,10 @@ public final class OfflineVideos {
                             pending(context).edit().putString(id,prefix + job.title).apply();
                         } else if (jobs.get(dest.getName()) == job || dest.isFile()) {
                             pending(context).edit().remove(id).apply();
+                        }
+                        if (dest.isFile() && jobs.get(dest.getName())==job) {
+                            jobs.remove(dest.getName());
+                            prefs(context).edit().remove(dest.getName()+".replacement").apply();
                         }
                         if (job.cancelled && jobs.get(dest.getName()) == job) {
                             jobs.remove(dest.getName());

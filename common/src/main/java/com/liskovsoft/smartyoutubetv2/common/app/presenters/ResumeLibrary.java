@@ -27,6 +27,7 @@ public final class ResumeLibrary {
     public static State position(Context context,String id,State stream) {
         if (!OfflineVideos.saved(context,id)) return stream;
         String file = id+".mp4";
+        if (!DownloadKey.exists(context,id)) file = DownloadKey.preferred(context,id,false);
         SharedPreferences prefs = DownloadLibraries.state(context,DownloadLibraries.current(context));
         if (!newer(prefs,file,stream)) return stream;
         long ended = prefs.getLong(file+".completed",0);
@@ -38,7 +39,7 @@ public final class ResumeLibrary {
         long length = prefs.getLong(file+".durationMs",0);
         if (length <= 0) length = duration(meta.data.optString("Duration"));
         if (length <= 0 && stream != null) length = stream.durationMs;
-        Video video = stream != null ? stream.video : Video.from(id);
+        Video video = stream != null ? stream.video : Video.from(DownloadKey.source(id));
         if (stream == null) {
             video.title = context.getSharedPreferences("offline",0).getString(file,id);
             video.author = meta.data.optString("Channel",null);
@@ -52,14 +53,18 @@ public final class ResumeLibrary {
             if (state.video != null && state.video.videoId != null) byId.put(state.video.videoId,state);
         }
         SharedPreferences prefs = DownloadLibraries.state(context,DownloadLibraries.current(context));
-        Set<String> seen = new HashSet<>();
+        Map<String,Long> newest = new HashMap<>();
         for (String key : prefs.getAll().keySet()) {
             if (!key.endsWith(".mp4.position") && !key.endsWith(".mp4.completed") && !key.endsWith(".mp4.playedAt")) continue;
             String id = key.substring(0,key.lastIndexOf(".mp4."));
-            if (!seen.add(id)) continue;
-            State local = position(context,id,byId.get(id));
-            if (local == null) byId.remove(id);
-            else byId.put(id,local);
+            String original = DownloadKey.source(id);
+            String file = id+".mp4";
+            long when = Math.max(prefs.getLong(file+".playedAt",0),prefs.getLong(file+".completed",0));
+            if (when<=newest.getOrDefault(original,-1L) || !DownloadKey.exists(context,id)) continue;
+            newest.put(original,when);
+            State local = position(context,id,byId.get(original));
+            if (local == null) byId.remove(original);
+            else byId.put(original,local);
         }
         List<State> result = new ArrayList<>(byId.values());
         Collections.sort(result,(a,b) -> Long.compare(a.timestamp,b.timestamp));
@@ -69,7 +74,7 @@ public final class ResumeLibrary {
     static void decorate(Context context,Video copy,State state) {
         copy.percentWatched = 100f * state.positionMs / state.durationMs;
         if (!OfflineVideos.saved(context,copy.videoId)) return;
-        File thumb = new File(DownloadStorage.file(context,copy.videoId+".mp4")+".thumb");
+        File thumb = new File(DownloadStorage.file(context,DownloadKey.preferred(context,copy.videoId,false))+".thumb");
         if (thumb.isFile()) copy.altCardImageUrl = Uri.fromFile(thumb).toString();
         copy.badge = android.text.format.DateUtils.formatElapsedTime(state.durationMs/1000);
     }

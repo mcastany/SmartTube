@@ -260,7 +260,7 @@ public class VideoCardPresenter extends LongClickPresenter {
         android.widget.PopupMenu popup = new android.widget.PopupMenu(new android.view.ContextThemeWrapper(
                 context,TabletTheme.of(context).light ? android.R.style.Theme_Material_Light : android.R.style.Theme_Material),anchor);
         android.view.Menu menu = popup.getMenu();
-        if (!com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active() && !video.isLive && !video.isUpcoming && !OfflineVideos.saved(context,video.videoId)
+        if (!com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active() && !video.isLive && !video.isUpcoming
                 && OfflineVideos.progress(context,video.videoId) == null)
             menu.add(R.string.tablet_download_one).setOnMenuItemClickListener(i -> {
                 OfflineVideos.save(context,video);

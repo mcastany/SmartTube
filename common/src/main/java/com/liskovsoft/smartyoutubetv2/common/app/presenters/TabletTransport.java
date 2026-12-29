@@ -211,7 +211,7 @@ public final class TabletTransport extends FrameLayout {
         b.setGravity(Gravity.CENTER);
         b.setMinWidth(dp(48));
         b.setContentDescription(host.getString(description));
-        b.setFocusable(false);
+        b.setFocusable(true);
         b.setOnClickListener(v -> {
             if (player.isEngineInitialized() && player.getVideo() != null) click.run();
         });

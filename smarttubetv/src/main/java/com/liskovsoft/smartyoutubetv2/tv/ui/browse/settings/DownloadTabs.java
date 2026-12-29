@@ -1,6 +1,8 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings;
 
 import android.app.Activity;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.AudioLibrary;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
@@ -52,6 +54,11 @@ final class DownloadTabs extends LinearLayout {
     private final ProgressBar meter;
     private final List<Card> rows = new ArrayList<>();
     private final RecyclerView list;
+    private final EditText audioSearch;
+    private final TextView filter, noMatches;
+    private String artistName, albumName;
+    private boolean favorites;
+    private int audioSort;
     private boolean readyOnly, audioTab, shuffled, looping;
     private final LinearLayout audioActions;
     private final Runnable render = this::refresh;
@@ -72,6 +79,7 @@ final class DownloadTabs extends LinearLayout {
         colors = TabletTheme.of(host);
         if (phone) setBackgroundColor(colors.background);
         setPadding(dp(phone ? 16 : 32),dp(phone ? 78 : 110),dp(phone ? 16 : 32),0);
+        com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity.insetBelowHeader(host,this,dp(4));
         setOrientation(VERTICAL);
         storage = text(14,false);
         addView(storage,-1,-2);
@@ -116,10 +124,33 @@ final class DownloadTabs extends LinearLayout {
         audioStrip.addView(audioActions,-2,-1);
         addView(audioStrip,-1,dp(54));
         audioStrip.setVisibility(GONE);
+        filter = chip(audioActions,R.string.music_songs,this::audioFilter);
+        chip(audioActions,R.string.music_play_all,() -> { if (!rows.isEmpty()) playAudio(rows.get(0)); });
         chip(audioActions,R.string.audio_export,this::exportAudio);
         shuffle = chip(audioActions,R.string.audio_shuffle,this::toggleShuffle);
         repeat = chip(audioActions,R.string.audio_repeat,this::toggleRepeat);
         playlists = chip(filters,R.string.touch_lists_tab,() -> switchTab(true,false));
+        chip(audioActions,R.string.tablet_sort,this::sortAudio);
+        chip(audioActions,R.string.pad_offline_lists,() -> PlayerPanel.offlineLists(host,java.util.Collections.emptyList(),null));
+        audioSearch = new EditText(host);
+        audioSearch.setSingleLine();
+        audioSearch.setHint(R.string.music_search);
+        audioSearch.setHintTextColor(colors.muted);
+        audioSearch.setTextColor(colors.text);
+        audioSearch.setTextSize(15);
+        audioSearch.setVisibility(GONE);
+        addView(audioSearch,-1,dp(48));
+        audioSearch.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            public void onTextChanged(CharSequence s,int start,int before,int count) {}
+            public void afterTextChanged(android.text.Editable s) { if (audioTab) observer.onChanged(); }
+        });
+        noMatches = text(16,false);
+        noMatches.setGravity(Gravity.CENTER);
+        noMatches.setText(R.string.music_clear);
+        noMatches.setOnClickListener(v -> clearFilters());
+        noMatches.setVisibility(GONE);
+        addView(noMatches,-1,dp(60));
         TextView link = chip(filters,R.string.phone_lists,() -> {
             if (OfflineVideos.localOnly(host)) { PlayerPanel.offlineLists(host,java.util.Collections.emptyList(),null); return; }
             new android.app.AlertDialog.Builder(host).setTitle(R.string.phone_lists)
@@ -247,6 +278,72 @@ final class DownloadTabs extends LinearLayout {
         list.scrollToPosition(0);
     }
 
+    private void clearFilters() {
+        favorites=false;
+        artistName=albumName=null;
+        audioSearch.setText("");
+        refresh();
+    }
+    private void audioFilter() {
+        int[] labels={R.string.music_songs,R.string.music_artists,R.string.music_albums,R.string.music_favorites};
+        String[] options=new String[labels.length];
+        for (int i=0;i<labels.length;i++) options[i]=host.getString(labels[i]);
+        new android.app.AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.audio_tab)
+                .setItems(options,(dialog,i) -> {
+                    if (i==0 || i==3) {
+                        clearFilters();
+                        favorites=i==3;
+                        refresh();
+                        return;
+                    }
+                    java.util.Set<String> groups=new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                    for (int j=0;j<library.size();j++) {
+                        if (!(library.get(j) instanceof Card)) continue;
+                        Card card=(Card)library.get(j);
+                        String name=i==1 ? card.channel : card.album;
+                        if (card.audioOnly && !name.isEmpty()) groups.add(name);
+                    }
+                    if (groups.isEmpty()) { Toast.makeText(host,R.string.music_missing,Toast.LENGTH_SHORT).show(); return; }
+                    String[] choices=groups.toArray(new String[0]);
+                    new android.app.AlertDialog.Builder(host,R.style.TabletDialog).setTitle(labels[i])
+                            .setItems(choices,(d,k) -> {
+                                clearFilters();
+                                if (i==1) artistName=choices[k]; else albumName=choices[k];
+                                refresh();
+                            }).show();
+                }).show();
+    }
+    private void sortAudio() {
+        String[] labels={host.getString(R.string.music_date),host.getString(R.string.music_title),
+                host.getString(R.string.music_artist),host.getString(R.string.pad_info_duration),host.getString(R.string.music_size)};
+        new android.app.AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.tablet_sort)
+                .setSingleChoiceItems(labels,audioSort,(d,i) -> {
+                    audioSort=i; refresh(); list.scrollToPosition(0); d.dismiss();
+                }).show();
+    }
+    private void filterAudio() {
+        String query=audioSearch.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+        filter.setText(artistName!=null ? artistName : albumName!=null ? albumName :
+                host.getString(favorites ? R.string.music_favorites : R.string.music_songs));
+        filter.setMaxWidth(dp(190));
+        for (java.util.Iterator<Card> it=rows.iterator();it.hasNext();) {
+            Card track=it.next();
+            if ((favorites && !AudioLibrary.favorite(host,track.key()))
+                    || (artistName!=null && !artistName.equalsIgnoreCase(track.channel))
+                    || (albumName!=null && !albumName.equalsIgnoreCase(track.album))
+                    || !(track.title+" "+track.channel+" "+track.album).toLowerCase(java.util.Locale.ROOT).contains(query)) it.remove();
+        }
+        java.util.Collections.sort(rows,(left,right) -> {
+            switch(audioSort) {
+                case 1:return left.title.compareToIgnoreCase(right.title);
+                case 2:return left.channel.compareToIgnoreCase(right.channel);
+                case 3:return Long.compare(right.durationSeconds,left.durationSeconds);
+                case 4:return Long.compare(right.bytes,left.bytes);
+                default:return Long.compare(right.downloadedAt,left.downloadedAt);
+            }
+        });
+    }
+
     private void toggleShuffle() { shuffled = !shuffled; style(shuffle,shuffled); }
     private void toggleRepeat() { looping = !looping; style(repeat,looping); }
 
@@ -254,6 +351,8 @@ final class DownloadTabs extends LinearLayout {
         if (!scope.equals(DownloadLibraries.current(host)) || !rows.contains(card)) return;
         ArrayList<String> queue = new ArrayList<>();
         for (Card track : rows) if (track.audioOnly) queue.add(track.key());
+        if (!queue.contains(card.key())) return;
+        ArrayList<String> original = new ArrayList<>(queue);
         if (shuffled) {
             queue.remove(card.key());
             java.util.Collections.shuffle(queue);
@@ -261,10 +360,12 @@ final class DownloadTabs extends LinearLayout {
         }
         host.startActivity(new android.content.Intent(host,com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflinePlayer.class)
                 .putExtra("file",card.key()).putExtra("queueIndex",queue.indexOf(card.key()))
+                .putStringArrayListExtra("orderedQueue",original).putExtra("shuffleQueue",shuffled)
                 .putExtra("repeatQueue",looping).putStringArrayListExtra("queue",queue));
     }
 
     private void exportAudio() {
+        if (com.liskovsoft.smartyoutubetv2.common.app.presenters.AudioExportWorker.pending(host) || rows.isEmpty()) return;
         List<Card> snapshot = new ArrayList<>(rows);
         String owner = scope;
         String[] titles = new String[snapshot.size()];
@@ -348,7 +449,8 @@ final class DownloadTabs extends LinearLayout {
                 bytes+=card.bytes;
                 ready++;
                 if (card.audioOnly) sounds++;
-                available.put(card.key().replaceFirst("[.]mp4$",""),card);
+                String sourceId = com.liskovsoft.smartyoutubetv2.common.app.presenters.DownloadKey.source(card.key());
+                if (!card.audioOnly || !available.containsKey(sourceId)) available.put(sourceId,card);
             }
             if (!readyOnly || (!card.size.isEmpty() && card.audioOnly == audioTab)) rows.add(card);
         }
@@ -374,7 +476,7 @@ final class DownloadTabs extends LinearLayout {
         if (showRemoval) removeAllFailed.setText(host.getString(R.string.touch_remove_all_failed,failed));
         audio.setVisibility(sounds>0 ? VISIBLE : GONE);
         ((View)audioActions.getParent()).setVisibility(audioTab ? VISIBLE : GONE);
-        videos.setVisibility(phone || sounds>0 ? VISIBLE : GONE);
+        videos.setVisibility(ready>sounds && (phone || sounds>0) ? VISIBLE : GONE);
         filterStrip.setVisibility(phone || sounds>0 || !groups.isEmpty() ? VISIBLE : GONE);
         actions.setVisibility(phone || sounds>0 || !groups.isEmpty() || showRemoval ? VISIBLE : GONE);
         detail.setVisibility(selected != null ? VISIBLE : GONE);
@@ -403,6 +505,9 @@ final class DownloadTabs extends LinearLayout {
         style(playlists,browsing);
         videos.setEnabled(ready>sounds);
         if (rows.isEmpty() && readyOnly) { readyOnly=false; audioTab=false; refresh(); return; }
+        audioSearch.setVisibility(audioTab ? VISIBLE : GONE);
+        if (audioTab) filterAudio();
+        noMatches.setVisibility(audioTab && rows.isEmpty() ? VISIBLE : GONE);
         updateColumns();
         list.getAdapter().notifyDataSetChanged();
     }
@@ -445,7 +550,14 @@ final class DownloadTabs extends LinearLayout {
             menu.setContentDescription(host.getString(R.string.phone_more));
             row.addView(menu,dp(48),dp(60));
         }
+        private void artwork(boolean square) {
+            View thumb=(View)image.getParent();
+            int width=phone ? Math.min(dp(170),list.getWidth()*43/100) : dp(150);
+            int size=Math.min(dp(92),width);
+            thumb.setLayoutParams(new LayoutParams(square ? size : width,square ? size : width*9/16));
+        }
         void playlist(String name) {
+            artwork(false);
             remove.setVisibility(GONE);
             List<Video> tracks = groups.get(name);
             int count = 0;
@@ -475,6 +587,7 @@ final class DownloadTabs extends LinearLayout {
         }
 
         void track(Video video,int index) {
+            artwork(false);
             remove.setVisibility(GONE);
             Card file = files.get(video.videoId);
             if (file != null) {
@@ -499,20 +612,30 @@ final class DownloadTabs extends LinearLayout {
         }
 
         void bind(Card card) {
+            artwork(card.audioOnly);
             DownloadCardPresenter.bindRemoval(remove,card);
             itemView.setAlpha(1f);
             menu.setVisibility(VISIBLE);
             Glide.with(image).load(card.thumbnail).centerCrop().error(R.drawable.card_placeholder).into(image);
-            title.setText(card.title);
+            title.setText((card.audioOnly && AudioLibrary.favorite(host,card.key()) ? "★  " : "")+card.title);
             duration.setText(card.duration);
             channel.setText(card.channel);
             channel.setVisibility(TextUtils.isEmpty(card.channel) ? GONE : VISIBLE);
             size.setText(card.size.isEmpty() ? OfflineVideos.statusLabel(host,card.status) : (card.kept ? "★  " : "✓  ")+card.size);
             size.setTextColor(card.size.isEmpty() ? colors.accent : colors.muted);
-            if (card.audioOnly) size.setText(card.size+" · "+card.tracks);
-            itemView.setOnClickListener(v -> { if (audioTab) playAudio(card); else play.open(card); });
-            itemView.setOnLongClickListener(v -> { DownloadCardPresenter.showActions(host,card); return true; });
-            menu.setOnClickListener(v -> itemView.performLongClick());
+            size.setMaxLines(card.audioOnly ? 2 : 1);
+            if (card.audioOnly) {
+                size.setText(card.size+" · "+card.tracks);
+                channel.setText(card.channel+(card.album.isEmpty() ? "" : " · "+card.album));
+            }
+            itemView.setOnClickListener(v -> { if (card.audioOnly && !browsing) playAudio(card); else play.open(card); });
+            itemView.setOnLongClickListener(v -> {
+                if (host instanceof BrowseActivity && !card.size.isEmpty())
+                    ((BrowseActivity)host).openLibrary("",true,card.key());
+                else DownloadCardPresenter.showActions(host,card);
+                return true;
+            });
+            menu.setOnClickListener(v -> DownloadCardPresenter.showActions(host,card));
         }
     }
 }

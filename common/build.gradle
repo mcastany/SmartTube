@@ -52,6 +52,7 @@ android {
 }
 
 dependencies {
+    implementation 'androidx.recyclerview:recyclerview:' + recyclerviewXVersion
     implementation 'com.squareup.retrofit2:retrofit:' + retrofitVersion
     implementation fileTree(dir: 'libs', include: ['*.jar'])
 

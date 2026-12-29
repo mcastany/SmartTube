@@ -125,7 +125,7 @@ public final class TabletOptions {
             return;
         }
         BrowsePresenter presenter = BrowsePresenter.instance(host);
-        new com.liskovsoft.smartyoutubetv2.tv.ui.common.OrderEditor<>(host, rows, title -> title, false)
+        new com.liskovsoft.smartyoutubetv2.common.app.presenters.OrderEditor<>(host, rows, title -> title, false)
                 .show(host, R.string.tablet_order, presenter::orderHome, () -> presenter.orderHome(Collections.emptyList()));
     }
 

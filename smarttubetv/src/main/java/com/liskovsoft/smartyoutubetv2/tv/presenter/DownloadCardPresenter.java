@@ -3,6 +3,8 @@ package com.liskovsoft.smartyoutubetv2.tv.presenter;
 import com.liskovsoft.smartyoutubetv2.tv.util.TabletUi;
 import android.app.AlertDialog;
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.AudioLibrary;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.AudioExport;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity;
 import android.util.Pair;
 import com.bumptech.glide.Glide;
@@ -93,7 +95,22 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
                     : card.active ? new String[]{context.getString(R.string.tablet_pause),action}
                     : card.size.isEmpty() ? new String[]{card.paused ? context.getString(R.string.tablet_resume) : context.getString(R.string.tablet_retry), action}
                     : new String[]{context.getString(R.string.tablet_details), context.getString(card.kept ? R.string.pad_unkeep : R.string.pad_keep), context.getString(R.string.tablet_selection), action};
-            new AlertDialog.Builder(context).setTitle(card.title).setItems(options, (dialog, index) -> {
+            java.util.List<String> entries = new java.util.ArrayList<>(java.util.Arrays.asList(options));
+            if (card.audioOnly && context instanceof android.app.Activity) {
+                entries.add(context.getString(R.string.music_edit));
+                entries.add(context.getString(R.string.audio_export));
+                entries.add(context.getString(AudioLibrary.favorite(context,card.key()) ? R.string.music_unfavorite : R.string.music_favorite));
+            }
+            if (!card.audioOnly && !card.active && !card.size.isEmpty() && context instanceof android.app.Activity)
+                entries.add(context.getString(R.string.extract_aac));
+            new AlertDialog.Builder(context).setTitle(card.title).setItems(entries.toArray(new String[0]), (dialog, index) -> {
+                if (index >= options.length) {
+                    if (!card.audioOnly) AudioExport.choose((android.app.Activity)context,new java.util.ArrayList<>(java.util.Collections.singletonList(card.key())));
+                    else if (index == options.length) AudioLibrary.edit(context,card.key());
+                    else if (index == options.length+1) AudioExport.choose((android.app.Activity)context,new java.util.ArrayList<>(java.util.Collections.singletonList(card.key())));
+                    else AudioLibrary.toggle(context,card.key());
+                    return;
+                }
                 if (index == options.length - 1) {
                     if (card.failed()) {
                         confirmRemoval(context,java.util.Collections.singletonList(card));

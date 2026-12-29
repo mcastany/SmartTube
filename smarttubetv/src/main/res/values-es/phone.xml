@@ -10,7 +10,7 @@
     <string name="phone_download">Descargar</string>
     <string name="phone_sub">Suscribirse</string>
     <string name="phone_subbed">Suscrito</string>
-    <string name="phone_storage">%1$d videos · %2$s usados · %3$s libres</string>
+    <string name="phone_storage">%1$d descargas · %2$s usados · %3$s libres</string>
     <string name="phone_all">Todos</string>
     <string name="phone_saved">Completos</string>
     <string name="phone_lists">Listas ↗</string>

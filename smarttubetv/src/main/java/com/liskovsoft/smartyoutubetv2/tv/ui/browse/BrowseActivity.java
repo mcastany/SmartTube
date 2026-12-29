@@ -513,6 +513,32 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         }
     }
 
+    public static void insetBelowHeader(android.app.Activity host, View content,int gap) {
+        if (!(host instanceof BrowseActivity)) return;
+        int minimum = content.getPaddingTop();
+        int[] headerXY = new int[2], contentXY = new int[2];
+        android.view.ViewTreeObserver.OnGlobalLayoutListener listener = new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override public void onGlobalLayout() {
+                BrowseFragment fragment = ((BrowseActivity)host).browse();
+                View title = fragment == null ? null : fragment.getTitleView();
+                if (title == null || !title.isShown() || !content.isShown()) return;
+                title.getLocationInWindow(headerXY);
+                content.getLocationInWindow(contentXY);
+                int top = Math.max(minimum,headerXY[1]+title.getHeight()-contentXY[1]+gap);
+                if (top != content.getPaddingTop())
+                    content.setPadding(content.getPaddingLeft(),top,content.getPaddingRight(),content.getPaddingBottom());
+            }
+        };
+        content.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {
+                v.getViewTreeObserver().addOnGlobalLayoutListener(listener);
+            }
+            @Override public void onViewDetachedFromWindow(View v) {
+                v.getViewTreeObserver().removeOnGlobalLayoutListener(listener);
+            }
+        });
+    }
+
     private BrowseFragment browse() {
         return (BrowseFragment) getSupportFragmentManager().findFragmentById(R.id.main_frame);
     }

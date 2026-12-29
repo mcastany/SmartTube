@@ -36,6 +36,7 @@
     <application android:requestLegacyExternalStorage="true">
         <service android:name="androidx.work.impl.foreground.SystemForegroundService"
                  android:foregroundServiceType="dataSync" />
+        <receiver android:name=".app.presenters.AudioExportWorker$Cancel" android:exported="false" />
         <receiver android:name=".app.presenters.DownloadWorker$Control" android:exported="false" />
         <service android:name=".app.presenters.PlaybackNotice" android:exported="false"
             android:foregroundServiceType="mediaPlayback"/>

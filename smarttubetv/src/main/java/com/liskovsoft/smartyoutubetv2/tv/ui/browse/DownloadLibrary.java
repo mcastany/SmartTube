@@ -159,7 +159,7 @@ public final class DownloadLibrary extends LinearLayout {
         order = button(actions,R.string.pad_download_order,() -> {
             List<Card> queued = new ArrayList<>();
             for (Card card : all) if (card.canPrioritize()) queued.add(card);
-            new com.liskovsoft.smartyoutubetv2.tv.ui.common.OrderEditor<>(host,queued,card -> card.title,false)
+            new com.liskovsoft.smartyoutubetv2.common.app.presenters.OrderEditor<>(host,queued,card -> card.title,false)
                     .show(host,R.string.pad_download_order,draft -> {
                         OfflineVideos.reorder(host,draft);
                         refresh();
@@ -342,7 +342,7 @@ public final class DownloadLibrary extends LinearLayout {
         for (Card card : all) {
             if (group == 7 ? !card.dueSoon : group == 6 ? card.kept || !card.completed :
                     group > 0 && card.category() != group) continue;
-            if (!(card.title+" "+card.channel).toLowerCase(Locale.ROOT).contains(term)) continue;
+            if (!(card.title+" "+card.channel+" "+card.album).toLowerCase(Locale.ROOT).contains(term)) continue;
             matches.add(card);
             if (card.category() == 5) visible.add(card.key());
         }

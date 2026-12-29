@@ -200,7 +200,10 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         HorizontalScrollView strip = new HorizontalScrollView(requireContext());
         filters = new LinearLayout(requireContext());
         strip.addView(filters);
-        strip.setHorizontalScrollBarEnabled(false);
+        strip.setHorizontalScrollBarEnabled(true);
+        strip.setScrollbarFadingEnabled(false);
+        strip.setHorizontalFadingEdgeEnabled(true);
+        strip.setFadingEdgeLength(dp(14));
         strip.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
             if (r-l != or-ol) strip.post(this::revealFilter);
             if (feedback != null) positionFeedback(b);

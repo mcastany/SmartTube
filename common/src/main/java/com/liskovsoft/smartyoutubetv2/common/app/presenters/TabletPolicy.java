@@ -77,7 +77,7 @@ public final class TabletPolicy {
         java.util.Set<String> result = new java.util.LinkedHashSet<>();
         for (String id : saved.split(",")) {
             Object value = pending.get(id);
-            if (id.matches("[A-Za-z0-9_-]+") && value instanceof String && ((String)value).startsWith("Q"))
+            if (DownloadKey.valid(id) && value instanceof String && ((String)value).startsWith("Q"))
                 result.add(id);
         }
         return new java.util.ArrayList<>(result);

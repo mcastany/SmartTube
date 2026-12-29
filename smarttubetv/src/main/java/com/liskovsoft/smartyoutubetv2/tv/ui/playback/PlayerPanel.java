@@ -14,7 +14,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.DownloadedPlaylist;
 import com.liskovsoft.smartyoutubetv2.common.prefs.AppPrefs;
 import com.liskovsoft.smartyoutubetv2.tv.R;
-import com.liskovsoft.smartyoutubetv2.tv.ui.common.OrderEditor;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.OrderEditor;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -372,7 +372,7 @@ public final class PlayerPanel {
         List<Runnable> actions = new ArrayList<>();
         List<Video> additions = new ArrayList<>();
         for (OfflineVideos.Card card : selection) {
-            String id = card.key().replaceFirst("[.]mp4$","");
+            String id = com.liskovsoft.smartyoutubetv2.common.app.presenters.DownloadKey.source(card.key());
             if (!OfflineVideos.saved(host,id)) continue;
             Video video = Video.from(id);
             video.title = card.title;
