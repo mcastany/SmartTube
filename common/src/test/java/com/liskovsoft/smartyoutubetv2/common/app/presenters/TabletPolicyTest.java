@@ -116,6 +116,7 @@ public class TabletPolicyTest {
 
     @Test public void estimateCombinesTracksAndSkipsUnknownLengths() {
         assertEquals(0, TabletPolicy.estimateBytes(-1,720));
+        assertEquals(960000L, TabletPolicy.estimateBytes(60,TabletPolicy.AUDIO_BEST));
         assertEquals(18750000L, TabletPolicy.estimateBytes(60,720));
         assertTrue(TabletPolicy.estimateBytes(60,360) < TabletPolicy.estimateBytes(60,480));
     }
@@ -132,5 +133,17 @@ public class TabletPolicyTest {
         assertTrue(TabletPolicy.fitsQuality(720, 720));
         assertFalse(TabletPolicy.fitsQuality(1080, 720));
         assertFalse(TabletPolicy.fitsQuality(0, 720));
+    }
+
+    @Test public void audioPresetsPreferLanguageThenAvailableBitrate() {
+        int small = TabletPolicy.AUDIO_SMALL, best = TabletPolicy.AUDIO_BEST;
+        assertTrue(TabletPolicy.preferAudio(best,"es","en","es",48000,128000));
+        assertFalse(TabletPolicy.preferAudio(small,"en","es","es",48000,128000));
+        assertTrue(TabletPolicy.preferAudio(small,"es","es","es",48000,128000));
+        assertTrue(TabletPolicy.preferAudio(best,null,null,null,128000,48000));
+        assertFalse(TabletPolicy.preferAudio(best,"en","es",null,128000,48000));
+        assertFalse(TabletPolicy.preferAudio(small,null,null,null,0,48000));
+        assertFalse(TabletPolicy.preferAudio(720,null,null,null,128000,48000));
+        assertEquals(360000L,TabletPolicy.estimateBytes(60,small));
     }
 }

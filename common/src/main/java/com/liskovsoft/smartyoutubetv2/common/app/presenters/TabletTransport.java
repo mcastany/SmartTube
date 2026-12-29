@@ -48,6 +48,8 @@ public final class TabletTransport extends FrameLayout {
         void openPip();
         default boolean hasCaptions() { return true; }
         default boolean hasPip() { return true; }
+        default boolean hasAdjacent(int direction) { return false; }
+        default boolean move(int direction) { return false; }
         default boolean offline() { return false; }
         default boolean audioOnly() { return false; }
         default List<Video> chapters() { return java.util.Collections.emptyList(); }
@@ -61,7 +63,7 @@ public final class TabletTransport extends FrameLayout {
     private final Activity host;
     private final Controls player;
     private final LinearLayout header, center, footer, actions, status;
-    private final TextView title, author, play, back, forward, time, chapter, speed, captions, pip;
+    private final TextView previous, next, title, author, play, back, forward, time, chapter, speed, captions, pip;
     private final TextView like, save, download, queue, screen, rotate;
     private final SeekBar seek;
     private final DecimalFormat rate = new DecimalFormat("0.##");
@@ -119,12 +121,16 @@ public final class TabletTransport extends FrameLayout {
 
         center = row(Gravity.CENTER);
         center.setLayoutDirection(LAYOUT_DIRECTION_LTR);
+        previous = button(center,android.R.drawable.ic_media_previous,R.string.action_previous,48,() -> player.move(-1));
         back = jump(false);
         play = button(center,R.drawable.player_pause,R.string.tablet_pause,88,() -> {
             player.setPlayWhenReady(!player.getPlayWhenReady());
             syncPlay();
         });
         forward = jump(true);
+        next = button(center,android.R.drawable.ic_media_next,R.string.action_next,48,() -> player.move(1));
+        previous.setVisibility(GONE);
+        next.setVisibility(GONE);
 
         footer = row(Gravity.BOTTOM);
         footer.setOrientation(LinearLayout.VERTICAL);
@@ -267,6 +273,15 @@ public final class TabletTransport extends FrameLayout {
 
     private boolean pinned;
 
+    void queueChanged() {
+        boolean before = player.hasAdjacent(-1), after = player.hasAdjacent(1);
+        previous.setVisibility(before ? VISIBLE : after ? INVISIBLE : GONE);
+        next.setVisibility(after ? VISIBLE : before ? INVISIBLE : GONE);
+        captions.setVisibility(player.hasCaptions() ? VISIBLE : GONE);
+        if (getWidth() > 0) adapt(getWidth(),getHeight());
+        requestLayout();
+    }
+
     private void adapt(int w,int h) {
         int x = Math.min(dp(42),w/30), y = Math.min(dp(32),h/25);
         setPadding(x,y,x,y);
@@ -278,6 +293,7 @@ public final class TabletTransport extends FrameLayout {
         LinearLayout.LayoutParams main = (LinearLayout.LayoutParams)play.getLayoutParams();
         main.width = main.height = playSize;
         main.leftMargin = main.rightMargin = dp(phone ? 12 : 20);
+        if (w < dp(360) && next.getVisibility() != GONE) main.leftMargin = main.rightMargin = 0;
         int padding = (playSize - dp(38))/2;
         play.setPadding(padding,0,padding,0);
         for (TextView jump : new TextView[]{back,forward}) {

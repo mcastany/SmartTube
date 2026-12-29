@@ -325,7 +325,7 @@ public final class OfflineVideos {
         public final String tracks;
         public final boolean active;
         public final boolean paused;
-        public final boolean kept, completed, dueSoon;
+        public final boolean kept, completed, dueSoon, audioOnly;
         public final String cleanupLabel;
         private final String scope;
         private boolean current(Context context) {
@@ -380,6 +380,7 @@ public final class OfflineVideos {
             watched = completed ? 100 : seconds > 0 ? (int) Math.min(100, position / (10 * seconds)) : 0;
             estimate = job != null && job.active && job.secondsLeft > 0 && job.status.endsWith("%")
                     ? context.getString(R.string.pad_time_left,android.text.format.DateUtils.formatElapsedTime(job.secondsLeft)) : "";
+            audioOnly = file.isFile() && prefs(context).getBoolean(file.getName()+".audioOnly",false);
             tracks = file.isFile() ? trackSummary(context,file) : "";
             details = (cleanupLabel.isEmpty() ? "" : cleanupLabel + "\n") + tracks + (tracks.isEmpty() ? "" : "\n") + meta.details(context) + (size.isEmpty() ? "" : "\n" + size);
             this.job = job;
@@ -390,6 +391,8 @@ public final class OfflineVideos {
 
         private static String trackSummary(Context context,File file) {
             String audio = prefs(context).getString(file.getName()+".audioLanguage","");
+            if (prefs(context).getBoolean(file.getName()+".audioOnly",false))
+                return context.getString(R.string.touch_audio_only) + (audio.isEmpty() ? "" : " · "+audio);
             String cc = prefs(context).getString(file.getName()+".subtitleLanguage","");
             boolean captions = new File(file+".vtt").isFile() || new File(file+".ttml").isFile();
             return audio + (captions ? (audio.isEmpty() ? "" : " · ") + "CC " + cc : "");
@@ -509,7 +512,7 @@ public final class OfflineVideos {
                 DownloadLibraries.forget(context,key(),scope);
                 thumbnail.delete();
                 OfflineCaptions.remove(file);
-                prefs(context).edit().remove(file.getName()+".volume").remove(file.getName()+".estimatedSize").remove(file.getName() + ".keep").remove(file.getName()+".audioLanguage")
+                prefs(context).edit().remove(file.getName()+".volume").remove(file.getName()+".estimatedSize").remove(file.getName() + ".keep").remove(file.getName()+".audioOnly").remove(file.getName()+".audioLanguage")
                         .remove(file.getName()+".subtitleLanguage").apply();
                 cleanParts(file);
                 context.getSharedPreferences("offline", 0).edit().remove(file.getName())
@@ -678,16 +681,24 @@ public final class OfflineVideos {
     }
 
     public static void playSaved(Context context, List<Video> videos) {
+        playSaved(context,videos,0);
+    }
+
+    public static void playSaved(Context context, List<Video> videos, int start) {
+        if (start < 0 || start >= videos.size()) { message(context,context.getString(R.string.tablet_empty)); return; }
         ArrayList<String> files = new ArrayList<>();
-        for (Video video : videos) {
+        int index = 0;
+        for (int i=0;i<videos.size();i++) {
+            Video video = videos.get(i);
+            if (i == start) index = files.size();
             String name = video.videoId + ".mp4";
             if (name.matches("[a-zA-Z0-9_-]+[.]mp4") && DownloadLibraries.visible(context,name) && DownloadStorage.file(context,name).isFile()) files.add(name);
         }
-        if (files.isEmpty()) { message(context,context.getString(R.string.tablet_empty)); return; }
+        if (index >= files.size()) { message(context,context.getString(R.string.tablet_empty)); return; }
         if (files.size() < videos.size()) message(context,context.getString(R.string.touch_skip_missing,videos.size()-files.size()));
-        Intent intent = new Intent(context,OfflinePlayer.class).putExtra("file",files.remove(0));
+        Intent intent = new Intent(context,OfflinePlayer.class).putExtra("file",files.get(index)).putExtra("queueIndex",index);
         if (!(context instanceof android.app.Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        Video first = videos.get(0);
+        Video first = videos.get(start);
         if (first.incognito) intent.putExtra("privateQueue",true);
         if (first.pendingPosMs > 0 && (first.videoId+".mp4").equals(intent.getStringExtra("file")))
             intent.putExtra("startMs",first.pendingPosMs);
@@ -740,7 +751,12 @@ public final class OfflineVideos {
 
     private static final TransferPacer PACER = new TransferPacer();
 
-    public static int[] qualities() { return new int[]{360,480,720,1080}; }
+    public static int[] qualities() { return new int[]{TabletPolicy.AUDIO_SMALL,TabletPolicy.AUDIO_BEST,360,480,720,1080}; }
+
+    public static String qualityLabel(Context context,int height) {
+        if (!TabletPolicy.audioOnly(height)) return height+"p";
+        return context.getString(height == TabletPolicy.AUDIO_SMALL ? R.string.touch_audio_small : R.string.touch_audio_best);
+    }
     public static int[] speeds() { return new int[]{0,128,256,512,1024,2048,5120}; }
 
     public static int preset(Context context) { return prefs(context).getInt("preset",720); }
@@ -763,7 +779,7 @@ public final class OfflineVideos {
         String snapshot = DownloadedPlaylist.data(context);
         int[] heights = qualities();
         String[] labels = new String[heights.length];
-        for (int i=0;i<heights.length;i++) labels[i] = heights[i]+"p";
+        for (int i=0;i<heights.length;i++) labels[i] = qualityLabel(activity,heights[i]);
         new android.app.AlertDialog.Builder(activity,R.style.TabletDialog)
                 .setTitle(activity.getString(R.string.touch_repair_list,missing.size())+"\n"+space(activity))
                 .setNegativeButton(android.R.string.cancel,null)
@@ -848,9 +864,10 @@ public final class OfflineVideos {
             }
         }
         int[] heights = qualities();
-        String[] labels = {"360p", "480p", "720p", "1080p"};
+        String[] labels = new String[heights.length];
         int preferred = preset(activity);
         for (int i=0;i<heights.length;i++) {
+            labels[i] = qualityLabel(activity,heights[i]);
             if (heights[i] == preferred) labels[i] += "   · " + activity.getString(R.string.pad_preferred);
         }
         if (!playlist) {
@@ -1016,7 +1033,7 @@ public final class OfflineVideos {
                                 replace == null ? "" : context.getString(R.string.touch_update_list_hint,replace)+"\n")
                                 + context.getString(R.string.touch_playlist_snapshot,tracks.size(),videos.size())
                                 + (skipped == 0 ? "" : "\n"+context.getString(R.string.touch_skipped_tracks,skipped))
-                                + (videos.isEmpty() ? "" : "\n" + context.getString(R.string.tablet_bulk_size, height, android.text.format.Formatter.formatFileSize(
+                                + (videos.isEmpty() ? "" : "\n" + context.getString(R.string.tablet_bulk_size, qualityLabel(context,height), android.text.format.Formatter.formatFileSize(
                                 context, DownloadStorage.free(context))) + "\n" + size
                                 + (unknown == 0 ? "" : " · " + context.getString(R.string.pad_unknown_count,unknown))
                                 + "\n" + space(activity)))
@@ -1209,16 +1226,34 @@ public final class OfflineVideos {
                     message(context, context.getString(R.string.tablet_unavailable));
                     return;
                 }
+                boolean audioOnly = TabletPolicy.audioOnly(height);
                 boolean ready = false;
                 String audioLanguage = "";
                 String preferredLanguage = com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData.instance(context).getAudioLanguage();
                 MediaFormat audio = null, visual = null;
                 if (info.getAdaptiveFormats() != null) for (MediaFormat f : info.getAdaptiveFormats()) {
-                    if (usable(f, "audio/mp4") && (audio == null || preferredLanguage != null && !preferredLanguage.isEmpty()
-                            && preferredLanguage.equalsIgnoreCase(f.getLanguage()) && !preferredLanguage.equalsIgnoreCase(audio.getLanguage()))) audio = f;
-                    if (usable(f, "video/mp4") && f.getMimeType().contains("avc1") && TabletPolicy.fitsQuality(f.getHeight(), height) && (visual == null || f.getHeight() > visual.getHeight())) visual = f;
+                    if (usable(f,"audio/mp4") && (audio == null || TabletPolicy.preferAudio(height,
+                            f.getLanguage(),audio.getLanguage(),preferredLanguage,bitrate(f),bitrate(audio)))) audio = f;
+                    if (!audioOnly && usable(f, "video/mp4") && f.getMimeType().contains("avc1") && TabletPolicy.fitsQuality(f.getHeight(), height) && (visual == null || f.getHeight() > visual.getHeight())) visual = f;
                 }
-                if (info.containsUrlFormats() && info.getUrlFormats() != null) {
+                if (audioOnly) {
+                    if (audio == null) {
+                        job.update("Unavailable");
+                        message(context,context.getString(R.string.touch_audio_unavailable));
+                        return;
+                    }
+                    long needed = length(audio);
+                    if (needed > available) available = budget(context,job,limit,used(context),part.length(),needed);
+                    if (needed > available) throw new LimitReached();
+                    fetch(audio,part,job,0,100,available);
+                    checkTracks(part,true);
+                    audioLanguage = audio.getLanguage();
+                    if (bitrate(audio) > 0) {
+                        String rate = Math.round(bitrate(audio)/1000f)+" kbps";
+                        audioLanguage = audioLanguage == null || audioLanguage.isEmpty() ? rate : audioLanguage+" · "+rate;
+                    }
+                    ready = true;
+                } else if (info.containsUrlFormats() && info.getUrlFormats() != null) {
                     List<MediaFormat> direct = new ArrayList<>();
                     for (MediaFormat f : info.getUrlFormats()) {
                         if (usable(f, "video/mp4") && TabletPolicy.fitsQuality(f.getHeight(), height)) direct.add(f);
@@ -1231,7 +1266,7 @@ public final class OfflineVideos {
                             if (needed > available) available = budget(context,job,limit,used(context),part.length()+picture.length()+sound.length(),needed);
                             if (needed > available) throw new LimitReached();
                             fetch(format, part, job, 0, 100, available);
-                            checkTracks(part);
+                            checkTracks(part,false);
                             audioLanguage = format.getLanguage();
                             ready = true;
                             break;
@@ -1257,7 +1292,7 @@ public final class OfflineVideos {
                     fetch(audio, sound, job, split, 100, available - picture.length());
                     job.update("Finalizing…");
                     combine(picture, sound, part, job);
-                    checkTracks(part);
+                    checkTracks(part,false);
                 }
                 job.update("Finalizing…");
                 job.check();
@@ -1267,7 +1302,7 @@ public final class OfflineVideos {
                 meta.thumbnail(video, new File(dest + ".thumb"), part);
                 job.check();
                 OfflineCaptions.remove(dest);
-                String subtitleLanguage = OfflineCaptions.save(info,dest,OfflineCaptions.languages(context));
+                String subtitleLanguage = audioOnly ? "" : OfflineCaptions.save(info,dest,OfflineCaptions.languages(context));
                 synchronized (jobs) {
                     job.check();
                     if (limit > 0 && used(context) - picture.length() - sound.length() > limit) throw new LimitReached();
@@ -1278,6 +1313,7 @@ public final class OfflineVideos {
                     }
                     context.getSharedPreferences("offline", 0).edit()
                             .putString(dest.getName(), meta.data.optString("Title", title))
+                            .putBoolean(dest.getName()+".audioOnly",audioOnly)
                             .putString(dest.getName()+".audioLanguage",audioLanguage == null ? "" : audioLanguage)
                             .putString(dest.getName()+".subtitleLanguage",subtitleLanguage == null ? "" : subtitleLanguage)
                             .putString(dest.getName() + ".info", meta.data.toString()).apply();
@@ -1334,6 +1370,11 @@ public final class OfflineVideos {
                 && format.getUrl() != null && format.getUrl().startsWith("https://") && !format.isOtf();
     }
 
+    private static int bitrate(MediaFormat format) {
+        try { return Integer.parseInt(format.getBitrate()); }
+        catch (NumberFormatException ignored) { return 0; }
+    }
+
     private static long length(MediaFormat format) {
         try { return Long.parseLong(format.getClen()); }
         catch (NumberFormatException ignored) { return -1; }
@@ -1387,7 +1428,7 @@ public final class OfflineVideos {
         });
     }
 
-    private static void checkTracks(File file) throws IOException {
+    private static void checkTracks(File file,boolean audioOnly) throws IOException {
         MediaExtractor extractor = new MediaExtractor();
         try {
             extractor.setDataSource(file.getPath());
@@ -1397,7 +1438,7 @@ public final class OfflineVideos {
                 audio |= mime.startsWith("audio/");
                 video |= mime.startsWith("video/");
             }
-            if (!audio || !video) throw new IOException();
+            if (!audio || video == audioOnly) throw new IOException();
         } finally { extractor.release(); }
     }
 

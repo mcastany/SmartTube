@@ -27,7 +27,10 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     private com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector connector;
     private boolean keptInBackground;
     private TabletTransport toolbar;
-    private final Video item = new Video();
+    private Video item;
+    private java.util.ArrayList<String> queue;
+    private int index;
+    private String channel;
     private final Runnable hide = () -> {
         if (player != null && player.getPlayWhenReady()) toolbar.show(false,false);
     };
@@ -47,6 +50,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         return !accessible() || privateAtStart || PrivateSession.active() || state == null || state.isPrivateSession();
     }
 
+    private boolean audioDownload;
     private boolean captions;
     private int selectedCaption;
     private final java.util.List<String> languages = new java.util.ArrayList<>();
@@ -58,7 +62,10 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         getTheme().applyStyle(R.style.TabletOverlay,true);
         getWindow().setStatusBarColor(0xff0c0c10);
         getWindow().setNavigationBarColor(0xff0c0c10);
-        name = getIntent().getStringExtra("file");
+        queue = getIntent().getStringArrayListExtra("queue");
+        if (queue == null) queue = new java.util.ArrayList<>();
+        index = state == null ? getIntent().getIntExtra("queueIndex",0) : state.getInt("queueIndex");
+        name = queue.isEmpty() ? getIntent().getStringExtra("file") : queue.get(index);
         if (name == null || !name.matches("[a-zA-Z0-9_-]+[.]mp4")) { finish(); return; }
         library = DownloadLibraries.current(this);
         if (!accessible() || !ViewingLimits.canStart(this)) { finish(); return; }
@@ -80,28 +87,6 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         player = ExoPlayerFactory.newSimpleInstance(this,selector);
         player.setAudioAttributes(com.google.android.exoplayer2.audio.AudioAttributes.DEFAULT, true);
         video.setPlayer(player);
-        DefaultDataSourceFactory factory = new DefaultDataSourceFactory(this,"SmartTube");
-        MediaSource media = new ProgressiveMediaSource.Factory(factory).createMediaSource(Uri.fromFile(file));
-        String[] codes = getSharedPreferences("offline",0).getString(name+".subtitleLanguage","").split(",");
-        for (int i=0;i<OfflineCaptions.MAX_TRACKS;i++) {
-            File sub = OfflineCaptions.track(file,i);
-            if (sub == null) continue;
-            String language = i < codes.length && !codes[i].isEmpty() ? codes[i] : "und";
-            languages.add(language);
-            Format fmt = Format.createTextSampleFormat("local"+i,sub.getName().endsWith(".ttml")
-                    ? MimeTypes.APPLICATION_TTML : MimeTypes.TEXT_VTT,languages.size()==1 ? C.SELECTION_FLAG_DEFAULT : 0,language);
-            MediaSource subtitles = new SingleSampleMediaSource.Factory(factory)
-                    .createMediaSource(Uri.fromFile(sub),fmt,C.TIME_UNSET);
-            media = new MergingMediaSource(media,subtitles);
-        }
-        if (!languages.isEmpty()) {
-            selectedCaption = state == null ? 0 : Math.min(languages.size()-1,state.getInt("ccIndex"));
-            captions = state != null && state.getBoolean("cc");
-            updateCaptions();
-        }
-        item.title = getSharedPreferences("offline",0).getString(name,name);
-        String channel = new OfflineMetadata(this,name).data.optString("Channel");
-        item.author = (channel.isEmpty() ? "" : channel + " · ") + getString(R.string.tablet_downloads);
         toolbar = new TabletTransport(this,this);
         root.addView(toolbar,new FrameLayout.LayoutParams(-1,-1));
         GestureDetector gestures = new GestureDetector(this,new GestureDetector.SimpleOnGestureListener() {
@@ -137,19 +122,48 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
                     completed = true;
                     if (!restricted()) watchState.edit().putLong(name+".playedAt",System.currentTimeMillis()).remove(name+".position")
                             .putLong(name+".completed",System.currentTimeMillis()).apply();
-                    java.util.ArrayList<String> remaining = getIntent().getStringArrayListExtra("queue");
-                    while (remaining != null && !remaining.isEmpty()) {
-                        String next = remaining.remove(0);
-                        if (!next.matches("[a-zA-Z0-9_-]+[.]mp4") || !accessible() || !DownloadLibraries.visible(OfflinePlayer.this,next,library) || !DownloadStorage.file(OfflinePlayer.this,next).isFile()) continue;
-                        startActivity(new android.content.Intent(OfflinePlayer.this,OfflinePlayer.class)
-                                .putExtra("file",next).putExtra("privateQueue",restricted()).putExtra("speed",player.getPlaybackParameters().speed)
-                                .putStringArrayListExtra("queue",remaining));
-                        break;
+                    if (move(1)) return;
+                    if (getIntent().getBooleanExtra("repeatQueue",false) && !queue.isEmpty()) {
+                        int last = index;
+                        index = -1;
+                        if (move(1)) return;
+                        index = last;
                     }
                     finish();
                 }
             }
         });
+        if (Build.VERSION.SDK_INT >= 21 && TabletPolicy.enabled(this) &&
+                !com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData.instance(this).isPlaybackNotificationsDisabled()) {
+            session = new android.support.v4.media.session.MediaSessionCompat(this,"SmartTube Downloads");
+            connector = new com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector(session);
+            connector.setMediaMetadataProvider(p -> {
+                android.support.v4.media.MediaMetadataCompat.Builder data = new android.support.v4.media.MediaMetadataCompat.Builder();
+                if (restricted()) return data.putString("android.media.metadata.TITLE","SmartTube").build();
+                if (item == null) return data.build();
+                File thumb = new File(DownloadStorage.file(this,name).getPath()+".thumb");
+                if (thumb.isFile()) data.putString("android.media.metadata.ALBUM_ART_URI",Uri.fromFile(thumb).toString());
+                return data.putString("android.media.metadata.TITLE",item.title)
+                        .putString("android.media.metadata.ARTIST",channel)
+                        .putLong("android.media.metadata.DURATION",p.getDuration()).build();
+            });
+            connector.setQueueNavigator(new com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector.QueueNavigator() {
+                public long getSupportedQueueNavigatorActions(Player p) {
+                    return (index > 0 ? android.support.v4.media.session.PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS : 0)
+                            | (index+1 < queue.size() ? android.support.v4.media.session.PlaybackStateCompat.ACTION_SKIP_TO_NEXT : 0);
+                }
+                public long getActiveQueueItemId(Player p) { return index; }
+                public void onSkipToPrevious(Player p, ControlDispatcher d) { move(-1); }
+                public void onSkipToNext(Player p, ControlDispatcher d) { move(1); }
+                public void onTimelineChanged(Player p) {}
+                public void onCurrentWindowIndexChanged(Player p) {}
+                public void onSkipToQueueItem(Player p, ControlDispatcher d, long id) {}
+                public boolean onCommand(Player p, ControlDispatcher d, String command, Bundle extras, android.os.ResultReceiver cb) { return false; }
+            });
+            connector.setPlayer(player);
+            session.setActive(true);
+            PlaybackNotice.attach(this,session,connector);
+        }
         long position = getIntent().getLongExtra("startMs",0);
         if (position <= 0 && !restricted()) {
             String id = name.substring(0,name.length()-4);
@@ -162,24 +176,77 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
             position = state.getInt("position",(int)position);
             setSpeed(state.getFloat("speed",1f));
         } else setSpeed(getIntent().getFloatExtra("speed",1f));
-        if (Build.VERSION.SDK_INT >= 21 && TabletPolicy.enabled(this) &&
-                !com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData.instance(this).isPlaybackNotificationsDisabled()) {
-            session = new android.support.v4.media.session.MediaSessionCompat(this,"SmartTube Downloads");
-            connector = new com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector(session);
-            connector.setMediaMetadataProvider(p -> {
-                android.support.v4.media.MediaMetadataCompat.Builder data = new android.support.v4.media.MediaMetadataCompat.Builder();
-                if (restricted()) return data.putString("android.media.metadata.TITLE","SmartTube").build();
-                File thumb = new File(file.getPath()+".thumb");
-                if (thumb.isFile()) data.putString("android.media.metadata.ALBUM_ART_URI",Uri.fromFile(thumb).toString());
-                return data.putString("android.media.metadata.TITLE",item.title)
-                        .putString("android.media.metadata.ARTIST",channel)
-                        .putLong("android.media.metadata.DURATION",p.getDuration()).build();
-            });
-            connector.setPlayer(player);
-            session.setActive(true);
-            PlaybackNotice.attach(this,session,connector);
+        prepareItem(file,state,position);
+    }
+
+    @Override public boolean hasAdjacent(int direction) {
+        int target = index + direction;
+        return target >= 0 && target < queue.size();
+    }
+
+    @Override public boolean move(int direction) {
+        if (isFinishing() || !accessible()) return false;
+        for (int target=index+direction; target>=0 && target<queue.size(); target+=direction) {
+            String next = queue.get(target);
+            if (!next.matches("[a-zA-Z0-9_-]+[.]mp4") || !DownloadLibraries.visible(this,next,library)) continue;
+            File file = DownloadStorage.file(this,next);
+            if (!file.isFile()) continue;
+            if (!ViewingLimits.canStart(this)) return false;
+            save();
+            stats.stop(this,restricted(),false);
+            privateAtStart = restricted();
+            index = target;
+            name = next;
+            completed = false;
+            getIntent().putExtra("file",name).putExtra("queueIndex",index).putExtra("privateQueue",privateAtStart).removeExtra("startMs");
+            OfflineVideos.playing(this,name);
+            if (session != null) PlaybackNotice.updateReopen(this,session);
+            prepareItem(file,null,0);
+            player.setPlayWhenReady(true);
+            return true;
         }
-        player.prepare(media);
+        return false;
+    }
+
+    private void prepareItem(File file, Bundle state, long position) {
+        item = new Video();
+        languages.clear();
+        captions = false;
+        selectedCaption = 0;
+        DefaultDataSourceFactory factory = new DefaultDataSourceFactory(this,"SmartTube");
+        MediaSource media = new ProgressiveMediaSource.Factory(factory).createMediaSource(Uri.fromFile(file));
+        String[] codes = getSharedPreferences("offline",0).getString(name+".subtitleLanguage","").split(",");
+        for (int i=0;i<OfflineCaptions.MAX_TRACKS;i++) {
+            File sub = OfflineCaptions.track(file,i);
+            if (sub == null) continue;
+            String language = i < codes.length && !codes[i].isEmpty() ? codes[i] : "und";
+            languages.add(language);
+            Format fmt = Format.createTextSampleFormat("local"+i,sub.getName().endsWith(".ttml")
+                    ? MimeTypes.APPLICATION_TTML : MimeTypes.TEXT_VTT,languages.size()==1 ? C.SELECTION_FLAG_DEFAULT : 0,language);
+            MediaSource subtitles = new SingleSampleMediaSource.Factory(factory)
+                    .createMediaSource(Uri.fromFile(sub),fmt,C.TIME_UNSET);
+            media = new MergingMediaSource(media,subtitles);
+        }
+        if (!languages.isEmpty()) {
+            selectedCaption = state == null ? 0 : Math.min(languages.size()-1,state.getInt("ccIndex"));
+            captions = state != null && state.getBoolean("cc");
+            updateCaptions();
+        }
+        audioDownload = getSharedPreferences("offline",0).getBoolean(name+".audioOnly",false);
+        android.graphics.drawable.Drawable cover = null;
+        if (audioDownload) {
+            android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+            options.inSampleSize = 2;
+            android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeFile(file+".thumb",options);
+            cover = bitmap == null ? getResources().getDrawable(android.R.drawable.ic_media_play)
+                    : new android.graphics.drawable.BitmapDrawable(getResources(),bitmap);
+        }
+        video.setDefaultArtwork(cover);
+        item.title = getSharedPreferences("offline",0).getString(name,name);
+        channel = new OfflineMetadata(this,name).data.optString("Channel");
+        item.author = (channel.isEmpty() ? "" : channel + " · ") + getString(audioDownload ? R.string.touch_audio_only : R.string.tablet_downloads);
+        toolbar.queueChanged();
+        player.prepare(media,true,true);
         if (position > 0) player.seekTo(position);
     }
 
@@ -220,7 +287,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     @Override public void leavePlayer() { finish(); }
     @Override public boolean hasCaptions() { return !languages.isEmpty(); }
     @Override public boolean hasPip() {
-        return Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture");
+        return !audioDownload && Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture");
     }
     @Override public void openPip() {
         if (Build.VERSION.SDK_INT >= 26 && hasPip()) {
@@ -356,6 +423,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
 
     @Override protected void onSaveInstanceState(Bundle state) {
         if (player != null) {
+            state.putInt("queueIndex",index);
             state.putInt("position",(int)player.getCurrentPosition());
             state.putBoolean("resume",player.getPlayWhenReady());
             state.putFloat("speed",player.getPlaybackParameters().speed);

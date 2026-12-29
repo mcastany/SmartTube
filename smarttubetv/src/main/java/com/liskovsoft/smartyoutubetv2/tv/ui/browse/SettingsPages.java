@@ -296,7 +296,7 @@ final class SettingsPages {
         int value = quality ? OfflineVideos.preset(host) : OfflineVideos.bandwidth(host);
         int[] values = quality ? OfflineVideos.qualities() : OfflineVideos.speeds();
         String[] labels = new String[values.length];
-        for (int i=0;i<values.length;i++) labels[i] = quality ? values[i]+"p" :
+        for (int i=0;i<values.length;i++) labels[i] = quality ? OfflineVideos.qualityLabel(host,values[i]) :
                 values[i] == 0 ? text(R.string.pad_unlimited) : values[i]+" KiB/s";
         int index = Math.max(0,java.util.Arrays.binarySearch(values,value));
         presenter.appendSingleButton(UiOptionItem.from(text(title),labels[index],o ->

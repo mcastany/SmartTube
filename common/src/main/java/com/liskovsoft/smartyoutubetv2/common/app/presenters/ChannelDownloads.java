@@ -58,7 +58,7 @@ public final class ChannelDownloads extends Worker {
         boolean active = enabled(host,channel);
         new AlertDialog.Builder(host,R.style.TabletDialog)
                 .setTitle(active ? R.string.pad_unfollow_downloads : R.string.pad_follow_downloads)
-                .setMessage(active ? label : host.getString(R.string.pad_follow_hint,label,OfflineVideos.preset(host)))
+                .setMessage(active ? label : host.getString(R.string.pad_follow_hint,label,OfflineVideos.qualityLabel(host,OfflineVideos.preset(host))))
                 .setNegativeButton(android.R.string.cancel,null)
                 .setPositiveButton(android.R.string.ok,(d,i) -> {
                     if (active) { remove(host,channel); return; }

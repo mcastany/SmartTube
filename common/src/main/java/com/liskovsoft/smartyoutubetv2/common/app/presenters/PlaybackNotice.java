@@ -69,19 +69,22 @@ public final class PlaybackNotice extends Service {
         connector.setFastForwardIncrementMs(15000);
         connector.setCustomActionProviders(jump(host,-15),jump(host,15));
         MediaSession.Token token = (MediaSession.Token)session.getSessionToken().getToken();
-        Intent reopen = new Intent(host,host.getClass()).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        if (host instanceof OfflinePlayer) {
-            reopen.putExtra("file",host.getIntent().getStringExtra("file"));
-            reopen.putExtra("privateQueue",host.getIntent().getBooleanExtra("privateQueue",false));
-        }
-        session.setSessionActivity(PendingIntent.getActivity(host,ID,reopen,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        updateReopen(host,session);
         owner = token;
         try {
             host.startService(new Intent(host,PlaybackNotice.class).putExtra("session",token));
         } catch (IllegalStateException unavailable) {
             owner = null;
         }
+    }
+
+    static void updateReopen(Activity host, MediaSessionCompat session) {
+        Intent reopen = new Intent(host,host.getClass()).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (host instanceof OfflinePlayer) {
+            reopen.putExtras(host.getIntent());
+        }
+        session.setSessionActivity(PendingIntent.getActivity(host,ID,reopen,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
     }
 
     public static void detach(Context context, MediaSessionCompat session) {

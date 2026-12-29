@@ -564,7 +564,7 @@ public final class PlayerPanel {
                 new AlertDialog.Builder(host,R.style.TabletDialog).setTitle(name)
                         .setItems(titles.toArray(new String[0]),(d,start) -> {
                             if (owner.equals(AppPrefs.instance(host).tabletAccountKey(KEY)))
-                                OfflineVideos.playSaved(host,available.subList(start,available.size()));
+                                OfflineVideos.playSaved(host,available,start);
                         }).setNegativeButton(android.R.string.cancel,null).show();
                 return;
             }

@@ -85,7 +85,7 @@
     <string name="tablet_apply_import">Importar</string>
     <string name="tablet_doc_error">No se pudieron leer o guardar las preferencias de la tablet</string>
     <string name="tablet_bulk">¿Descargar %1$d vídeos?</string>
-    <string name="tablet_bulk_size">Hasta %1$dp · %2$s libres.</string>
+    <string name="tablet_bulk_size">%1$s · %2$s libres.</string>
     <string name="tablet_playlist">Descargar lista completa</string>
     <string name="tablet_download_one">Descargar</string>
     <string name="tablet_quality">Descargar · calidad máxima</string>
@@ -293,7 +293,7 @@
     <string name="pad_any_time">En cualquier momento</string>
     <string name="pad_follow_downloads">Descarga automática del canal</string>
     <string name="pad_unfollow_downloads">Detener descargas automáticas</string>
-    <string name="pad_follow_hint">Revisar %1$s cada 6 horas. Guardar hasta 3 vídeos nuevos por revisión a un máximo de %2$dp en la biblioteca seleccionada.</string>
+    <string name="pad_follow_hint">Revisar %1$s cada 6 horas. Guardar hasta 3 vídeos nuevos por revisión (%2$s) en la biblioteca seleccionada.</string>
     <string name="pad_auto_channels">Descargas automáticas</string>
     <string name="pad_auto_hint">Usa Descargar en un vídeo para añadir su canal.</string>
     <string name="pad_light">Brillo %1$d%%</string>
@@ -680,4 +680,16 @@
     <string name="touch_remove_failed">Quitar fallidas</string>
     <string name="touch_remove_failed_prompt">¿Quitar descargas fallidas (%1$d)?</string>
     <string name="touch_remove_all_failed">Quitar todas las fallidas (%1$d)</string>
+    <string name="touch_audio_only">Solo audio</string>
+    <string name="touch_audio_unavailable">No hay una pista de audio compatible para descargar por separado.</string>
+    <string name="touch_audio_small">Solo audio · Ahorro de espacio</string>
+    <string name="touch_audio_best">Solo audio · Mejor calidad</string>
+    <string name="audio_tab">Audio</string>
+    <string name="audio_export">Exportar</string>
+    <string name="audio_folder">Elegir carpeta</string>
+    <string name="audio_shuffle">Aleatorio</string>
+    <string name="audio_repeat">Repetir</string>
+    <string name="audio_folder_missing">No hay un selector de carpetas disponible</string>
+    <string name="audio_exporting">Exportando audios…</string>
+    <string name="audio_export_result">Audios exportados: %1$d de %2$d</string>
 </resources>

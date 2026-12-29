@@ -88,9 +88,28 @@ public final class TabletPolicy {
         return currentSeconds + (long)Math.ceil((double)queuedBytes / bytesPerSecond);
     }
 
+    // Non-positive presets are audio tracks, positive presets cap video height.
+    static final int AUDIO_SMALL = -1;
+    static final int AUDIO_BEST = 0;
+
+    static boolean audioOnly(int preset) {
+        return preset == AUDIO_SMALL || preset == AUDIO_BEST;
+    }
+
+    static boolean preferAudio(int preset, String candidateLanguage, String currentLanguage,
+                               String preferred, int candidateRate, int currentRate) {
+        boolean matches = preferred != null && !preferred.isEmpty() && preferred.equalsIgnoreCase(candidateLanguage);
+        boolean selected = preferred != null && !preferred.isEmpty() && preferred.equalsIgnoreCase(currentLanguage);
+        if (matches != selected) return matches;
+        // Keep the original language when the preferred language isn't available.
+        if (currentLanguage == null ? candidateLanguage != null : !currentLanguage.equalsIgnoreCase(candidateLanguage)) return false;
+        if (!audioOnly(preset) || candidateRate <= 0) return false;
+        return currentRate <= 0 || (preset == AUDIO_SMALL ? candidateRate < currentRate : candidateRate > currentRate);
+    }
+
     static long estimateBytes(long seconds, int height) {
         if (seconds <= 0) return 0;
-        int kbps = height <= 360 ? 650 : height <= 480 ? 1100 : height <= 720 ? 2500 : 5000;
+        int kbps = height == AUDIO_SMALL ? 48 : height == AUDIO_BEST ? 128 : height <= 360 ? 650 : height <= 480 ? 1100 : height <= 720 ? 2500 : 5000;
         return seconds * kbps * 125L;
     }
 

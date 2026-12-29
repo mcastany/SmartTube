@@ -86,7 +86,7 @@
     <string name="tablet_apply_import">Import</string>
     <string name="tablet_doc_error">Could not read or write tablet preferences</string>
     <string name="tablet_bulk">Download %1$d videos?</string>
-    <string name="tablet_bulk_size">Up to %1$dp · %2$s free.</string>
+    <string name="tablet_bulk_size">%1$s · %2$s free.</string>
     <string name="tablet_playlist">Download entire playlist</string>
     <string name="tablet_download_one">Download</string>
     <string name="tablet_quality">Download · maximum quality</string>
@@ -294,7 +294,7 @@
     <string name="pad_any_time">Any time</string>
     <string name="pad_follow_downloads">Auto-download channel</string>
     <string name="pad_unfollow_downloads">Stop automatic downloads</string>
-    <string name="pad_follow_hint">Check %1$s every 6 hours for new uploads. Save up to 3 new videos per check at up to %2$dp in the selected library.</string>
+    <string name="pad_follow_hint">Check %1$s every 6 hours for new uploads. Save up to 3 new videos per check (%2$s) in the selected library.</string>
     <string name="pad_auto_channels">Automatic downloads</string>
     <string name="pad_auto_hint">Use Download on a video to add its channel.</string>
     <string name="pad_light">Brightness %1$d%%</string>
@@ -681,4 +681,16 @@
     <string name="touch_remove_failed">Remove failed</string>
     <string name="touch_remove_failed_prompt">Remove failed downloads (%1$d)?</string>
     <string name="touch_remove_all_failed">Remove all failed (%1$d)</string>
+    <string name="touch_audio_only">Audio only</string>
+    <string name="touch_audio_unavailable">No compatible separate audio track is available for download.</string>
+    <string name="touch_audio_small">Audio only · Save space</string>
+    <string name="touch_audio_best">Audio only · Best quality</string>
+    <string name="audio_tab">Audio</string>
+    <string name="audio_export">Export</string>
+    <string name="audio_folder">Choose folder</string>
+    <string name="audio_shuffle">Shuffle</string>
+    <string name="audio_repeat">Repeat</string>
+    <string name="audio_folder_missing">No folder picker available</string>
+    <string name="audio_exporting">Exporting audio…</string>
+    <string name="audio_export_result">Exported %1$d of %2$d audio files</string>
 </resources>
