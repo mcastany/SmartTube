@@ -63,7 +63,7 @@ final class CarCatalog {
         Page result = new Page();
         boolean online = online();
         for (Video video : CarSelections.lookup(context,owner,id,result)) {
-            if (online || local(video.videoId) != null) result.add(video);
+            if (online || local(video) != null) result.add(video);
         }
         return result;
     }
@@ -112,7 +112,40 @@ final class CarCatalog {
         final String key = UUID.randomUUID().toString();
         private final Set<String> seen = new HashSet<>();
         final Set<String> hidden = new HashSet<>();
-        boolean ranked, ordered, resumeOrder;
+        boolean ranked, ordered, resumeOrder, shuffled;
+        Map<String,Integer> originalOrder;
+
+        Page continuation() {
+            for (Page child:folders) if (child!=null && child.key.equals(more)) return child;
+            return null;
+        }
+
+        // The continuation holds the entire unrendered tail. Shuffle a private copy once,
+        // preserving the played prefix and the catalog order seen by other controllers.
+        Page reorderAfter(int current,boolean shuffle) {
+            return shuffleAfter(current,shuffle ? new java.util.Random() : null);
+        }
+
+        Page shuffleAfter(int current,java.util.Random random) {
+            Page copy=new Page();
+            copy.ordered=true;
+            copy.shuffled=true;
+            copy.tracks.addAll(tracks);
+            Page tail=continuation();
+            if (tail!=null) copy.tracks.addAll(tail.tracks);
+            copy.originalOrder=originalOrder;
+            if (copy.originalOrder==null) {
+                copy.originalOrder=new HashMap<>();
+                for (int i=0;i<copy.tracks.size();i++) copy.originalOrder.put(copy.tracks.get(i).videoId,i);
+            }
+            List<Video> upcoming=copy.tracks.subList(current+1,copy.tracks.size());
+            if (random!=null) Collections.shuffle(upcoming,random);
+            else {
+                copy.shuffled=false;
+                Collections.sort(upcoming,(x,y)->Integer.compare(copy.originalOrder.get(x.videoId),copy.originalOrder.get(y.videoId)));
+            }
+            return copy;
+        }
         String more;
         // Preserve the issuing queue when restoring a cached selection with unavailable tracks.
         String selectionKey;
@@ -206,15 +239,19 @@ final class CarCatalog {
             return slice;
         }
         Page result = new Page();
+        result.shuffled=page.shuffled;
+        result.originalOrder=page.originalOrder;
         List<Video> tracks = new ArrayList<>(page.tracks);
         if (!page.ranked && !page.ordered && weakConnection() && !DOWNLOADS.equals(parent) && !RESUME.equals(parent)) {
             Set<String> localIds = new HashSet<>();
-            for (Video video : tracks) if (local(video.videoId) != null) localIds.add(video.videoId);
+            for (Video video : tracks) if (local(video) != null) localIds.add(video.videoId);
             Collections.sort(tracks, (a, b) -> Boolean.compare(localIds.contains(b.videoId), localIds.contains(a.videoId)));
         }
         if (tracks.size() > LIMIT) {
             Page next = new Page();
             next.ordered = true;
+            next.shuffled=page.shuffled;
+            next.originalOrder=page.originalOrder;
             next.tracks.addAll(tracks.subList(LIMIT,tracks.size()));
             result.folders.add(next);
             result.more = next.key;
@@ -225,7 +262,7 @@ final class CarCatalog {
         boolean history = LocalHistory.allowed(context);
         for (Video video : tracks) {
             String id = video.videoId;
-            File file = local(id);
+            File file = local(video);
             VideoStateService.State state = states.get(id);
             long duration = state != null && state.durationMs > 0 ? state.durationMs : video.getDurationMs();
             long position = state == null ? 0 : state.positionMs;
@@ -286,6 +323,12 @@ final class CarCatalog {
         return page;
     }
 
+    private File local(Video track) {
+        if (track.offlineAudio==null) return local(track.videoId);
+        String name=OfflineVideos.playlistFile(context,track);
+        return name==null ? null : DownloadStorage.file(context,name);
+    }
+
     private File local(String id) {
         String name = DownloadKey.preferred(context,id,true);
         if (name == null) return null;
@@ -338,7 +381,7 @@ final class CarCatalog {
                 for (int i = 0; i < entries.length(); i++) {
                     Video video = Video.fromString(entries.optString(i));
                     if (video != null && video.videoId != null && video.videoId.matches("[a-zA-Z0-9_-]+")
-                            && (network || local(video.videoId) != null)) list.add(video);
+                            && (network || local(video) != null)) list.add(video);
                 }
                 if (!list.tracks.isEmpty()) page.folder(list.key, name, list);
             }
@@ -408,7 +451,7 @@ final class CarCatalog {
             page.hidden.addAll(resume.hidden);
             page.ordered = true;
             boolean network = online();
-            for (Video video : resume.tracks) if (network || local(video.videoId) != null) page.add(video);
+            for (Video video : resume.tracks) if (network || local(video) != null) page.add(video);
             if (LocalHistory.allowed(context)) downloads(page, null, true);
             if (query != null && page.tracks.isEmpty()) downloads(page, null, false);
             if (query != null && page.tracks.isEmpty() && network) suggestions(page);
@@ -510,7 +553,7 @@ final class CarCatalog {
     }
 
     Source resolve(Video video) {
-        File file = local(video.videoId);
+        File file = local(video);
         if (file != null) return new Source(new ProgressiveMediaSource.Factory(
                 new DefaultDataSourceFactory(context, "SmartTube")).createMediaSource(Uri.fromFile(file)), file.getName());
         if (!online()) return null;

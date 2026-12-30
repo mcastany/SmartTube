@@ -38,6 +38,13 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
     private boolean downloads;
     private DownloadTabs downloadTabs;
 
+    public void applyQuery() {
+        if (downloadTabs!=null && getActivity() instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity) {
+            String query=((com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity)getActivity()).takeDownloadsQuery();
+            if (query!=null) downloadTabs.search(query);
+        }
+    }
+
     public boolean inPlaylist() { return downloads && downloadTabs != null && downloadTabs.canBack(); }
     public void backToLists() { if (inPlaylist()) downloadTabs.backToLists(); }
     private android.view.View emptyLibrary;
@@ -60,7 +67,7 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
         }
         if (downloadTabs != null) {
             downloadTabs.setVisibility(touch ? android.view.View.VISIBLE : android.view.View.GONE);
-            if (touch) downloadTabs.checkLists();
+            if (touch) { applyQuery(); downloadTabs.checkLists(); }
         }
         if (!empty) {
             if (emptyLibrary != null) emptyLibrary.setVisibility(android.view.View.GONE);

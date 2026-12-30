@@ -38,7 +38,7 @@ public final class CarArtwork extends ContentProvider {
     }
 
     static Uri register(Context context, String scope, File download, String url, String id) {
-        File local = download == null ? null : new File(download + ".thumb");
+        File local = download == null ? null : MusicArtwork.file(context,download);
         Object model;
         if (local != null && local.isFile()) model = local;
         else {

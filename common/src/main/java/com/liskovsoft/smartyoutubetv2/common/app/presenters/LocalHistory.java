@@ -100,6 +100,7 @@ public final class LocalHistory {
 
     public static synchronized void clear(Context context) {
         prefs(context).edit().remove("titles").apply();
+        ListeningQueue.clear(context);
     }
 
     public static synchronized void remove(Context context,Entry target) {

@@ -271,6 +271,12 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         }
     }
 
+    private void searchDownloads(String query) {
+        if (requireActivity() instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity)
+            ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity)requireActivity()).searchDownloads(query);
+        else com.liskovsoft.smartyoutubetv2.tv.ui.browse.DownloadLibrary.show(requireActivity(),false,query);
+    }
+
     private void drawFilters() {
         if (filters == null) return;
         filters.removeAllViews();
@@ -310,8 +316,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         }
         if (OfflineVideos.hasSavedVideos(requireContext())) {
             filters.addView(chip(getString(R.string.tablet_downloads),false,() ->
-                    com.liskovsoft.smartyoutubetv2.tv.ui.browse.DownloadLibrary.show(requireActivity(),false,
-                            getSearchBarText() == null ? "" : getSearchBarText())), -2,dp(48));
+                    searchDownloads(getSearchBarText() == null ? "" : getSearchBarText())), -2,dp(48));
         }
         Button refine = chip(getString(R.string.pad_filter),filtered(),this::filtersDialog);
         refine.setTag(ChipFocus.FILTER);
@@ -496,7 +501,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
             if (!OfflineVideos.hasSavedVideos(requireContext())) return;
             Button local = new Button(requireContext());
             local.setText(R.string.pad_search_library);
-            local.setOnClickListener(v -> com.liskovsoft.smartyoutubetv2.tv.ui.browse.DownloadLibrary.show(requireActivity(),false,query));
+            local.setOnClickListener(v -> searchDownloads(query));
             styleAction(local,false);
         }
     }

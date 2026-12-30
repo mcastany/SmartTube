@@ -31,7 +31,7 @@ final class MusicPlayerView extends LinearLayout {
         setPadding(dp(12),dp(8),dp(12),dp(10));
         LinearLayout top = row();
         addView(top,-1,dp(52));
-        button(top,R.drawable.player_down,R.string.tablet_back,48,host::finish);
+        button(top,R.drawable.player_down,R.string.music_minimize,48,host::minimize);
         quality = text(13,0xffeeeeee);
         top.addView(quality,new LayoutParams(0,-2,1));
         button(top,R.drawable.player_more,R.string.music_options,48,host::audioOptions);

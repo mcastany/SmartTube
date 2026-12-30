@@ -12,6 +12,8 @@ import com.liskovsoft.smartyoutubetv2.tv.util.TabletUi;
 import android.os.Handler;
 import android.view.View;
 import android.widget.Button;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.DownloadLibraries;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.LocalHistory;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -84,10 +86,8 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
             detail.setPadding(0,0,0,unit*2);
             body.addView(detail);
             action(body,getString(R.string.tablet_retry),mDialogData::onAction,true,unit);
-            if (com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.hasSavedVideos(host)) {
-                action(body,getString(R.string.pad_open_downloads),() -> BrowsePresenter.instance(host)
-                        .selectSection(com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflineVideos.SECTION),false,unit);
-            }
+            action(body,getString(R.string.pad_open_downloads),() -> BrowsePresenter.instance(host)
+                    .selectSection(OfflineVideos.SECTION),false,unit);
             recentDownloads(host,body,unit);
             return scroll;
         }
@@ -154,7 +154,7 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
             com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData general =
                     com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData.instance(host);
             if (!general.isChildModeEnabled()) {
-                if (OfflineVideos.hasSavedVideos(host)) action(body,getString(R.string.pad_open_downloads),
+                action(body,getString(R.string.pad_open_downloads),
                         () -> BrowsePresenter.instance(host).selectSection(OfflineVideos.SECTION),false,unit);
                 action(body,getString(R.string.header_trending),host::trends,false,unit);
                 if (general.getSettingsPassword()==null &&
@@ -210,22 +210,26 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
         android.widget.HorizontalScrollView strip=new android.widget.HorizontalScrollView(host);
         LinearLayout row=new LinearLayout(host);
         strip.addView(row);
-        java.util.List<OfflineVideos.Card> saved=new java.util.ArrayList<>();
-        for (Object entry:OfflineVideos.library(host)) if (entry instanceof OfflineVideos.Card) {
-            OfflineVideos.Card card=(OfflineVideos.Card)entry;
-            if (!card.active && !card.size.isEmpty()) saved.add(card);
-        }
-        java.util.Collections.sort(saved,(x,y)->Long.compare(y.downloadedAt,x.downloadedAt));
-        for (OfflineVideos.Card card:saved) {
-            if (row.getChildCount()>=5) break;
-            action(row,(card.audioOnly ? "♫  " : "▶  ")+card.title,()->host.startActivity(new android.content.Intent(host,
-                    com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflinePlayer.class).putExtra("file",card.key())),false,unit);
-            Button button=(Button)row.getChildAt(row.getChildCount()-1);
-            button.setMaxWidth(unit*32);
-            button.setMaxLines(2);
-            button.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        }
-        if (!saved.isEmpty()) body.addView(strip);
+        String scope=DownloadLibraries.current(host), owner=LocalHistory.owner(host);
+        android.content.Context app=host.getApplicationContext();
+        android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(()->{
+            java.util.List<OfflineVideos.Card> saved=OfflineVideos.recent(app,scope);
+            host.runOnUiThread(()->{
+                if (!isAdded() || host.isDestroyed() || getView()!=body.getParent()
+                        || !scope.equals(DownloadLibraries.current(host)) || !owner.equals(LocalHistory.owner(host)) || settings.isChildModeEnabled()
+                        || settings.getSettingsPassword()!=null || !LocalHistory.allowed(host)) return;
+                for (OfflineVideos.Card card:saved) {
+                    if (row.getChildCount()>=5) break;
+                    action(row,(card.audioOnly ? "♫  " : "▶  ")+card.title,()->host.startActivity(new android.content.Intent(host,
+                            com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflinePlayer.class).putExtra("file",card.key())),false,unit);
+                    Button button=(Button)row.getChildAt(row.getChildCount()-1);
+                    button.setMaxWidth(unit*32);
+                    button.setMaxLines(2);
+                    button.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                }
+                if (!saved.isEmpty()) body.addView(strip);
+            });
+        });
     }
 
     private void action(LinearLayout parent, String label, Runnable handler, boolean primary, int unit) {

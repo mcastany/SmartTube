@@ -34,12 +34,19 @@ public final class AudioExport extends Activity {
         android.widget.CheckBox skip=new android.widget.CheckBox(host);
         skip.setText(R.string.export_skip);
         panel.addView(skip);
-        long estimated=0;
-        for (String file:files) if (DownloadKey.validFile(file) && DownloadLibraries.visible(host,file))
-            estimated+=DownloadStorage.file(host,file).length();
         android.widget.TextView space=new android.widget.TextView(host);
-        space.setText("≈ "+android.text.format.Formatter.formatFileSize(host,estimated));
+        space.setText(R.string.loading);
         panel.addView(space);
+        new Thread(()->{
+            long estimated=0;
+            for(String file:files){
+                if(!owner.equals(DownloadLibraries.current(host)))return;
+                if(DownloadKey.validFile(file) && DownloadLibraries.visible(host,file))
+                    estimated+=scratchEstimate(DownloadStorage.file(host,file));
+            }
+            String label="≈ "+android.text.format.Formatter.formatFileSize(host,estimated);
+            host.runOnUiThread(()->space.setText(label));
+        },"Estimate audio export").start();
         java.util.Set<String> ids=new java.util.HashSet<>();
         for (String file:files) ids.add(DownloadKey.source(file));
         java.util.List<String> albums=new ArrayList<>();
@@ -58,8 +65,10 @@ public final class AudioExport extends Activity {
             album.setAdapter(new android.widget.ArrayAdapter<>(host,android.R.layout.simple_spinner_dropdown_item,albums));
             panel.addView(album,-1,Math.round(pad*2.5f));
         }
+        android.widget.ScrollView scroll=new android.widget.ScrollView(host);
+        scroll.addView(panel);
         new android.app.AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.audio_export)
-                .setView(panel).setNegativeButton(android.R.string.cancel,null)
+                .setView(scroll).setNegativeButton(android.R.string.cancel,null)
                 .setPositiveButton(R.string.audio_folder,(d,i)-> {
                     if (owner.equals(DownloadLibraries.current(host))) host.startActivity(new Intent(host,AudioExport.class)
                             .putStringArrayListExtra("files",files).putExtra("library",owner)
@@ -151,8 +160,27 @@ public final class AudioExport extends Activity {
         } finally { extractor.release(); }
     }
 
-    static boolean copy(Context app,Uri tree,String key,String library,AudioExportWorker worker,File temp) {
-        if (!DownloadKey.validFile(key) || !DownloadLibraries.visible(app,key,library)) return false;
+    enum Outcome { WRITTEN, SKIPPED, FAILED }
+
+    static long scratchEstimate(File source) {
+        android.media.MediaExtractor extractor=new android.media.MediaExtractor();
+        try {
+            extractor.setDataSource(source.getPath());
+            for(int i=0;i<extractor.getTrackCount();i++) {
+                android.media.MediaFormat f=extractor.getTrackFormat(i);
+                if (!"audio/mp4a-latm".equals(f.getString(android.media.MediaFormat.KEY_MIME))) continue;
+                if (!f.containsKey("durationUs")) break;
+                long rate=f.containsKey("bitrate") ? f.getInteger("bitrate") : 320000;
+                if(f.getLong("durationUs")<=0)break;
+                return Math.min(source.length(),(long)((rate>0?rate:320000)*1.12*f.getLong("durationUs")/8000000d));
+            }
+        } catch (IOException | RuntimeException ignored) {
+        } finally { extractor.release(); }
+        return source.length();
+    }
+
+    static Outcome copy(Context app,Uri tree,String key,String library,AudioExportWorker worker,File temp) {
+        if (!DownloadKey.validFile(key) || !DownloadLibraries.visible(app,key,library)) return Outcome.FAILED;
         ContentResolver resolver = app.getContentResolver();
         Uri target = null;
         try {
@@ -161,14 +189,17 @@ public final class AudioExport extends Activity {
             if (tags.album.isEmpty()) tags.album=worker.album();
             String name = filename(tags.artist,tags.title,key.substring(0,key.length()-4));
             Uri parent = worker.folder(tree,tags);
-            if (worker.skip(tree,parent,name)) return true;
-            if (original.length()+2L*1024*1024>app.getCacheDir().getUsableSpace()) throw new IOException("Low cache space");
+            if (worker.skip(tree,parent,name)) return Outcome.SKIPPED;
+            if (scratchEstimate(original)+2L*1024*1024>app.getCacheDir().getUsableSpace()) {
+                worker.lowSpace();
+                return Outcome.FAILED;
+            }
             remux(original,temp,worker);
-            M4aTags.append(temp,tags,cover(new File(original+".thumb")));
-            if (!library.equals(DownloadLibraries.current(app)) || !DownloadLibraries.visible(app,key,library)) return false;
-            if (worker.cancelled()) return false;
+            M4aTags.append(temp,tags,cover(MusicArtwork.file(app,original)));
+            if (!library.equals(DownloadLibraries.current(app)) || !DownloadLibraries.visible(app,key,library)) return Outcome.FAILED;
+            if (worker.cancelled()) return Outcome.FAILED;
             target = DocumentsContract.createDocument(resolver,parent,"audio/mp4",name);
-            if (target == null) return false;
+            if (target == null) return Outcome.FAILED;
             worker.created(target);
             try (InputStream source = new FileInputStream(temp); OutputStream out = resolver.openOutputStream(target)) {
                 if (out == null) throw new IOException();
@@ -179,11 +210,11 @@ public final class AudioExport extends Activity {
                     out.write(buffer,0,n);
                 }
             }
-            return true;
+            return Outcome.WRITTEN;
         } catch (IOException | RuntimeException e) {
             android.util.Log.w("AudioExport","Export failed",e);
 
-            return false;
+            return Outcome.FAILED;
         } finally {
             temp.delete();
         }

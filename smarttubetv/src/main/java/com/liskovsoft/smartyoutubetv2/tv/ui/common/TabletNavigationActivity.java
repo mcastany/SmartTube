@@ -16,6 +16,7 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 
 /** Common navigation for tablet browsing and search. */
 public abstract class TabletNavigationActivity extends LeanbackActivity {
+    protected static final int MUSIC = Integer.MIN_VALUE + 3;
     protected static final int MENU = Integer.MIN_VALUE;
     protected static final int SEARCH = Integer.MIN_VALUE + 1;
     protected static final int PROFILE = Integer.MIN_VALUE + 2;
@@ -41,6 +42,8 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
         Button subscriptions = destination(bar, getString(R.string.header_subscriptions), R.drawable.icon_subscriptions);
         search.setOnClickListener(v -> navigate(SEARCH));
         subscriptions.setOnClickListener(v -> navigate(MediaGroup.TYPE_SUBSCRIPTIONS));
+        Button music=destination(bar,getString(R.string.offline_music),android.R.drawable.ic_media_play);
+        music.setOnClickListener(v->navigate(MUSIC));
         Button downloads = downloadButton = destination(bar, getString(R.string.tablet_downloads), R.drawable.tablet_download);
         android.widget.TextView count = new android.widget.TextView(this);
         count.setGravity(android.view.Gravity.CENTER);
@@ -100,7 +103,9 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
             int span = rail ? b-t : r-l;
             boolean showSettings = allowSettings && span >= dp(rail ? 348 : 336);
             settings.setVisibility(showSettings ? View.VISIBLE : View.GONE);
-            int slots = showSettings ? 7 : 6;
+            boolean showMusic=span>=dp(rail ? 410 : 390);
+            music.setVisibility(showMusic ? View.VISIBLE : View.GONE);
+            int slots = (showSettings ? 7 : 6)+(showMusic ? 1 : 0);
             int size = rail ? dp(48) : Math.min(dp(48), span / slots);
             LinearLayout.LayoutParams avatar = (LinearLayout.LayoutParams) profile.getLayoutParams();
             int inset = rail ? dp(12) : 0;
@@ -110,7 +115,7 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
                 profile.setLayoutParams(avatar);
             }
             boolean narrow = !rail && r - l < dp(600);
-            for (Button button : new Button[]{menu, home, search, subscriptions, downloads, settings}) {
+            for (Button button : new Button[]{menu, home, search, subscriptions, music, downloads, settings}) {
                 LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) button.getLayoutParams();
                 int margin = narrow ? Math.max(0, (span/slots - size)/2) : dp(4);
                 int groupGap = rail && span >= dp(430) && (button == subscriptions || button == settings) ? dp(16) : 0;
@@ -139,6 +144,7 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
             highlight(home, active == MediaGroup.TYPE_HOME);
             highlight(search, active == SEARCH);
             highlight(subscriptions, active == MediaGroup.TYPE_SUBSCRIPTIONS);
+            highlight(music,active==MUSIC);
             highlight(downloads, active == OfflineVideos.SECTION);
             highlight(settings, active == MediaGroup.TYPE_SETTINGS);
             boolean selected = active == PROFILE;
@@ -157,9 +163,9 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
     }
 
     private boolean phoneBar(LinearLayout bar) {
-        int[] sections = {MediaGroup.TYPE_HOME, SEARCH, MediaGroup.TYPE_SUBSCRIPTIONS, OfflineVideos.SECTION};
-        int[] icons = {R.drawable.tablet_home, android.R.drawable.ic_menu_search, R.drawable.icon_subscriptions, R.drawable.tablet_download};
-        int[] titles = {R.string.phone_home, R.string.phone_search, R.string.phone_channels, R.string.phone_downloads};
+        int[] sections = {MediaGroup.TYPE_HOME, SEARCH, MediaGroup.TYPE_SUBSCRIPTIONS, MUSIC, OfflineVideos.SECTION};
+        int[] icons = {R.drawable.tablet_home, android.R.drawable.ic_menu_search, R.drawable.icon_subscriptions, android.R.drawable.ic_media_play, R.drawable.tablet_download};
+        int[] titles = {R.string.phone_home, R.string.phone_search, R.string.phone_channels, R.string.offline_music, R.string.phone_downloads};
         for (int i = 0; i < sections.length; i++) {
             int destination = sections[i];
             Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
@@ -167,14 +173,24 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
             button.setText(titles[i]);
             if (destination == MediaGroup.TYPE_SUBSCRIPTIONS) button.setContentDescription(getString(R.string.header_subscriptions));
             button.setTextSize(12);
-            if (android.os.Build.VERSION.SDK_INT >= 26)
-                button.setAutoSizeTextTypeUniformWithConfiguration(11, Math.max(12,Math.round(12*getResources().getConfiguration().fontScale)),
-                        1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+            button.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+                if(r<=l)return;
+                android.text.TextPaint paint=new android.text.TextPaint(button.getPaint());
+                paint.setTextSize(100);
+                float natural=android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,12,getResources().getDisplayMetrics());
+                float fit=100f*(r-l-dp(2))/Math.max(1f,paint.measureText(button.getText().toString()));
+                android.graphics.Paint.FontMetrics fm=paint.getFontMetrics();
+                int remaining=b-t-button.getPaddingTop()-button.getPaddingBottom()
+                        -button.getCompoundDrawablePadding()-button.getCompoundDrawables()[1].getBounds().height();
+                float vertical=100f*(remaining-dp(1))/(fm.bottom-fm.top);
+                float size=Math.max(dp(10),Math.min(vertical,Math.min(natural,fit)));
+                if(Math.abs(size-button.getTextSize())>.5f)button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,size);
+            });
             button.setMinWidth(0);
             button.setMinimumWidth(0);
             button.setSingleLine();
             button.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            button.setPadding(0, dp(9), 0, dp(7));
+            button.setPadding(0, dp(6), 0, dp(5));
             button.setGravity(android.view.Gravity.CENTER);
             android.graphics.drawable.Drawable icon = getDrawable(icons[i]).mutate();
             icon.setBounds(0, 0, dp(23), dp(23));
@@ -231,6 +247,7 @@ public abstract class TabletNavigationActivity extends LeanbackActivity {
                 new LinearLayout.LayoutParams(dp(48),dp(48)));
         row.setPaddingRelative(0,0,dp(10),0);
         heading.setTextSize(21);
+
         heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
     }
 

@@ -40,6 +40,7 @@
         <receiver android:name=".app.presenters.DownloadWorker$Control" android:exported="false" />
         <service android:name=".app.presenters.PlaybackNotice" android:exported="false"
             android:foregroundServiceType="mediaPlayback"/>
+        <activity android:name=".app.presenters.MusicArtwork" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity android:name=".app.presenters.AudioExport" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity android:name=".app.presenters.OfflinePlayer" android:exported="false"
             android:supportsPictureInPicture="true" android:resizeableActivity="true"

@@ -51,6 +51,8 @@ public final class Video {
     public int itemType = -1;
     public String channelId;
     public String videoId;
+    // Null for streams and legacy playlist entries with no recorded format.
+    public Boolean offlineAudio;
     public String playlistId;
     public String remotePlaylistId;
     public int playlistIndex = -1;
@@ -452,7 +454,9 @@ public final class Video {
         result.category = Helpers.parseStr(split[1]);
         result.title = Helpers.parseStr(split[2]);
         result.videoId = Helpers.parseStr(split[3]);
-        //result.videoUrl = Helpers.parseStr(split[4]);
+        // Reuse the retired URL slot without changing the serialized field count.
+        if ("offline-audio".equals(split[4])) result.offlineAudio=true;
+        if ("offline-video".equals(split[4])) result.offlineAudio=false;
         result.playlistId = Helpers.parseStr(split[5]);
         result.channelId = Helpers.parseStr(split[6]);
         result.bgImageUrl = Helpers.parseStr(split[7]);
@@ -483,7 +487,7 @@ public final class Video {
     @NonNull
     @Override
     public String toString() {
-        return Helpers.mergeObj(id, category, title, videoId, null, playlistId, channelId, bgImageUrl, cardImageUrl,
+        return Helpers.mergeObj(id, category, title, videoId, offlineAudio==null ? null : offlineAudio ? "offline-audio" : "offline-video", playlistId, channelId, bgImageUrl, cardImageUrl,
                 null, playlistParams, sectionId, getReloadPageKey(), itemType, secondTitle, previewUrl, percentWatched,
                 metadataTitle, metadataSecondTitle, badge, isLive, channelGroupId, searchQuery);
     }

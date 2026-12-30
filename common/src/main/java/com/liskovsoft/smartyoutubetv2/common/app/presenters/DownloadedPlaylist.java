@@ -19,7 +19,7 @@ public final class DownloadedPlaylist {
     private static volatile long revision;
     public static long revision() { return revision; }
 
-    public static void store(Context context,String key,String json) {
+    public static synchronized void store(Context context,String key,String json) {
         AppPrefs.instance(context).setData(key,json);
         revision++;
     }
@@ -85,7 +85,7 @@ public final class DownloadedPlaylist {
         return names;
     }
 
-    static boolean save(Context context,String owner,String title,List<Video> tracks,
+    static synchronized boolean save(Context context,String owner,String title,List<Video> tracks,
                         String original,String replace,boolean copy) {
         if (PrivateSession.active() || !owner.equals(owner(context)) || tracks.isEmpty()) return false;
         AppPrefs prefs = AppPrefs.instance(context);
@@ -129,6 +129,7 @@ public final class DownloadedPlaylist {
         for (int i=0;i<rows.length();i++) {
             Video existing = Video.fromString(rows.optString(i));
             if (existing == null || !tracks.get(i).videoId.equals(existing.videoId)
+                    || !java.util.Objects.equals(tracks.get(i).offlineAudio,existing.offlineAudio)
                     || !java.util.Objects.equals(tracks.get(i).playlistId,existing.playlistId)) return false;
         }
         return true;

@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletTheme;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.TabletKeys;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.OfflinePlayer;
 import android.os.Bundle;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.VideoGridFragment;
 import androidx.fragment.app.FragmentManager;
@@ -34,6 +35,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     private static final String SEARCH_TAG = "tablet_search";
     private final MediaServiceManager.AccountChangeListener clearSearch = account ->
             getWindow().getDecorView().post(() -> {
+                if (this.shelf instanceof MusicPage) closeShelf();
                 discardSearch();
                 libraryPosition.clear();
                 updateConnection();
@@ -166,12 +168,25 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     private View shelfSource;
     private boolean shelfBack;
 
+    private Runnable restoreShelfPosition;
     public void showShelf(String title,com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter items) {
         if (items.size() == 0 || shelf != null) return;
         FrameLayout pages = findViewById(R.id.tablet_pages);
         if (pages == null) return;
         shelfSource = searching() ? search().getView() : browse().getView();
         if (shelfSource != null) shelfSource.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if (searching() && search().getRowsSupportFragment()!=null) {
+            androidx.leanback.widget.VerticalGridView grid=search().getRowsSupportFragment().getVerticalGridView();
+            if (grid!=null && grid.getChildCount()>0) {
+                View anchor=grid.getChildAt(0);
+                int top=anchor.getTop(),pos=grid.getChildAdapterPosition(anchor);
+                restoreShelfPosition=()->grid.postOnAnimation(()->{
+                    if (!grid.isAttachedToWindow() || grid.getLayoutManager()==null) return;
+                    View child=grid.getLayoutManager().findViewByPosition(pos);
+                    if (child!=null) grid.scrollBy(0,child.getTop()-top);
+                });
+            }
+        }
         shelf = new ShelfGrid(this,title,items,searching() ? embeddedSearch() : BrowsePresenter.instance(this),this::closeShelf);
         pages.addView(shelf,-1,-1);
         shelf.requestFocus();
@@ -228,6 +243,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         if (shelfSource != null) shelfSource.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         shelfSource = null;
         shelf = null;
+        if (restoreShelfPosition!=null) { restoreShelfPosition.run(); restoreShelfPosition=null; }
         return true;
     }
 
@@ -350,6 +366,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         try {
             if (TabletUi.enabled(this)) {
                 setContentView(R.layout.tablet_pages);
+                OfflinePlayer.browser=getClass();
                 MediaServiceManager.instance().addAccountListener(clearSearch);
             } else {
                 setContentView(R.layout.fragment_main);
@@ -441,7 +458,76 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         cm.registerDefaultNetworkCallback(networkCallback);
     }
 
+    private LinearLayout mini;
+    private TextView miniTitle;
+    private android.widget.ImageButton miniPlay,miniNext;
+    private android.widget.ImageButton miniButton(int icon,int label,Runnable action) {
+        android.widget.ImageButton button=new android.widget.ImageButton(this,null,android.R.attr.borderlessButtonStyle);
+        button.setImageResource(icon);
+        button.setColorFilter(0xffffffff);
+        button.setContentDescription(getString(label));
+        button.setOnClickListener(v->{action.run(); updateMini();});
+        mini.addView(button,dp(48),dp(52));
+        return button;
+    }
+    private final Runnable miniRefresh=new Runnable(){
+        public void run() {
+            updateMini();
+            if (mini!=null && OfflinePlayer.mini()!=null) mini.postDelayed(this,800);
+        }
+    };
+    private void updateMini() {
+        FrameLayout pages=findViewById(R.id.tablet_pages);
+        if (pages==null) return;
+        OfflinePlayer player=OfflinePlayer.mini();
+        if (player==null && mini==null) return;
+        if (mini==null) {
+            mini=new LinearLayout(this);
+            mini.setGravity(Gravity.CENTER_VERTICAL);
+            mini.setBackgroundColor(0xff302a30);
+            mini.setElevation(dp(12));
+            miniTitle=new TextView(this);
+            miniTitle.setPaddingRelative(dp(14),0,0,0);
+            miniTitle.setMaxLines(2);
+            miniTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            miniTitle.setTextColor(0xffffffff);
+            miniTitle.setOnClickListener(v->{OfflinePlayer p=OfflinePlayer.mini(); if(p!=null)p.expand(this);});
+            mini.addView(miniTitle,new LinearLayout.LayoutParams(0,-2,1));
+            miniPlay=miniButton(android.R.drawable.ic_media_pause,R.string.tablet_pause,()->{
+                OfflinePlayer p=OfflinePlayer.mini(); if(p!=null)p.setPlayWhenReady(!p.getPlayWhenReady());
+            });
+            miniNext=miniButton(android.R.drawable.ic_media_next,R.string.action_next,()->{
+                OfflinePlayer p=OfflinePlayer.mini(); if(p!=null)p.move(1);
+            });
+            miniButton(android.R.drawable.ic_menu_close_clear_cancel,R.string.tablet_close,()->{
+                OfflinePlayer p=OfflinePlayer.mini(); if(p!=null){p.setPlayWhenReady(false);p.finish();}
+            });
+            FrameLayout content=findViewById(android.R.id.content);
+            content.addView(mini,new FrameLayout.LayoutParams(-1,dp(56),Gravity.BOTTOM));
+            content.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+                if(b-t!=ob-ot)updateMini();
+            });
+        }
+        // The landscape keyboard can leave less than two touch targets above it.
+        View container=(View)mini.getParent();
+        int room=container.getHeight()-container.getPaddingTop()-container.getPaddingBottom();
+        boolean show=player!=null && (room<=0 || room>=dp(154));
+        mini.setVisibility(show?View.VISIBLE:View.GONE);
+        if (pages.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
+            android.view.ViewGroup.MarginLayoutParams lp=(android.view.ViewGroup.MarginLayoutParams)pages.getLayoutParams();
+            int gap=show ? dp(56) : 0;
+            if(lp.bottomMargin!=gap){lp.bottomMargin=gap;pages.setLayoutParams(lp);}
+        }
+        if (player==null) return;
+        miniTitle.setText(player.nowPlaying());
+        miniPlay.setImageResource(player.getPlayWhenReady()?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play);
+        miniPlay.setContentDescription(getString(player.getPlayWhenReady()?R.string.tablet_pause:R.string.tablet_play));
+        miniNext.setEnabled(player.hasAdjacent(1));
+        miniNext.setAlpha(miniNext.isEnabled()?1f:.4f);
+    }
+
     @Override protected void onPause() {
+        if (mini!=null) mini.removeCallbacks(miniRefresh);
         if (networkCallback != null && android.os.Build.VERSION.SDK_INT >= 24) {
             getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(networkCallback);
             networkCallback = null;
@@ -454,6 +540,8 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     protected void onResume() {
 
         super.onResume();
+        miniRefresh.run();
+        if(shelf instanceof MusicPage)((MusicPage)shelf).resume();
         if (banner != null) {
             OfflineVideos.restore(this);
             watchNetwork();
@@ -549,6 +637,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     }
 
     @Override protected int activeDestination() {
+        if (shelf instanceof MusicPage) return MUSIC;
         if (shelf instanceof ProfilePage) return PROFILE;
         if (searching()) return SEARCH;
         BrowseFragment f = browse();
@@ -717,14 +806,22 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
             View logo = (View) title.findViewById(R.id.title_badge).getParent();
             logo.setVisibility(View.GONE);
             if (phone && home) name = getString(R.string.app_name);
-            int reserved = dp(phone ? 152 : 52) + (narrow ? 0 : clock.getWidth());
+            int reserved = dp(phone ? 120 : 52) + (narrow ? 0 : clock.getWidth());
             if (action != null && action.getVisibility() == View.VISIBLE) reserved += action.getWidth() + dp(8);
             int max = Math.min(dp(480), available - reserved);
-            if (home && phone && heading.getPaint().measureText(name) > max) name = getString(R.string.header_home);
+            if (home && phone && max<dp(90)) name = getString(R.string.header_home);
             if (home && PrivateSession.active()) name += "  ·  "+getString(R.string.pad_private_status);
             else if (home && guest && !phone) {
                 String fullName = name + "  ·  " + getString(R.string.tablet_guest);
                 if (heading.getPaint().measureText(fullName) <= max) name = fullName;
+            }
+            if(phone && name!=null && max>0){
+                android.text.TextPaint measure=new android.text.TextPaint(heading.getPaint());
+                measure.setTextSize(100);
+                float width=measure.measureText(name.toString())/100;
+                float normal=android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,21,getResources().getDisplayMetrics());
+                float fit=Math.max(dp(15),Math.min(normal,(max-dp(3))/Math.max(.1f,width)));
+                if(Math.abs(heading.getTextSize()-fit)>.5f)heading.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,fit);
             }
             if (!android.text.TextUtils.equals(heading.getText(), name)) heading.setText(name);
             if (max > 0 && heading.getMaxWidth() != max) heading.setMaxWidth(max);
@@ -733,7 +830,33 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         }
     }
 
+    private String downloadsQuery;
+
+    public void searchDownloads(String query) {
+        if (!com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData.instance(this).isPasswordAccepted()) return;
+        View focus=getCurrentFocus();
+        if (focus!=null) {
+            ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE))
+                    .hideSoftInputFromWindow(focus.getWindowToken(),0);
+            focus.clearFocus();
+        }
+        downloadsQuery=query;
+        navigate(OfflineVideos.SECTION);
+        BrowseFragment current=browse();
+        if (current!=null && current.isSection(OfflineVideos.SECTION) && current.getMainFragment() instanceof
+                com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment)
+            ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings.SettingsGridFragment)current.getMainFragment()).applyQuery();
+    }
+
+    public String takeDownloadsQuery() {
+        String query=downloadsQuery;
+        downloadsQuery=null;
+        return query;
+    }
+
     @Override protected void navigate(int section) {
+        if (section!=OfflineVideos.SECTION) downloadsQuery=null;
+        if(section==MUSIC && shelf instanceof MusicPage)return;
         if (section == PROFILE && shelf instanceof ProfilePage) return;
         boolean wasShelf = closeShelf();
         if (section == PROFILE) {
@@ -757,9 +880,18 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
                     .showCheckPasswordDialog();
             return;
         }
+        if (section==MUSIC) {
+            FrameLayout pages=findViewById(R.id.tablet_pages);
+            if (pages==null || browse()==null) return;
+            shelfSource=searching() ? search().getView() : browse().getView();
+            if (shelfSource!=null) shelfSource.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            shelf=new MusicPage(this,this::closeShelf);
+            pages.addView(shelf,-1,-1);
+            return;
+        }
         if (OfflineVideos.localOnly(this) && section != OfflineVideos.SECTION && section != MediaGroup.TYPE_SETTINGS) {
             if (section == SEARCH && OfflineVideos.hasLibrary(this)) {
-                openLibrary("",false);
+                searchDownloads("");
                 return;
             }
             if (section != SEARCH) android.widget.Toast.makeText(this,R.string.pad_offline_hint,android.widget.Toast.LENGTH_SHORT).show();

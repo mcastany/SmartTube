@@ -34,7 +34,35 @@ public final class AudioExportWorker extends Worker {
 
     private static SharedPreferences state(Context c) { return c.getSharedPreferences(CHANNEL,0); }
 
-    static void start(Context c,Uri tree,List<String> files,String owner,String album,int arrangement,boolean skip) {
+    static String retryKey(String library) { return "retry."+library; }
+
+    static Set<String> retries(SharedPreferences prefs,String owner) {
+        Set<String> keys=new LinkedHashSet<>(prefs.getStringSet(retryKey(owner),Collections.emptySet()));
+        // Preserve the last batch from versions that only stored a single failure list.
+        if (owner.equals(prefs.getString("owner",null))) keys.addAll(prefs.getStringSet("failed",Collections.emptySet()));
+        return keys;
+    }
+
+    static final class Progress {
+        final Set<String> failed;
+        int written, skipped;
+
+        Progress(SharedPreferences job,String library) {
+            failed=retries(job,library);
+            skipped=job.getInt("skipped",0);
+            written=job.getInt("written",Math.max(0,job.getInt("done",0)-job.getStringSet("failed",Collections.emptySet()).size()));
+        }
+
+        void record(String key,AudioExport.Outcome outcome) {
+            switch (outcome) {
+                case FAILED: failed.add(key); break;
+                case WRITTEN: written++; failed.remove(key); break;
+                case SKIPPED: skipped++; break;
+            }
+        }
+    }
+
+    static synchronized void start(Context c,Uri tree,List<String> files,String owner,String album,int arrangement,boolean skip) {
         if (files.isEmpty() || !DownloadLibraries.current(c).equals(owner)) return;
         SharedPreferences state=state(c);
         if (state.contains("active")) {
@@ -48,7 +76,11 @@ public final class AudioExportWorker extends Worker {
             return;
         }
         String id=UUID.randomUUID().toString();
-        state.edit().clear().putString("active",id).putString("owner",owner).putString("tree",tree.toString())
+        String prior=state.getString("owner",null);
+        SharedPreferences.Editor edit=state.edit();
+        if (prior!=null) edit.putStringSet(retryKey(prior),retries(state,prior));
+        edit.remove("lowSpace").remove("failed").remove("cancel").remove("status").remove("done").remove("written").remove("skipped")
+                .putString("active",id).putString("owner",owner).putString("tree",tree.toString())
                 .putString("files",new JSONArray(files).toString()).putString("album",album).putInt("layout",arrangement)
                 .putBoolean("skip",skip).apply();
         schedule(c,id);
@@ -60,11 +92,14 @@ public final class AudioExportWorker extends Worker {
                 .setInputData(new Data.Builder().putString("batch",id).build()).build());
     }
 
-    public static boolean pending(Activity host) {
+    public static boolean pending(Activity host,Runnable newExport) {
         SharedPreferences state=state(host);
         String owner=DownloadLibraries.current(host);
-        if (!owner.equals(state.getString("owner",null))) return false;
         if (state.contains("active")) {
+            if (!owner.equals(state.getString("owner",null))) {
+                show(host,host.getString(R.string.export_busy));
+                return true;
+            }
             schedule(host,state.getString("active",""));
             new AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.audio_export)
                     .setMessage(state.getString("status",host.getString(R.string.audio_exporting)))
@@ -72,16 +107,25 @@ public final class AudioExportWorker extends Worker {
                     .setPositiveButton(R.string.export_stop,(d,i)->state.edit().putBoolean("cancel",true).apply()).show();
             return true;
         }
-        Set<String> failed=state.getStringSet("failed",Collections.emptySet());
+        Set<String> failed=retries(state,owner);
         if (failed.isEmpty()) return false;
-        ArrayList<String> files=new ArrayList<>(failed);
+        ArrayList<String> files=new ArrayList<>();
+        for (String key:failed) if (DownloadKey.validFile(key) && DownloadLibraries.visible(host,key,owner)
+                && DownloadStorage.file(host,key).isFile()) files.add(key);
+        if (files.isEmpty()) return false;
         String[] names=new String[files.size()];
         boolean[] selected=new boolean[files.size()];
         Arrays.fill(selected,true);
         for (int i=0;i<names.length;i++) names[i]=AudioLibrary.tags(host,files.get(i)).title;
         new AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.pad_retry_jobs)
                 .setMultiChoiceItems(names,selected,(d,i,checked)->selected[i]=checked)
-                .setNegativeButton(R.string.export_dismiss,(d,i)->state.edit().remove("failed").apply())
+                .setNeutralButton(R.string.export_new,(d,i)->newExport.run())
+                .setNegativeButton(R.string.export_dismiss,(d,i)->{
+                    if (state.contains("active")) return;
+                    SharedPreferences.Editor editor=state.edit().remove(retryKey(owner));
+                    if (owner.equals(state.getString("owner",null))) editor.remove("failed");
+                    editor.apply();
+                })
                 .setPositiveButton(R.string.tablet_retry,(d,i)->{
                     if (!owner.equals(DownloadLibraries.current(host))) return;
                     for (int j=selected.length-1;j>=0;j--) if (!selected[j]) files.remove(j);
@@ -156,21 +200,66 @@ public final class AudioExportWorker extends Worker {
         return dir;
     }
 
-    boolean skip(Uri tree,Uri parent,String name) {
-        return job.getBoolean("skip",false) && child(tree,parent,name)!=null;
+    void lowSpace() {
+        if (!job.getBoolean("lowSpace",false)) show(app,app.getString(R.string.music_low_space));
+        job.edit().putBoolean("lowSpace",true).apply();
+    }
+
+    static boolean sameDocument(Uri a,Uri b) {
+        if (a.equals(b)) return true;
+        try {
+            return Objects.equals(a.getAuthority(),b.getAuthority()) &&
+                    DocumentsContract.getDocumentId(a).equals(DocumentsContract.getDocumentId(b));
+        } catch (RuntimeException invalid) { return false; }
+    }
+
+    boolean skip(Uri tree,Uri parent,String name) throws IOException {
+        Set<String> pending=unfinished(job,library);
+        if (pending.isEmpty() && !job.getBoolean("skip",false)) return false;
+        Uri existing=child(tree,parent,name);
+        if (existing==null) return false;
+        for (String uri:pending) if (sameDocument(existing,Uri.parse(uri)))
+            throw new IOException("Previous incomplete export could not be removed");
+        return job.getBoolean("skip",false);
     }
 
     void created(Uri target) throws IOException {
         if (!job.edit().putString("partial",target.toString()).commit()) throw new IOException();
     }
 
-    private void cleanup() {
-        String partial=job.getString("partial",null);
-        if (partial!=null) {
-            try { DocumentsContract.deleteDocument(app.getContentResolver(),Uri.parse(partial)); }
-            catch (Exception ignored) {}
-            job.edit().remove("partial").commit();
+    static Set<String> unfinished(SharedPreferences prefs,String owner) {
+        Set<String> pending=new HashSet<>(prefs.getStringSet("unfinished."+owner,Collections.emptySet()));
+        String partial=prefs.getString("partial",null);
+        if (partial!=null && owner.equals(prefs.getString("owner",null))) pending.add(partial);
+        return pending;
+    }
+
+    interface Delete { boolean remove(Uri uri) throws Exception; }
+
+    static void cleanPending(SharedPreferences job,String library,Delete delete) {
+        Set<String> pending=unfinished(job,library);
+        for (Iterator<String> it=pending.iterator();it.hasNext();) {
+            Uri uri=Uri.parse(it.next());
+            try {
+                if (delete.remove(uri)) it.remove();
+            } catch (Exception ignored) {
+                // A revoked grant can be restored by picking this folder again.
+            }
         }
+        job.edit().putStringSet("unfinished."+library,pending).remove("partial").commit();
+    }
+
+    private void cleanup() {
+        Uri tree=Uri.parse(job.getString("tree",""));
+        cleanPending(job,library,uri->{
+            try {
+                if(DocumentsContract.deleteDocument(app.getContentResolver(),uri))return true;
+            } catch(SecurityException revoked){ /* Try the newly granted tree below. */ }
+            if(!java.util.Objects.equals(tree.getAuthority(),uri.getAuthority()))return false;
+            Uri granted=DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getDocumentId(uri));
+            return !granted.equals(uri) && sameDocument(granted,uri) &&
+                    DocumentsContract.deleteDocument(app.getContentResolver(),granted);
+        });
     }
 
     @Override public Result doWork() {
@@ -179,7 +268,8 @@ public final class AudioExportWorker extends Worker {
             if (id==null || !id.equals(job.getString("active",null))) return Result.success();
             library=job.getString("owner","");
             Uri tree=Uri.parse(job.getString("tree",""));
-            Set<String> failed=new LinkedHashSet<>(job.getStringSet("failed",Collections.emptySet()));
+            Progress progress=new Progress(job,library);
+            Set<String> failed=progress.failed;
             started=android.os.SystemClock.elapsedRealtime();
             initial=job.getInt("done",0);
             File temp=new File(app.getCacheDir(),"audio-export-"+id+".m4a");
@@ -191,22 +281,24 @@ public final class AudioExportWorker extends Worker {
                     if (cancelled()) break;
                     update(done,files.length());
                     String key=files.getString(done);
-                    boolean ok=AudioExport.copy(app,tree,key,library,this,temp);
-                    if (!ok) {
+                    AudioExport.Outcome outcome=AudioExport.copy(app,tree,key,library,this,temp);
+                    if (outcome==AudioExport.Outcome.FAILED) {
                         cleanup();
                         if (cancelled()) break;
-                        failed.add(key);
                     }
-                    if (!job.edit().remove("partial").putInt("done",done+1)
-                            .putStringSet("failed",new HashSet<>(failed)).commit()) return Result.retry();
+                    progress.record(key,outcome);
+                    if (!job.edit().remove("partial").remove("failed").putInt("done",done+1)
+                            .putInt("written",progress.written).putInt("skipped",progress.skipped)
+                            .putStringSet(retryKey(library),new HashSet<>(failed)).commit()) return Result.retry();
                 }
                 if (isStopped()) return Result.retry();
                 if (done<files.length()) {
                     for (int i=done;i<files.length();i++) failed.add(files.getString(i));
-                    job.edit().putStringSet("failed",new HashSet<>(failed)).commit();
+                    job.edit().remove("failed").putStringSet(retryKey(library),new HashSet<>(failed)).commit();
                 }
                 if (library.equals(DownloadLibraries.current(app)))
-                    show(app,app.getString(R.string.audio_export_result,files.length()-failed.size(),files.length())
+                    show(app,app.getString(R.string.audio_export_result,progress.written,files.length())
+                            +(progress.skipped==0 ? "" : " · "+app.getString(R.string.export_skipped,progress.skipped))
                             +(failed.isEmpty() ? "" : " · "+app.getString(R.string.pad_retry_jobs)));
             } catch (org.json.JSONException malformed) {
                 show(app,app.getString(R.string.pad_transfer_error));

@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.common.app.presenters;
 
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import android.content.SharedPreferences;
 import android.os.Environment;
 import java.io.File;
@@ -16,6 +17,84 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=28)
 public class DownloadStorageTest {
+    @Test public void revokedExportGrantRetainsPartialUntilCleanupSucceeds() {
+        SharedPreferences job=RuntimeEnvironment.getApplication().getSharedPreferences("cleanup",0);
+        String partial="content://provider/tree/test/document/partial";
+        job.edit().putString("owner","a").putString("partial",partial).apply();
+        AudioExportWorker.cleanPending(job,"a",uri->{throw new SecurityException();});
+        assertTrue(AudioExportWorker.unfinished(job,"a").contains(partial));
+        assertTrue(AudioExportWorker.unfinished(job,"b").isEmpty());
+        AudioExportWorker.cleanPending(job,"a",uri->false);
+        assertTrue(AudioExportWorker.unfinished(job,"a").contains(partial));
+        AudioExportWorker.cleanPending(job,"a",uri->partial.equals(uri.toString()));
+        assertTrue(AudioExportWorker.unfinished(job,"a").isEmpty());
+    }
+
+    @Test public void recentDownloadsAreBoundedAndScoped() throws Exception {
+        Context c=RuntimeEnvironment.getApplication();
+        for (int i=0;i<20;i++) {
+            File file=new File(c.getDir("offline",0),"recent"+i+".mp4");
+            assertTrue(file.createNewFile());
+            assertTrue(file.setLastModified(100000+i*2000));
+        }
+        DownloadLibraries.claim(c,"recent19.mp4","private",false);
+        List<OfflineVideos.Card> cards=OfflineVideos.recent(c,DownloadLibraries.current(c));
+        assertEquals(5,cards.size());
+        assertEquals("recent18.mp4",cards.get(0).key());
+        assertEquals("recent14.mp4",cards.get(4).key());
+    }
+
+    @Test public void spokenOverrideWinsOverAutomaticClassification() {
+        Context c=RuntimeEnvironment.getApplication();
+        String key="lecture.mp4";
+        AudioLibrary.prefs(c).edit().putString(key+".music.genre","Lecture").apply();
+        assertTrue(AudioLibrary.spoken(c,key));
+        AudioLibrary.prefs(c).edit().putBoolean(key+".music.spoken",false).apply();
+        assertFalse(AudioLibrary.spoken(c,key));
+        AudioLibrary.prefs(c).edit().putString(key+".music.genre","").putBoolean(key+".music.spoken",true).apply();
+        assertTrue(AudioLibrary.spoken(c,key));
+    }
+
+    @Test public void playlistRetainsFormatAndRequiresThatCopyForRepair() throws Exception {
+        Context c=RuntimeEnvironment.getApplication();
+        File dir=c.getDir("offline",0);
+        Video legacy=Video.from("dualtrack");
+        assertNull(Video.fromString(legacy.toString()).offlineAudio);
+        assertTrue(new File(dir,"dualtrack.mp4").createNewFile());
+        assertTrue(new File(dir,"dualtrack~a.mp4").createNewFile());
+        for (boolean audio:new boolean[]{true,false}) {
+            Video entry=Video.from("dualtrack");
+            entry.offlineAudio=audio;
+            org.json.JSONObject lists=new org.json.JSONObject();
+            DownloadedPlaylist.put(lists,"test",java.util.Collections.singletonList(entry));
+            Video saved=DownloadedPlaylist.available(lists.toString(),java.util.Collections.singleton("dualtrack")).get("test").get(0);
+            assertEquals(Boolean.valueOf(audio),saved.offlineAudio);
+            String filename=audio ? "dualtrack~a.mp4" : "dualtrack.mp4";
+            assertEquals(filename,OfflineVideos.playlistFile(c,saved));
+            assertTrue(new File(dir,filename).delete());
+            assertFalse(OfflineVideos.savedTrack(c,saved));
+            assertTrue(OfflineVideos.savedTrack(c,legacy));
+            assertTrue(new File(dir,filename).createNewFile());
+        }
+    }
+
+    @Test public void exportCountsOnlyWritesAndKeepsUnrelatedRetries() {
+        SharedPreferences job=RuntimeEnvironment.getApplication().getSharedPreferences("exportTest",0);
+        job.edit().putString("owner","first").putStringSet("failed",new java.util.HashSet<>(
+                java.util.Arrays.asList("a","b","c"))).apply();
+        AudioExportWorker.Progress progress=new AudioExportWorker.Progress(job,"first");
+        progress.record("a",AudioExport.Outcome.WRITTEN);
+        progress.record("b",AudioExport.Outcome.SKIPPED);
+        progress.record("d",AudioExport.Outcome.FAILED);
+        assertEquals(1,progress.written);
+        assertEquals(1,progress.skipped);
+        assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("b","c","d")),progress.failed);
+        job.edit().remove("failed").putStringSet(AudioExportWorker.retryKey("first"),progress.failed)
+                .putString("owner","second").apply();
+        assertTrue(AudioExportWorker.retries(job,"second").isEmpty());
+        assertEquals(progress.failed,AudioExportWorker.retries(job,"first"));
+    }
+
     @Test public void independentFormatsAndLegacyAudio() throws Exception {
         Context c = RuntimeEnvironment.getApplication();
         File dir = c.getDir("offline",0);

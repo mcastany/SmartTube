@@ -20,7 +20,11 @@ final class CarSelections {
     // A track can appear in Downloads and Resume in different positions.
     static String queueKey(String scope, List<Video> tracks) {
         StringBuilder ids = new StringBuilder();
-        for (Video track : tracks) ids.append(track.videoId).append('/');
+        for (Video track : tracks) {
+            ids.append(track.videoId);
+            if (track.offlineAudio!=null) ids.append(track.offlineAudio ? "~a" : "~v");
+            ids.append('/');
+        }
         return key(scope,ids.toString());
     }
 
@@ -32,7 +36,7 @@ final class CarSelections {
         if (page.tracks.isEmpty() || !LocalHistory.allowed(context)) return;
         JSONArray data = new JSONArray();
         for (Video video : page.tracks) {
-            data.put(new JSONArray().put(video.videoId).put(video.getTitle()).put(video.getAuthor()));
+            data.put(new JSONArray().put(video.videoId).put(video.getTitle()).put(video.getAuthor()).put(video.offlineAudio));
         }
         SharedPreferences store = prefs(context);
         String owner = key(scope,"owner");
@@ -62,6 +66,7 @@ final class CarSelections {
                     Video video = Video.from(id);
                     video.title = row.optString(1,id);
                     video.author = row.optString(2,"");
+                    if (!row.isNull(3)) video.offlineAudio=row.getBoolean(3);
                     restored.add(video);
                     found |= key(queue,id).equals(token);
                 }

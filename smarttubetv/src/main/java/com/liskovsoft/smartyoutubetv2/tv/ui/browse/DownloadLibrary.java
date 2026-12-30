@@ -294,31 +294,27 @@ public final class DownloadLibrary extends LinearLayout {
     private void libraryActions() {
         PopupMenu menu = new PopupMenu(host,eraseAll);
         menu.getMenu().add(R.string.touch_erase_all);
-        menu.setOnMenuItemClickListener(item -> { confirmEraseAll(); return true; });
+        menu.getMenu().add(0,1,1,R.string.music_storage);
+        menu.setOnMenuItemClickListener(item -> {
+            if(item.getItemId()==1)DownloadRemoval.storage(host); else confirmEraseAll();
+            return true;
+        });
         menu.show();
     }
 
     private void confirmEraseAll() {
         if (eraseAll.getVisibility() != VISIBLE || all.isEmpty()) return;
-        String scope = DownloadLibraries.current(host);
-        Set<String> keys = new LinkedHashSet<>();
-        for (Card card : all) keys.add(card.key());
-        AlertDialog confirm = new AlertDialog.Builder(host,R.style.TabletDialog)
-                .setTitle(host.getString(R.string.touch_erase_confirm,keys.size()))
-                .setMessage(R.string.touch_erase_detail)
-                .setNegativeButton(android.R.string.cancel,null)
-                .setPositiveButton(R.string.touch_erase_all,(dialog,which) -> {
-                    android.content.Context context = host.getApplicationContext();
-                    new Thread(() -> OfflineVideos.eraseDownloads(context,scope,keys),"Erase downloads").start();
-                }).show();
-        confirm.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(TabletTheme.of(host).text);
-        confirm.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(TabletTheme.of(host).light ? 0xffb3261e : 0xffff8279);
+        DownloadRemoval.confirm(host,all,true,null);
     }
 
     private void confirmSelection(boolean keep) {
         List<Card> chosen = new ArrayList<>();
         for (Card card : all) if (selected.contains(card.key()) && card.category() == 5 && (!keep || !card.kept)) chosen.add(card);
         if (chosen.isEmpty()) return;
+        if(!keep){
+            DownloadRemoval.confirm(host,chosen,false,()->{selected.clear();selecting=false;refresh();});
+            return;
+        }
         new AlertDialog.Builder(host)
                 .setTitle(host.getString(keep ? R.string.pad_keep_many : R.string.tablet_delete_many,chosen.size()))
                 .setMessage(android.text.TextUtils.join("\n", selectedTitles(chosen)))

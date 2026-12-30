@@ -197,14 +197,18 @@ public final class OfflineVideos {
     }
 
     static boolean enqueueSmart(Context context,Video video) {
+        return enqueueSmart(context,video,preset(context));
+    }
+
+    static boolean enqueueSmart(Context context,Video video,int height) {
         String id = video.videoId;
         if (id == null || !id.matches("[a-zA-Z0-9_-]+") || !SmartLibrary.allowed(context) || !wifiConnected(context)) return false;
         synchronized (jobs) {
-            id = DownloadKey.forFormat(context,id,preset(context));
+            id = DownloadKey.forFormat(context,id,height);
             if (pending(context).contains(id) || DownloadStorage.file(context,id+".mp4").isFile()
                     || ChannelDownloads.prefs(context).getBoolean("synced."+DownloadLibraries.current(context)+"."+id,false)) return false;
             prefs(context).edit().putString("wifi."+id,smartOwner(context)).apply();
-            enqueue(context,video,preset(context),false);
+            enqueue(context,video,height,false);
             if (pending(context).contains(id)) return true;
             prefs(context).edit().remove("wifi."+id).apply();
             return false;
@@ -261,6 +265,22 @@ public final class OfflineVideos {
 
     public static void storageLimit(Context context, long bytes) {
         prefs(context).edit().putLong("limitBytes", Math.max(0,bytes)).apply();
+    }
+
+    public static long[] breakdown(Context context) {
+        long[] sizes=new long[5];
+        for(File root:DownloadStorage.roots(context)){
+            File[] files=root.listFiles();
+            if(files==null)continue;
+            for(File f:files)if(f.isFile()){
+                String n=f.getName();
+                int type=n.endsWith(".thumb") || n.endsWith(".cover") ? 2 :
+                        n.endsWith(".part") || n.endsWith(".audio") || n.endsWith(".video") ? 3 :
+                        DownloadKey.validFile(n) ? (prefs(context).getBoolean(n+".audioOnly",false)?0:1) : 4;
+                sizes[type]+=f.length();
+            }
+        }
+        return sizes;
     }
 
     public static long used(Context context) {
@@ -363,7 +383,7 @@ public final class OfflineVideos {
             scope = DownloadLibraries.current(context);
             android.content.SharedPreferences state = DownloadLibraries.state(context,scope);
             kept = state.getBoolean(file.getName() + ".keep",false);
-            thumbnail = new File(file + ".thumb");
+            thumbnail = MusicArtwork.file(context,file);
             OfflineMetadata meta = new OfflineMetadata(context, file.getName());
             duration = meta.data.optString("Duration");
             channel = tags == null ? meta.data.optString("Channel") : tags.artist;
@@ -502,6 +522,7 @@ public final class OfflineVideos {
                     return;
                 }
                 if (DownloadLibraries.otherCopies(context,key(),scope)) {
+                    MusicArtwork.reset(context,file);
                     DownloadLibraries.forget(context,key(),scope);
                     changed();
                     return;
@@ -529,7 +550,8 @@ public final class OfflineVideos {
                 }
                 jobs.remove(file.getName());
                 DownloadLibraries.forget(context,key(),scope);
-                thumbnail.delete();
+                MusicArtwork.reset(context,file);
+                new File(file+".thumb").delete();
                 OfflineCaptions.remove(file);
                 prefs(context).edit().remove(file.getName()+".volume").remove(file.getName()+".estimatedSize").remove(file.getName() + ".keep").remove(file.getName()+".audioOnly").remove(file.getName()+".audioLanguage")
                         .remove(file.getName()+".subtitleLanguage").apply();
@@ -631,6 +653,27 @@ public final class OfflineVideos {
         return TabletPolicy.queueSeconds(seconds,queued,speed);
     }
 
+    /** Bound metadata reads to the five visible Home shortcuts. Call off the main thread. */
+    public static List<Card> recent(Context context,String scope) {
+        PriorityQueue<File> newest=new PriorityQueue<>(6,Comparator.comparingLong(File::lastModified));
+        for (File root:DownloadStorage.roots(context)) {
+            File[] files=root.listFiles((dir,name)->DownloadKey.validFile(name));
+            if (files==null) continue;
+            for (File file:files) {
+                if (!file.isFile() || !DownloadLibraries.visible(context,file.getName(),scope)
+                        || !file.equals(DownloadStorage.file(context,file.getName()))) continue;
+                newest.offer(file);
+                if (newest.size()>5) newest.poll();
+            }
+        }
+        List<Card> result=new ArrayList<>();
+        while (!newest.isEmpty() && scope.equals(DownloadLibraries.current(context))) {
+            File file=newest.poll();
+            result.add(0,new Card(context,file,prefs(context).getString(file.getName(),file.getName()),null));
+        }
+        return result;
+    }
+
     public static List<SettingsItem> library(Context context) {
         List<SettingsItem> items = new ArrayList<>();
         List<File> saved = new ArrayList<>();
@@ -699,18 +742,33 @@ public final class OfflineVideos {
         resumeWaiting(context);
     }
 
+    static String playlistFile(Context context,Video track) {
+        if (track==null || !DownloadKey.valid(track.videoId)) return null;
+        if (track.offlineAudio==null) return DownloadKey.preferred(context,track.videoId,false);
+        String key=DownloadKey.forFormat(context,track.videoId,track.offlineAudio ? TabletPolicy.AUDIO_BEST : 720);
+        return DownloadKey.exists(context,key) ? key+".mp4" : null;
+    }
+
+    public static boolean savedTrack(Context context,Video track) {
+        return playlistFile(context,track)!=null;
+    }
+
     public static void playSaved(Context context, List<Video> videos) {
         playSaved(context,videos,0);
     }
 
     public static void playSaved(Context context, List<Video> videos, int start) {
+        playSaved(context,videos,start,null);
+    }
+
+    public static void playSaved(Context context,List<Video> videos,int start,String playlist) {
         if (start < 0 || start >= videos.size()) { message(context,context.getString(R.string.tablet_empty)); return; }
         ArrayList<String> files = new ArrayList<>();
         int index = 0;
         for (int i=0;i<videos.size();i++) {
             Video video = videos.get(i);
             if (i == start) index = files.size();
-            String name = DownloadKey.preferred(context,video.videoId,false);
+            String name = playlistFile(context,video);
             if (DownloadKey.validFile(name) && DownloadLibraries.visible(context,name) && DownloadStorage.file(context,name).isFile()) files.add(name);
         }
         if (index >= files.size()) { message(context,context.getString(R.string.tablet_empty)); return; }
@@ -721,7 +779,16 @@ public final class OfflineVideos {
         if (first.incognito) intent.putExtra("privateQueue",true);
         if (first.pendingPosMs > 0 && DownloadKey.source(intent.getStringExtra("file")).equals(first.videoId))
             intent.putExtra("startMs",first.pendingPosMs);
-        context.startActivity(intent.putStringArrayListExtra("queue",files));
+        ArrayList<String> original=null;
+        if(PlaylistSync.option(context,playlist,"shuffle")){
+            original=new ArrayList<>(files);
+            String current=files.remove(index);
+            java.util.Collections.shuffle(files);
+            files.add(0,current);
+            intent.putExtra("queueIndex",0).putExtra("shuffleQueue",true);
+        }
+        intent.putExtra("repeatQueue",PlaylistSync.option(context,playlist,"repeat"));
+        context.startActivity(ListeningQueue.attach(context,intent,files,original));
     }
 
     public static void resumeWaiting(Context context) {
@@ -796,9 +863,20 @@ public final class OfflineVideos {
         String scope = DownloadLibraries.current(context);
         String owner = DownloadedPlaylist.owner(context);
         String snapshot = DownloadedPlaylist.data(context);
-        int[] heights = qualities();
+        List<Video> audio=new ArrayList<>(),video=new ArrayList<>();
+        for (Video item:missing) {
+            if (item.offlineAudio!=null && savedTrack(context,item)) continue;
+            if (!Boolean.FALSE.equals(item.offlineAudio)) audio.add(item);
+            if (!Boolean.TRUE.equals(item.offlineAudio)) video.add(item);
+        }
+        if (audio.isEmpty() && video.isEmpty()) return;
+        int[] heights = audio.isEmpty() ? new int[]{360,480,720,1080}
+                : video.isEmpty() ? new int[]{TabletPolicy.AUDIO_SMALL,TabletPolicy.AUDIO_BEST} : qualities();
         String[] labels = new String[heights.length];
-        for (int i=0;i<heights.length;i++) labels[i] = qualityLabel(activity,heights[i]);
+        for (int i=0;i<heights.length;i++) {
+            int count=(TabletPolicy.audioOnly(heights[i]) ? audio : video).size();
+            labels[i] = qualityLabel(activity,heights[i])+" · "+count;
+        }
         new android.app.AlertDialog.Builder(activity,R.style.TabletDialog)
                 .setTitle(activity.getString(R.string.touch_repair_list,missing.size())+"\n"+space(activity))
                 .setNegativeButton(android.R.string.cancel,null)
@@ -815,7 +893,7 @@ public final class OfflineVideos {
                     notifications(activity);
                     new Thread(() -> {
                         int failed = 0;
-                        for (Video item : missing) {
+                        for (Video item : TabletPolicy.audioOnly(heights[index]) ? audio : video) {
                             if (!scope.equals(DownloadLibraries.current(context)) || !owner.equals(DownloadedPlaylist.owner(context))
                                     || PrivateSession.active() || localOnly(context)) return;
                             try {
@@ -1036,6 +1114,7 @@ public final class OfflineVideos {
                             if (blocked(context) || !account.equals(ChannelDownloads.key(context))) throw new IOException();
                             return cancelled.get();
                         },id -> DownloadKey.exists(context,DownloadKey.forFormat(context,id,height)));
+                for (Video track:tracks) track.offlineAudio=TabletPolicy.audioOnly(height);
             } catch (Exception error) {
                 activity.runOnUiThread(() -> {
                     if (!activity.isDestroyed()) progress.dismiss();

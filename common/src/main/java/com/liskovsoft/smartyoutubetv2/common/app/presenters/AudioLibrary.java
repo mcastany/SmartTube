@@ -34,6 +34,33 @@ public final class AudioLibrary {
         return tags;
     }
 
+    public static void fadeSettings(Context c){
+        SharedPreferences p=prefs(c);
+        new AlertDialog.Builder(c,R.style.TabletDialog).setTitle(R.string.music_crossfade)
+                .setSingleChoiceItems(new String[]{c.getString(R.string.music_off),"2 s","4 s","6 s"},
+                        p.getInt("fadeMs",0)/2000,(d,i)->{p.edit().putInt("fadeMs",i*2000).apply();d.dismiss();}).show();
+    }
+
+    static boolean spoken(Context context,String key) {
+        String genre=tags(context,key).genre.toLowerCase(java.util.Locale.ROOT);
+        return prefs(context).getBoolean(key+".music.spoken",genre.contains("podcast")
+                || genre.contains("audiobook") || genre.contains("lecture") || genre.contains("audiolibro"));
+    }
+
+    static void listened(Context c,String key) {
+        if (!LocalHistory.allowed(c) || !DownloadLibraries.visible(c,key)) return;
+        SharedPreferences p=stats(c);
+        p.edit().putInt(key+".plays",p.getInt(key+".plays",0)+1)
+                .putLong(key+".recent",System.currentTimeMillis()).apply();
+    }
+    static SharedPreferences stats(Context c) {
+        return c.getSharedPreferences("music."+LocalHistory.owner(c)+"."+DownloadLibraries.current(c),0);
+    }
+    public static long score(Context c,String key,boolean recent) {
+        if (!LocalHistory.allowed(c)) return 0;
+        return recent ? stats(c).getLong(key+".recent",0) : stats(c).getInt(key+".plays",0);
+    }
+
     public static boolean favorite(Context context,String key) {
         return prefs(context).getBoolean(key+".music.favorite",false);
     }
@@ -73,6 +100,24 @@ public final class AudioLibrary {
             input.setText(values[i]);
             form.addView(input);
         }
+        android.widget.CheckBox spoken=new android.widget.CheckBox(context);
+        spoken.setText(R.string.spoken_preset);
+        spoken.setChecked(spoken(context,key));
+        form.addView(spoken);
+        if(!PrivateSession.active())for(boolean reset:new boolean[]{false,true}){
+            android.widget.Button button=new android.widget.Button(context);
+            button.setText(reset?R.string.music_reset_art:R.string.music_cover);
+            button.setOnClickListener(v->{
+                if(PrivateSession.active() || !owner.equals(DownloadLibraries.current(context)) || !DownloadLibraries.visible(context,key))return;
+                if(reset){
+                    MusicArtwork.reset(context,DownloadStorage.file(context,key));
+                    OfflineVideos.changed();
+                    if(saved!=null)saved.run();
+                }else context.startActivity(new android.content.Intent(context,MusicArtwork.class)
+                        .putExtra("key",key).putExtra("library",owner).putExtra("account",LocalHistory.owner(context)));
+            });
+            form.addView(button);
+        }
         ScrollView scroll = new ScrollView(context);
         scroll.addView(form);
         new AlertDialog.Builder(context,R.style.TabletDialog).setTitle(R.string.music_edit).setView(scroll)
@@ -87,7 +132,7 @@ public final class AudioLibrary {
                         else if (i==0 && value.isEmpty()) editor.remove(field);
                         else editor.putString(field,value);
                     }
-                    editor.apply();
+                    editor.putBoolean(key+".music.spoken",spoken.isChecked()).apply();
                     if (saved!=null) saved.run();
                     OfflineVideos.changed();
                 }).show();

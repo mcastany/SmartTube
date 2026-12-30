@@ -15,6 +15,63 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, application = android.app.Application.class)
 public class CarRecoveryTest {
+    @Test public void shuffleSpansAllRemainingPagesWithoutLosingHistory() {
+        Context c=RuntimeEnvironment.getApplication();
+        CarCatalog catalog=new CarCatalog(c);
+        CarCatalog.Page raw=new CarCatalog.Page();
+        raw.ordered=true;
+        for (int i=0;i<123;i++) raw.add(Video.from("track"+i));
+        String owner=catalog.scope();
+        CarCatalog.Page first=catalog.describe(raw,null,owner,Collections.emptyMap());
+        CarCatalog.Page shuffled=first.shuffleAfter(4,new java.util.Random(31));
+        assertEquals(123,shuffled.tracks.size());
+        for (int i=0;i<=4;i++) assertSame(raw.tracks.get(i),shuffled.tracks.get(i));
+        assertTrue(shuffled.tracks.subList(5,50).stream().anyMatch(v->Integer.parseInt(v.videoId.substring(5))>=100));
+        java.util.Set<String> seen=new java.util.HashSet<>();
+        for (CarCatalog.Page page=shuffled;page!=null;) {
+            CarCatalog.Page rendered=catalog.describe(page,null,owner,Collections.emptyMap());
+            assertTrue(rendered.shuffled);
+            assertTrue(rendered.tracks.size()<=CarCatalog.LIMIT);
+            for (Video v:rendered.tracks) assertTrue(seen.add(v.videoId));
+            page=rendered.continuation();
+        }
+        assertEquals(123,seen.size());
+        CarCatalog.Page rendered=catalog.describe(shuffled,null,owner,Collections.emptyMap());
+        CarCatalog.Page restored=rendered.shuffleAfter(8,null);
+        assertFalse(restored.shuffled);
+        assertEquals(shuffled.tracks.subList(0,9),restored.tracks.subList(0,9));
+        java.util.List<Video> remaining=new java.util.ArrayList<>(raw.tracks);
+        remaining.removeAll(shuffled.tracks.subList(0,9));
+        assertEquals(remaining,restored.tracks.subList(9,123));
+        CarCatalog.Page second=catalog.describe(rendered.continuation(),null,owner,Collections.emptyMap());
+        CarCatalog.Page ordered=second.shuffleAfter(0,null);
+        assertSame(second.tracks.get(0),ordered.tracks.get(0));
+        for (int i=2;i<ordered.tracks.size();i++)
+            assertTrue(raw.tracks.indexOf(ordered.tracks.get(i-1))<raw.tracks.indexOf(ordered.tracks.get(i)));
+        assertEquals("track50",first.continuation().tracks.get(0).videoId);
+    }
+
+    @Test public void restoredPlaylistKeepsItsRequestedFormat() throws Exception {
+        Context c=RuntimeEnvironment.getApplication();
+        OfflineVideos.localOnly(c,true);
+        CarCatalog catalog=new CarCatalog(c);
+        String owner=catalog.scope();
+        CarCatalog.Page list=new CarCatalog.Page();
+        Video track=Video.from("twoFormats");
+        list.add(track);
+        track.offlineAudio=false;
+        String videoKey=CarSelections.queueKey(owner,list.tracks);
+        track.offlineAudio=true;
+        list.selectionKey=CarSelections.queueKey(owner,list.tracks);
+        assertNotEquals(videoKey,list.selectionKey);
+        CarSelections.remember(c,owner,list);
+        String token=CarSelections.key(list.selectionKey,track.videoId);
+        assertTrue(new File(c.getDir("offline",0),"twoFormats.mp4").createNewFile());
+        assertTrue(catalog.restore(owner,token).tracks.isEmpty());
+        assertTrue(new File(c.getDir("offline",0),"twoFormats~a.mp4").createNewFile());
+        assertEquals(Boolean.TRUE,catalog.restore(owner,token).tracks.get(0).offlineAudio);
+    }
+
     @Test public void persistedProgressKeepsPlaybackTime() {
         State saved = new State(Video.from("sample"),35000,120000,1.25f);
         State restored = State.from(saved.toString());

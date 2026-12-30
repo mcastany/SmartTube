@@ -90,6 +90,10 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
     }
 
     public static void showActions(Context context, Card card) {
+        showActions(context,card,null);
+    }
+
+    public static void showActions(Context context, Card card,Runnable select) {
             String action = card.active ? context.getString(R.string.tablet_cancel) : context.getString(R.string.tablet_delete);
             String[] options = card.canPrioritize() ? new String[]{context.getString(R.string.tablet_pause), context.getString(R.string.pad_prioritize), action}
                     : card.active ? new String[]{context.getString(R.string.tablet_pause),action}
@@ -112,6 +116,11 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
                     return;
                 }
                 if (index == options.length - 1) {
+                    if (card.category()==5 && context instanceof android.app.Activity) {
+                        com.liskovsoft.smartyoutubetv2.tv.ui.browse.DownloadRemoval.confirm((android.app.Activity)context,
+                                java.util.Collections.singletonList(card),false,null);
+                        return;
+                    }
                     if (card.failed()) {
                         confirmRemoval(context,java.util.Collections.singletonList(card));
                         return;
@@ -122,6 +131,8 @@ public final class DownloadCardPresenter extends VideoCardPresenter {
                             .setPositiveButton(action, (d, which) -> card.remove(context)).show();
                 } else if (card.canPrioritize() && index == 1) {
                     card.prioritize();
+                } else if (index==2 && select!=null) {
+                    select.run();
                 } else if (index == 2 && context instanceof BrowseActivity) {
                     ((BrowseActivity)context).openLibrary("",true,card.key());
                 } else if (card.active || card.size.isEmpty()) {

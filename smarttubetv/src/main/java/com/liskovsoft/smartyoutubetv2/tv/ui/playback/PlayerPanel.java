@@ -375,6 +375,7 @@ public final class PlayerPanel {
             String id = com.liskovsoft.smartyoutubetv2.common.app.presenters.DownloadKey.source(card.key());
             if (!OfflineVideos.saved(host,id)) continue;
             Video video = Video.from(id);
+            video.offlineAudio = card.audioOnly;
             video.title = card.title;
             video.secondTitle = card.channel;
             additions.add(video);
@@ -391,7 +392,7 @@ public final class PlayerPanel {
             int available = 0;
             for (Video video : videos) {
                 ids.add(video.videoId);
-                if (OfflineVideos.saved(host,video.videoId)) available++;
+                if (OfflineVideos.savedTrack(host,video)) available++;
             }
             labels.add(name+" · "+host.getString(R.string.pad_available_offline,available,videos.size()));
             actions.add(() -> {
@@ -399,7 +400,11 @@ public final class PlayerPanel {
                     manage(host,owner,name,videos,true);
                     return;
                 }
-                for (Video video : additions) if (ids.add(video.videoId)) videos.add(video);
+                for (Video video : additions) {
+                    if (ids.add(video.videoId)) videos.add(video);
+                    else for (Video existing:videos) if (video.videoId.equals(existing.videoId))
+                        existing.offlineAudio=video.offlineAudio;
+                }
                 writeList(host,owner,name,name,videos,true);
                 done.run();
             });
@@ -423,7 +428,7 @@ public final class PlayerPanel {
         for (java.util.Iterator<String> it = data.keys(); it.hasNext();) {
             for (Video video : decode(data.optJSONArray(it.next()))) {
                 if (!seen.add(video.videoId)) continue;
-                if (OfflineVideos.saved(host,video.videoId)) downloaded.add(video);
+                if (OfflineVideos.savedTrack(host,video)) downloaded.add(video);
                 if (PrivateSession.active()) continue;
                 VideoStateService.State state = states.getByVideoId(video.videoId);
                 float progress = state != null && state.durationMs > 0
@@ -553,7 +558,7 @@ public final class PlayerPanel {
                 List<String> titles = new ArrayList<>();
                 for (int i=0;i<videos.size();i++) {
                     Video track = videos.get(i);
-                    if (!OfflineVideos.saved(host,track.videoId)) continue;
+                    if (!OfflineVideos.savedTrack(host,track)) continue;
                     available.add(track);
                     titles.add((i+1)+". "+track.getTitle());
                 }
@@ -630,7 +635,8 @@ public final class PlayerPanel {
         AlertDialog dialog = new AlertDialog.Builder(host).setTitle(R.string.pad_save_queue).setView(name)
                 .setPositiveButton(R.string.pad_save,null).setNegativeButton(android.R.string.cancel,null).show();
         dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        name.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        name.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE |
+                android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
         name.setOnEditorActionListener((v,action,event) -> {
             if (action != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
