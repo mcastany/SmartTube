@@ -44,6 +44,7 @@ final class SettingsPages {
                     icon == R.drawable.settings_player ? R.string.pad_playback_label : 0;
             categories.add(title == 0 ? item : new SettingsItem(text(title),item.onClick,icon));
         }
+        categories.add(new SettingsItem(text(R.string.offline_music),this::music,android.R.drawable.ic_media_play));
         categories.add(new SettingsItem(text(R.string.tablet_downloads),this::downloads,android.R.drawable.stat_sys_download_done));
         if (!advanced.isEmpty()) categories.add(new SettingsItem(text(R.string.pad_advanced),this::advanced,android.R.drawable.ic_menu_manage));
         java.util.Collections.sort(categories,(a,b) -> rank(a.imageResId)-rank(b.imageResId));
@@ -51,7 +52,7 @@ final class SettingsPages {
 
     private int rank(int id) {
         int[] order = {R.drawable.settings_app,R.drawable.settings_main_ui,R.drawable.settings_player,
-                R.drawable.settings_subtitles,android.R.drawable.stat_sys_download_done,R.drawable.settings_account,
+                R.drawable.settings_subtitles,android.R.drawable.stat_sys_download_done,android.R.drawable.ic_media_play,R.drawable.settings_account,
                 android.R.drawable.ic_lock_lock,R.drawable.settings_search,R.drawable.settings_language,
                 R.drawable.settings_block,R.drawable.settings_dearrow,R.drawable.settings_backup,
                 android.R.drawable.ic_menu_manage,R.drawable.settings_about};
@@ -60,6 +61,7 @@ final class SettingsPages {
     }
 
     String hint(int icon) {
+        if(icon==android.R.drawable.ic_media_play)return text(R.string.music_settings_hint);
         if (icon == R.drawable.settings_app) return text(R.string.pad_general_hint);
         if (icon == R.drawable.settings_main_ui) return text(R.string.pad_appearance_hint);
         if (icon == R.drawable.settings_player) return text(R.string.pad_playback_hint);
@@ -90,12 +92,37 @@ final class SettingsPages {
         presenter.showDialog(text(R.string.pad_advanced));
     }
 
+    private void music(){
+        AppDialogPresenter presenter=AppDialogPresenter.instance(host);
+        android.content.SharedPreferences playback=host.getSharedPreferences("tablet_ui",0);
+        presenter.appendSingleButton(UiOptionItem.from(text(R.string.music_import),text(R.string.music_import_hint),
+                o->com.liskovsoft.smartyoutubetv2.common.app.presenters.LocalAudioImport.choose(host)));
+        presenter.appendSingleButton(UiOptionItem.from(text(R.string.music_crossfade),
+                o->com.liskovsoft.smartyoutubetv2.common.app.presenters.AudioLibrary.fadeSettings(host)));
+        presenter.appendSingleSwitch(UiOptionItem.from(text(R.string.music_gapless),text(R.string.music_gapless_hint),
+                o->playback.edit().putBoolean("gapless",o.isSelected()).apply(),playback.getBoolean("gapless",false)));
+        presenter.appendSingleSwitch(UiOptionItem.from(text(R.string.music_car_offline),text(R.string.music_car_hint),
+                o->playback.edit().putBoolean("carOffline",o.isSelected()).apply(),playback.getBoolean("carOffline",false)));
+        presenter.appendSingleButton(UiOptionItem.from(text(R.string.pad_seek_step),playback.getInt("seekSeconds",10)+" s",o->{
+            int[] seconds={5,10,15,20,30,60};
+            String[] labels=new String[seconds.length];
+            int selected=0;
+            for(int i=0;i<seconds.length;i++){
+                labels[i]=seconds[i]+" s";
+                if(seconds[i]==playback.getInt("seekSeconds",10))selected=i;
+            }
+            new android.app.AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.pad_seek_step)
+                    .setSingleChoiceItems(labels,selected,(d,i)->{playback.edit().putInt("seekSeconds",seconds[i]).apply();d.dismiss();refresh.run();}).show();
+        }));
+        presenter.showDialog(text(R.string.offline_music));
+    }
+
     private void downloads() {
         AppDialogPresenter presenter = AppDialogPresenter.instance(host);
         android.content.SharedPreferences playback = host.getSharedPreferences("tablet_ui",0);
-        presenter.appendSingleSwitch(UiOptionItem.from(text(R.string.offline_background),text(R.string.offline_background_hint),
+        presenter.appendSingleSwitch(UiOptionItem.from(text(R.string.offline_background),text(R.string.music_background_hint),
                 o -> playback.edit().putBoolean("offlineBackground",o.isSelected()).apply(),playback.getBoolean("offlineBackground",true)));
-        presenter.appendSingleSwitch(UiOptionItem.from(text(R.string.offline_lock),
+        presenter.appendSingleSwitch(UiOptionItem.from(text(R.string.offline_lock),text(R.string.music_lock_hint),
                 o -> playback.edit().putBoolean("offlineLock",o.isSelected()).apply(),playback.getBoolean("offlineLock",true)));
         presenter.appendSingleSwitch(UiOptionItem.from(text(R.string.music_restart),
                 o -> playback.edit().putBoolean("restartSongs",o.isSelected()).apply(),playback.getBoolean("restartSongs",false)));

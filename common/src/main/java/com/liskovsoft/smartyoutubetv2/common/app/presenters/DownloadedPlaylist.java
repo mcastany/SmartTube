@@ -87,21 +87,27 @@ public final class DownloadedPlaylist {
 
     static synchronized boolean save(Context context,String owner,String title,List<Video> tracks,
                         String original,String replace,boolean copy) {
-        if (PrivateSession.active() || !owner.equals(owner(context)) || tracks.isEmpty()) return false;
+        return saveNamed(context,owner,title,tracks,original,replace,copy)!=null;
+    }
+
+    static synchronized String saveNamed(Context context,String owner,String title,List<Video> tracks,
+                        String original,String replace,boolean copy) {
+        String saved=replace;
+        if (PrivateSession.active() || !owner.equals(owner(context)) || tracks.isEmpty()) return null;
         AppPrefs prefs = AppPrefs.instance(context);
         String raw = prefs.getData(owner);
         try {
             JSONObject lists = raw == null || raw.isEmpty() ? new JSONObject() : new JSONObject(raw);
             if (replace != null && !copy) {
-                if (!java.util.Objects.equals(original,raw) || !lists.has(replace)) return false;
+                if (!java.util.Objects.equals(original,raw) || !lists.has(replace)) return null;
                 replace(lists,replace,tracks);
             } else {
-                put(lists,title,tracks,copy);
+                saved=put(lists,title,tracks,copy);
             }
             store(context,owner,lists.toString());
-            return true;
+            return saved;
         } catch (JSONException malformed) {
-            return false;
+            return null;
         }
     }
 
@@ -109,13 +115,14 @@ public final class DownloadedPlaylist {
         put(lists,title,tracks,false);
     }
 
-    static void put(JSONObject lists,String title,List<Video> tracks,boolean forceCopy) throws JSONException {
+    static String put(JSONObject lists,String title,List<Video> tracks,boolean forceCopy) throws JSONException {
         String name = title;
         for (int suffix=2;lists.has(name);suffix++) {
-            if (!forceCopy && matches(lists.optJSONArray(name),tracks)) return;
+            if (!forceCopy && matches(lists.optJSONArray(name),tracks)) return name;
             name = title+" ("+suffix+")";
         }
         replace(lists,name,tracks);
+        return name;
     }
 
     static void replace(JSONObject lists,String name,List<Video> tracks) throws JSONException {

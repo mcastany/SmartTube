@@ -50,6 +50,7 @@ final class CarCatalog {
     static final String ROOT = "root", RESUME = "resume", SUBS = "subscriptions",
             LISTS = "lists", DOWNLOADS = "downloads";
     static final int LIMIT = 50;
+    static final String PLAYED="download_played";
     private static final String MUSIC="download_music", FAVORITES="download_favorites";
     private static final String RECENT = "downloads_recent", ALPHA = "downloads_title", PARTIAL = "downloads_unfinished";
 
@@ -77,11 +78,14 @@ final class CarCatalog {
         if (PrivateSession.active() || GeneralData.instance(context).isChildModeEnabled()
                 || !AccountsData.instance(context).isPasswordAccepted()) return null;
         return LocalHistory.owner(context) + "/" + DownloadLibraries.current(context)
-                + "/" + OfflineVideos.localOnly(context) + "/" + LocalHistory.allowed(context);
+                + "/" + offline() + "/" + LocalHistory.allowed(context);
     }
 
+    private boolean offline(){
+        return OfflineVideos.localOnly(context) || context.getSharedPreferences("tablet_ui",0).getBoolean("carOffline",false);
+    }
     boolean online() {
-        return !OfflineVideos.localOnly(context) && !OfflineVideos.disconnected(context);
+        return !offline() && !OfflineVideos.disconnected(context);
     }
 
     // AndroidX media 1.2 predates the named MediaConstants for these host hints.
@@ -348,8 +352,15 @@ final class CarCatalog {
             if (found != null) Collections.addAll(files, found);
         }
         Collections.sort(files, (a, b) -> a.lastModified() == b.lastModified() ? a.getName().compareTo(b.getName()) : Long.compare(b.lastModified(), a.lastModified()));
+        if(PLAYED.equals(section)){
+            if(!LocalHistory.allowed(context))return;
+            Map<String,Long> played=new HashMap<>();
+            for(File f:files)played.put(f.getName(),AudioLibrary.score(context,f.getName(),true));
+            Collections.sort(files,(x,y)->Long.compare(played.get(y.getName()),played.get(x.getName())));
+        }
         for (File file : files) {
             String name = file.getName();
+            if(PLAYED.equals(section) && AudioLibrary.score(context,name,true)==0)continue;
             if (!file.isFile() || !DownloadLibraries.visible(context, name, library)) continue;
             if (unfinishedOnly && DownloadLibraries.state(context, library).getInt(name + ".position", 0) <= 0) continue;
             MusicTags tags = context.getSharedPreferences("offline",0).getBoolean(name+".audioOnly",false)
@@ -457,13 +468,14 @@ final class CarCatalog {
             if (query != null && page.tracks.isEmpty() && network) suggestions(page);
         } else if (LISTEN.equals(parent)) {
             suggestions(page);
-        } else if (MUSIC.equals(parent) || FAVORITES.equals(parent) || DOWNLOADS.equals(parent) || RECENT.equals(parent) || ALPHA.equals(parent) || PARTIAL.equals(parent)) {
+        } else if (PLAYED.equals(parent) || MUSIC.equals(parent) || FAVORITES.equals(parent) || DOWNLOADS.equals(parent) || RECENT.equals(parent) || ALPHA.equals(parent) || PARTIAL.equals(parent)) {
             boolean unfinished = PARTIAL.equals(parent);
             if (unfinished && !LocalHistory.allowed(context)) return page;
             downloads(page, null, unfinished,parent);
             page.ordered = true;
             if (DOWNLOADS.equals(parent) && !page.tracks.isEmpty()) {
                 Page sections = new Page();
+                if(LocalHistory.allowed(context))sections.folder(PLAYED,context.getString(R.string.music_recent),null);
                 sections.folder(MUSIC,context.getString(R.string.audio_tab),null);
                 sections.folder(FAVORITES,context.getString(R.string.music_favorites),null);
                 sections.folder(LISTS,context.getString(R.string.car_lists),null);

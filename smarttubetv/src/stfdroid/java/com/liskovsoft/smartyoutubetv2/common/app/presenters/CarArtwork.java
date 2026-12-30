@@ -42,6 +42,7 @@ public final class CarArtwork extends ContentProvider {
         Object model;
         if (local != null && local.isFile()) model = local;
         else {
+            if (id != null && id.startsWith("local_")) return null;
             if (url == null || !url.startsWith("https://")) url = "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg";
             String host = Uri.parse(url).getHost();
             if (host == null || !host.endsWith(".ytimg.com"))

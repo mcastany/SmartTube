@@ -9,6 +9,11 @@ final class MusicTags {
     private static final Pattern YEAR = Pattern.compile("\\b(?:19|20)\\d{2}\\b");
     String title, artist, album, year, genre, source;
     int track;
+    // Empty values from older imports are unknown unless the user explicitly cleared them.
+    int cleared, preserve;
+    boolean replace(int field,String value){
+        return (preserve & (1<<field))==0 && (!value.isEmpty() || (cleared & (1<<field))!=0);
+    }
 
     private static String plain(String s) {
         return s.replaceAll("[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]","").trim();

@@ -21,6 +21,7 @@ public final class AudioExportWorker extends Worker {
     private final Context app;
     private final SharedPreferences job;
     private final Map<String,Uri> folders = new HashMap<>();
+    private final Map<Uri,Map<String,Uri>> directories=new HashMap<>();
     private boolean foreground;
     private long started;
     private int initial;
@@ -45,10 +46,11 @@ public final class AudioExportWorker extends Worker {
 
     static final class Progress {
         final Set<String> failed;
-        int written, skipped;
+        int written, skipped, originals;
 
         Progress(SharedPreferences job,String library) {
             failed=retries(job,library);
+            originals=job.getInt("originals",0);
             skipped=job.getInt("skipped",0);
             written=job.getInt("written",Math.max(0,job.getInt("done",0)-job.getStringSet("failed",Collections.emptySet()).size()));
         }
@@ -56,6 +58,7 @@ public final class AudioExportWorker extends Worker {
         void record(String key,AudioExport.Outcome outcome) {
             switch (outcome) {
                 case FAILED: failed.add(key); break;
+                case ORIGINAL: originals++; failed.remove(key); break;
                 case WRITTEN: written++; failed.remove(key); break;
                 case SKIPPED: skipped++; break;
             }
@@ -79,7 +82,7 @@ public final class AudioExportWorker extends Worker {
         String prior=state.getString("owner",null);
         SharedPreferences.Editor edit=state.edit();
         if (prior!=null) edit.putStringSet(retryKey(prior),retries(state,prior));
-        edit.remove("lowSpace").remove("failed").remove("cancel").remove("status").remove("done").remove("written").remove("skipped")
+        edit.remove("lowSpace").remove("failed").remove("cancel").remove("status").remove("done").remove("written").remove("originals").remove("skipped")
                 .putString("active",id).putString("owner",owner).putString("tree",tree.toString())
                 .putString("files",new JSONArray(files).toString()).putString("album",album).putInt("layout",arrangement)
                 .putBoolean("skip",skip).apply();
@@ -173,15 +176,72 @@ public final class AudioExportWorker extends Worker {
         }
     }
 
+    static String assignment(String key,String label){
+        return UUID.nameUUIDFromBytes((key+"\n"+label).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    }
+
+    // Reserve the actual destination name, including unsuffixed names. Keep titles
+    // and source identifiers out of the index. The export worker serializes batches.
+    static String plannedName(SharedPreferences registry,String parent,String label,String key){
+        return plannedName(registry,registry,parent,label,key);
+    }
+
+    private static String plannedName(SharedPreferences registry,SharedPreferences oldNames,
+                                      String parent,String label,String key){
+        int dot=label.lastIndexOf('.');
+        String stem=label.substring(0,dot),extension=label.substring(dot);
+        String owner=assignment("source",key);
+        String slot="slot."+assignment(parent,assignment(owner,label.toLowerCase(Locale.ROOT)));
+        int number=registry.getInt(slot,0);
+        if(number==0){
+            // Older versions saved only numeric suffixes, before extension conversion.
+            String legacy=oldNames.getString(assignment(key,stem+".m4a"),"");
+            number=legacy.matches(" \\([0-9]{1,8}\\)")?
+                    Math.max(1,Integer.parseInt(legacy.substring(2,legacy.length()-1))):1;
+        }
+        for(;;number++){
+            String candidate=stem+(number==1?"":" ("+number+")")+extension;
+            String reserved="owner."+assignment(parent,candidate.toLowerCase(Locale.ROOT));
+            String prior=registry.getString(reserved,null);
+            if(prior!=null && !prior.equals(owner))continue;
+            if(prior==null || !registry.contains(slot))
+                registry.edit().putString(reserved,owner).putInt(slot,number).apply();
+            return candidate;
+        }
+    }
+
+    String name(Uri tree,Uri parent,String key,String label){
+        return destinationName(app,library,tree,parent,key,label);
+    }
+
+    static String destinationName(Context app,String library,Uri tree,Uri parent,String key,String label){
+        SharedPreferences oldNames=app.getSharedPreferences("exportNames."+assignment(library,tree.toString()),0);
+        // Two selected trees may point at the same physical subfolder.
+        String folder=assignment(parent.getAuthority(),DocumentsContract.getDocumentId(parent));
+        SharedPreferences registry=app.getSharedPreferences("exportOwners."+folder,0);
+        return plannedName(registry,oldNames,folder,label,key);
+    }
+
+    public static String lastResult(Context c){
+        return PrivateSession.active()?null:state(c).getString("summary."+DownloadLibraries.current(c),null);
+    }
+
     private Uri child(Uri tree,Uri parent,String name) {
+        String lookup=name.toLowerCase(Locale.ROOT);
+        if(directories.containsKey(parent))return directories.get(parent).get(lookup);
+        Map<String,Uri> entries=new HashMap<>();
         Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,DocumentsContract.getDocumentId(parent));
         try (android.database.Cursor cursor=app.getContentResolver().query(children,new String[]{
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME},null,null,null)) {
             if (cursor==null) throw new IllegalStateException();
-            while (cursor.moveToNext()) if (name.equalsIgnoreCase(cursor.getString(1)))
-                return DocumentsContract.buildDocumentUriUsingTree(tree,cursor.getString(0));
+            while(cursor.moveToNext()){
+                String label=cursor.getString(1);
+                if(label!=null)entries.put(label.toLowerCase(Locale.ROOT),
+                        DocumentsContract.buildDocumentUriUsingTree(tree,cursor.getString(0)));
+            }
         }
-        return null;
+        directories.put(parent,entries);
+        return entries.get(lookup);
     }
 
     Uri folder(Uri tree,MusicTags tags) throws IOException {
@@ -288,7 +348,7 @@ public final class AudioExportWorker extends Worker {
                     }
                     progress.record(key,outcome);
                     if (!job.edit().remove("partial").remove("failed").putInt("done",done+1)
-                            .putInt("written",progress.written).putInt("skipped",progress.skipped)
+                            .putInt("originals",progress.originals).putInt("written",progress.written).putInt("skipped",progress.skipped)
                             .putStringSet(retryKey(library),new HashSet<>(failed)).commit()) return Result.retry();
                 }
                 if (isStopped()) return Result.retry();
@@ -296,10 +356,14 @@ public final class AudioExportWorker extends Worker {
                     for (int i=done;i<files.length();i++) failed.add(files.getString(i));
                     job.edit().remove("failed").putStringSet(retryKey(library),new HashSet<>(failed)).commit();
                 }
-                if (library.equals(DownloadLibraries.current(app)))
-                    show(app,app.getString(R.string.audio_export_result,progress.written,files.length())
+                String summary=app.getString(progress.originals>0?R.string.ux_full_exports:R.string.audio_export_result,progress.written,files.length())
+                            +(progress.originals==0 ? "" : " · "+app.getString(R.string.ux_tag_fallback,progress.originals))
                             +(progress.skipped==0 ? "" : " · "+app.getString(R.string.export_skipped,progress.skipped))
-                            +(failed.isEmpty() ? "" : " · "+app.getString(R.string.pad_retry_jobs)));
+                            +((files.length()-progress.written-progress.skipped-progress.originals)==0?"":" · "+
+                                    app.getString(R.string.ux_incomplete,files.length()-progress.written-progress.skipped-progress.originals))
+                            +(failed.isEmpty() ? "" : " · "+app.getString(R.string.pad_retry_jobs));
+                job.edit().putString("summary."+library,summary).apply();
+                if(library.equals(DownloadLibraries.current(app)))show(app,summary);
             } catch (org.json.JSONException malformed) {
                 show(app,app.getString(R.string.pad_transfer_error));
             } finally { temp.delete(); }

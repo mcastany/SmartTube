@@ -63,7 +63,8 @@ public final class ListeningQueue {
         if (!LocalHistory.allowed(c) || PrivateSession.active() || intent.getBooleanExtra("privateQueue",false)) return;
         SharedPreferences.Editor edit=prefs(c).edit().putString("last",intent.getStringExtra("queueToken"))
                 .putString("original",intent.getStringExtra("originalToken")).putString("file",file)
-                .putInt("index",index).putLong("position",position);
+                .putString("offlinePlaylist",intent.getStringExtra("offlinePlaylist"))
+                .putInt("shuffleAnchor",intent.getIntExtra("shuffleAnchor",0)).putInt("index",index).putLong("position",position).putFloat("playlistSpeed",intent.getFloatExtra("playlistSpeed",0));
         for(String flag:new String[]{"repeatQueue","shuffleQueue"}) edit.putBoolean(flag,intent.getBooleanExtra(flag,false));
         edit.apply();
     }
@@ -74,20 +75,52 @@ public final class ListeningQueue {
     public static boolean available(Context c) {
         return LocalHistory.allowed(c) && !PrivateSession.active() && prefs(c).contains("file");
     }
+    static boolean playable(Context c,String key){
+        return DownloadKey.validFile(key) && DownloadLibraries.visible(c,key) && DownloadStorage.file(c,key).isFile();
+    }
+    static int occurrence(List<String> files,int index){
+        return Collections.frequency(files.subList(0,index),files.get(index));
+    }
+
+    // Equal filenames have no distinct IDs. Reserve the original occurrence of
+    // the pinned first song, then pair remaining copies in their queue order.
+    static int originalIndex(List<String> shuffled,int index,List<String> original,int anchor){
+        String key=shuffled.get(index);
+        int nth=occurrence(shuffled,index);
+        if(key.equals(shuffled.get(0))){
+            if(index==0)nth=anchor;
+            else if(nth<=anchor)nth--;
+        }
+        for(int i=0;i<original.size();i++)if(key.equals(original.get(i)) && nth--==0)return i;
+        return original.indexOf(key);
+    }
+
+    static int prune(Context c,List<String> files,int start){
+        int next=0;
+        for(int i=files.size()-1;i>=0;i--){
+            if(!playable(c,files.get(i)))files.remove(i);
+            else if(i<start)next++;
+        }
+        return next<files.size()?next:0;
+    }
     public static void resume(Context c) {
         if (!available(c)) return;
         SharedPreferences p=prefs(c);
         ArrayList<String> files=read(c,p.getString("last",null));
         if (files.isEmpty()) files.add(p.getString("file",""));
         int start=Math.max(0,p.getInt("index",0));
-        for (int i=0;i<files.size();i++) {
-            int target=(start+i)%files.size();
+        int target=prune(c,files,start);
+        if(!files.isEmpty()){
             String key=files.get(target);
-            if (!DownloadKey.validFile(key) || !DownloadLibraries.visible(c,key) || !DownloadStorage.file(c,key).isFile()) continue;
-            c.startActivity(new Intent(c,OfflinePlayer.class).putExtra("queueScope",scope(c)).putExtra("file",key).putExtra("queueIndex",target)
-                    .putExtra("queueToken",p.getString("last",null)).putExtra("originalToken",p.getString("original",null))
-                    .putExtra("startMs",i==0 ? p.getLong("position",0):0L)
-                    .putExtra("shuffleQueue",p.getBoolean("shuffleQueue",false)).putExtra("repeatQueue",p.getBoolean("repeatQueue",false)));
+            ArrayList<String> original=read(c,p.getString("original",null));
+            prune(c,original,0);
+            boolean shuffle=p.getBoolean("shuffleQueue",false) && !original.isEmpty();
+            c.startActivity(attach(c,new Intent(c,OfflinePlayer.class).putExtra("file",key).putExtra("queueIndex",target)
+                    .putExtra("startMs",key.equals(p.getString("file",null)) ? p.getLong("position",0):0L)
+                    .putExtra("offlinePlaylist",p.getString("offlinePlaylist",null))
+                    .putExtra("shuffleAnchor",p.getInt("shuffleAnchor",0))
+                    .putExtra("playlistSpeed",p.getFloat("playlistSpeed",0))
+                    .putExtra("shuffleQueue",shuffle).putExtra("repeatQueue",p.getBoolean("repeatQueue",false)),files,shuffle?original:null));
             return;
         }
         prefs(c).edit().remove("file").apply();

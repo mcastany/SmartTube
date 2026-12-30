@@ -182,9 +182,9 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
             boolean next = r-l >= dp(720) && r-l > b-t && b-t >= dp(480);
             if (next != wide) {
-                if (!stack.isEmpty()) stack.peek().offset = scroll.getScrollY();
+                if (selected && !stack.isEmpty()) stack.peek().offset = scroll.getScrollY();
                 wide = next;
-                if (!wide && search.length() != 0 && selected) {
+                if (!wide && (search.hasFocus() || search.length()!=0) && selected) {
                     // Temporarily hide the detail without losing the category or firing its save callback.
                     selected = false;
                 } else if (wide && !stack.isEmpty()) selected = true;
@@ -519,7 +519,11 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
             Collections.sort(results,(a,b) -> score(a,term)-score(b,term));
             java.util.Set<String> shown = new java.util.HashSet<>();
             for (Hit hit : results) {
-                if (!shown.add(hit.category + "/" + hit.title)) continue;
+                String label=normalize(hit.title);
+                if (label.equals(normalize(getString(R.string.check_for_updates))) &&
+                        pages.categories.get(hit.category).imageResId!=R.drawable.settings_about &&
+                        hasAboutUpdate(results,label)) continue;
+                if (!shown.add(hit.category + "/" + label)) continue;
                 SettingsItem item = pages.categories.get(hit.category);
                 row(categories,hit.title,item.title,0,false,() -> {
                     accountTarget = item.imageResId == R.drawable.settings_account ? hit.title : null;
@@ -545,6 +549,12 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
                 menu.scrollTo(0,Math.max(top,active.getBottom()-menu.getHeight()));
             });
         }
+    }
+
+    private boolean hasAboutUpdate(List<Hit> results,String label){
+        for(Hit hit:results)if(pages.categories.get(hit.category).imageResId==R.drawable.settings_about &&
+                normalize(hit.title).equals(label))return true;
+        return false;
     }
 
     private int score(Hit hit,String query) {

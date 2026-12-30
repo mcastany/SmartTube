@@ -17,13 +17,25 @@ final class MusicPage extends LinearLayout {
     private final TabletTheme colors;
     private final String scope;
     private final List<Card> songs=new ArrayList<>(), shown=new ArrayList<>();
-    private final ListView list;
-    private final TextView empty,title,searchButton;
+    private final GridView list;
+    private String previousQuery="",groupTitle;
+    private boolean previousSearch,grid;
+    private int sort,displayMode,returnPosition,returnOffset;
+    private boolean restoring;
+    private final TextView sortLabel;
+    private final List<String> letters=new ArrayList<>();
+    private final List<Integer> starts=new ArrayList<>();
+    private final TextView empty,title,searchButton,compactSort;
     private final HorizontalScrollView strip;
     private boolean compact,split;
     private final EditText search;
     private final LinearLayout filters;
-    private int mode,generation;
+    private int mode,generation,filterGeneration;
+    private String group;
+    private boolean overview;
+    private final Map<String,Integer> counts=new HashMap<>();
+    private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final Runnable applyFilter=this::filter;
     private final Runnable reload=this::load;
 
     MusicPage(Activity h,Runnable back) {
@@ -31,13 +43,14 @@ final class MusicPage extends LinearLayout {
         host=h;
         colors=TabletTheme.of(h);
         scope=DownloadLibraries.current(h);
+        sort=h.getSharedPreferences("tablet_ui",0).getInt("musicSort."+scope,0);
         setBackgroundColor(colors.background);
         setClickable(true);
         setOrientation(VERTICAL);
         setPadding(dp(12),dp(8),dp(12),0);
         LinearLayout bar=new LinearLayout(h);
         addView(bar,-1,-2);
-        action(bar,"‹",back).setContentDescription(h.getString(android.R.string.cancel));
+        action(bar,"‹",()->{if(!up())back.run();}).setContentDescription(h.getString(android.R.string.cancel));
         title=label(19);
         title.setText(R.string.offline_music);
         bar.addView(title,new LayoutParams(0,-1,1));
@@ -57,12 +70,15 @@ final class MusicPage extends LinearLayout {
         search.setHint(R.string.music_search);
         search.setVisibility(GONE);
         bar.addView(search,new LayoutParams(0,-2,1));
-        searchButton=action(bar,"⌕",this::searchToggle);
+        compactSort=action(bar,"⇅",this::chooseSort);
+        compactSort.setContentDescription(h.getString(R.string.ux_sort));
+        searchButton=action(bar,"",this::searchToggle);
+        searchIcon(false);
         searchButton.setContentDescription(h.getString(R.string.music_search));
         action(bar,"⋮",this::menu).setContentDescription(h.getString(R.string.music_options));
         search.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
-            public void afterTextChanged(android.text.Editable s){filter();}
+            public void afterTextChanged(android.text.Editable s){filterGeneration++;removeCallbacks(applyFilter);postDelayed(applyFilter,100);}
             public void onTextChanged(CharSequence s,int a,int b,int c){}
         });
         strip=new HorizontalScrollView(h);
@@ -71,16 +87,32 @@ final class MusicPage extends LinearLayout {
         strip.addView(filters);
         addView(strip,-1,-2);
         for(int key:new int[]{R.string.music_songs,R.string.music_recent,R.string.music_most,
-                R.string.music_favorites,R.string.music_artists,R.string.music_albums}) {
+                R.string.music_favorites,R.string.music_artists,R.string.music_albums,R.string.music_new}) {
             int i=filters.getChildCount();
-            action(filters,h.getString(key),()->{mode=i;filter();listTop();});
+            action(filters,h.getString(key),()->{mode=i;group=null;filter();listTop();});
         }
+        sortLabel=label(13);
+        sortLabel.setTextColor(colors.muted);
+        sortLabel.setMinHeight(dp(48));
+        sortLabel.setOnClickListener(v->chooseSort());
+        sortLabel.setVisibility(GONE);
+        addView(sortLabel,-1,-2);
         empty=label(16);
         empty.setGravity(Gravity.CENTER);
-        empty.setOnClickListener(v->{mode=0;search.setText("");});
+        empty.setOnClickListener(v->{
+            if(search.length()>0)search.setText("");
+            else if(group!=null)up();
+            else{mode=0;filter();}
+        });
         addView(empty,-1,-2);
-        list=new ListView(h);
+        list=new GridView(h);
+        list.setNumColumns(1);
+        list.setHorizontalSpacing(dp(8));
+        list.setFastScrollEnabled(true);
         list.setAdapter(adapter);
+        list.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(r-l!=or-ol)list.post(this::layoutGrid);
+        });
         list.setEmptyView(empty);
         addView(list,new LayoutParams(-1,0,1));
         OfflineVideos.observe(this,()->{removeCallbacks(reload);postDelayed(reload,150);});
@@ -92,8 +124,11 @@ final class MusicPage extends LinearLayout {
         strip.setVisibility(compact?GONE:VISIBLE);
         boolean sideBySide=compact && MeasureSpec.getSize(height)<dp(124)
                 && MeasureSpec.getSize(width)>=dp(480) && search.getVisibility()==VISIBLE;
+        sortLabel.setVisibility(!overview && sort>0 && !compact?VISIBLE:GONE);
+        compactSort.setVisibility(compact && !overview && !sideBySide?VISIBLE:GONE);
         if(split!=sideBySide){
             split=sideBySide;
+            search.setHint(split?R.string.title_search:R.string.music_search);
             setOrientation(split?HORIZONTAL:VERTICAL);
             setPadding(dp(12),split?0:dp(8),dp(12),0);
             getChildAt(0).setLayoutParams(split?new LayoutParams(0,-2,1):new LayoutParams(-1,-2));
@@ -103,6 +138,37 @@ final class MusicPage extends LinearLayout {
         }
         super.onMeasure(width,height);
     }
+    boolean up(){
+        if(search.getVisibility()==VISIBLE){searchToggle();return true;}
+        if(group==null)return false;
+        group=null;
+        restoring=true;
+        if(previousSearch){
+            searchToggle();
+            search.setText(previousQuery);
+            search.setSelection(search.length());
+            hideKeyboard();
+        }
+        filter();
+        return true;
+    }
+    private void searchIcon(boolean open){
+        android.graphics.drawable.Drawable icon=host.getDrawable(open?android.R.drawable.ic_menu_close_clear_cancel:android.R.drawable.ic_menu_search);
+        if(icon==null)return;
+        icon=icon.mutate();
+        icon.setTint(colors.text);
+        icon.setBounds(0,0,dp(24),dp(24));
+        searchButton.setPadding(dp(12),0,dp(12),0);
+        searchButton.setCompoundDrawablesRelative(icon,null,null,null);
+    }
+    @Override protected void onDetachedFromWindow(){
+        removeCallbacks(reload);
+        removeCallbacks(applyFilter);
+        generation++;
+        filterGeneration++;
+        worker.shutdownNow();
+        super.onDetachedFromWindow();
+    }
     private void hideKeyboard(){
         ((android.view.inputmethod.InputMethodManager)host.getSystemService(Activity.INPUT_METHOD_SERVICE))
                 .hideSoftInputFromWindow(getWindowToken(),0);
@@ -111,7 +177,7 @@ final class MusicPage extends LinearLayout {
     private void searchToggle(){
         boolean open=search.getVisibility()!=VISIBLE;
         title.setVisibility(open?GONE:VISIBLE);
-        searchButton.setText(open?"×":"⌕");
+        searchIcon(open);
         searchButton.setContentDescription(host.getString(open?R.string.tablet_close:R.string.music_search));
         search.setVisibility(open?VISIBLE:GONE);
         android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)
@@ -151,7 +217,8 @@ final class MusicPage extends LinearLayout {
     }
     private void load(){
         int ticket=++generation;
-        new Thread(()->{
+        if(worker.isShutdown())return;
+        worker.execute(()->{
             ArrayList<Card> result=new ArrayList<>();
             for(Object item:OfflineVideos.library(host.getApplicationContext())) if(item instanceof Card){
                 Card card=(Card)item;
@@ -161,37 +228,112 @@ final class MusicPage extends LinearLayout {
                 if(ticket!=generation || !isAttachedToWindow() || !scope.equals(DownloadLibraries.current(host))) return;
                 songs.clear();songs.addAll(result);filter();
             });
-        },"Music library").start();
+        });
     }
     private void filter(){
         for(int i=0;i<filters.getChildCount();i++){
             TextView v=(TextView)filters.getChildAt(i);
-            if(i==mode && !v.isSelected())v.post(()->v.requestRectangleOnScreen(
-                    new android.graphics.Rect(0,0,v.getWidth(),v.getHeight()),true));
+            if(i==mode && !v.isSelected())v.post(()->{
+                if(!v.isSelected())return;
+                int left=strip.getScrollX();
+                if(v.getLeft()<left || v.getRight()>left+strip.getWidth())
+                    strip.scrollTo(Math.max(0,v.getLeft()-(strip.getWidth()-v.getWidth())/2),0);
+            });
             v.setSelected(i==mode);
             v.setTextColor(i==mode?colors.accent:colors.muted);
         }
+        if(worker.isShutdown())return;
+        int ticket=++filterGeneration,tab=mode;
+        String selected=group;
+        int order=sort;
+        title.setText(selected==null?host.getString(R.string.offline_music):groupTitle);
         String term=search.getText().toString().trim().toLowerCase(Locale.ROOT);
-        shown.clear();
-        Map<String,Long> rank=new HashMap<>();
-        for(Card c:songs){
-            if(!(c.title+" "+c.channel+" "+c.album).toLowerCase(Locale.ROOT).contains(term)) continue;
-            if(mode==3 && !AudioLibrary.favorite(host,c.key()))continue;
-            if(mode==1 || mode==2){
-                long n=AudioLibrary.score(host,c.key(),mode==1);
-                if(n==0)continue;
-                rank.put(c.key(),n);
+        List<Card> input=new ArrayList<>(songs);
+        boolean grouped=(tab==4 || tab==5) && selected==null;
+        worker.execute(()->{
+            Map<String,Integer> totals=new LinkedHashMap<>();
+            Map<String,Long> rank=new HashMap<>();
+            List<Card> result=new ArrayList<>();
+            for(Card card:input){
+                if(Thread.currentThread().isInterrupted())return;
+                if(!(card.title+" "+card.channel+" "+card.album).toLowerCase(Locale.ROOT).contains(term)) continue;
+                if(tab==3 && !AudioLibrary.favorite(host,card.key()))continue;
+                if(tab==1 || tab==2){
+                    long n=AudioLibrary.score(host,card.key(),tab==1);
+                    if(n==0)continue;
+                    rank.put(card.key(),n);
+                }
+                if(order==5)rank.put(card.key(),AudioLibrary.score(host,card.key(),false));
+                if(tab==4 || tab==5){
+                    String key=collection(card,tab);
+                    if(selected!=null && !selected.equals(key))continue;
+                    if(grouped){
+                        int count=totals.containsKey(key)?totals.get(key):0;
+                        totals.put(key,count+1);
+                        if(count>0)continue;
+                    }
+                }
+                result.add(card);
             }
-            shown.add(c);
-        }
-        Collections.sort(shown,(a,b)->{
-            if(mode==1 || mode==2)return Long.compare(rank.get(b.key()),rank.get(a.key()));
-            return order(a).compareToIgnoreCase(order(b));
+            Collections.sort(result,(a,b)->{
+                if(grouped)return collection(a,tab).compareToIgnoreCase(collection(b,tab));
+                if(order==2)return a.channel.compareToIgnoreCase(b.channel);
+                if(order==3)return Long.compare(b.durationSeconds,a.durationSeconds);
+                if(order==4)return Long.compare(b.downloadedAt,a.downloadedAt);
+                if(order==5 || order==0 && (tab==1 || tab==2))return Long.compare(rank.get(b.key()),rank.get(a.key()));
+                if(order==1)return a.title.compareToIgnoreCase(b.title);
+                if(tab==4 && selected!=null){
+                    int byAlbum=a.album.compareToIgnoreCase(b.album);
+                    if(byAlbum!=0)return byAlbum;
+                }
+                if(tab==6)return Long.compare(b.downloadedAt,a.downloadedAt);
+                return a.title.compareToIgnoreCase(b.title);
+            });
+            host.runOnUiThread(()->{
+                if(ticket!=filterGeneration || !isAttachedToWindow() || !scope.equals(DownloadLibraries.current(host)))return;
+                counts.clear();counts.putAll(totals);
+                shown.clear();shown.addAll(result);
+                overview=grouped;
+                displayMode=tab;
+                grid=grouped && tab==5;
+                layoutGrid();
+                sortLabel.setVisibility(!grouped && order>0 && !compact?VISIBLE:GONE);
+                sortLabel.setText(host.getString(R.string.ux_sort)+" · "+host.getString(R.string.ux_order).split(",")[order]);
+                letters.clear();
+                starts.clear();
+                boolean alphabetic=grouped || order==1 || order==2 || order==0 && (tab==0 || tab==3 || tab==5);
+                if(alphabetic)for(int i=0;i<shown.size();i++){
+                    Card song=shown.get(i);
+                    String text=grouped?collection(song,tab):order==2?song.channel:song.title;
+                    String initial=text.isEmpty()?"#":text.substring(0,text.offsetByCodePoints(0,1)).toUpperCase(Locale.getDefault());
+                    if(letters.isEmpty() || !initial.equals(letters.get(letters.size()-1))){
+                        letters.add(initial);starts.add(i);
+                    }
+                }
+                int hint=songs.isEmpty()?R.string.music_empty:!term.isEmpty()?R.string.music_clear:
+                        tab==1?R.string.music_empty_recent:tab==2?R.string.music_empty_most:
+                        tab==3?R.string.music_empty_favorites:R.string.music_clear;
+                empty.setSingleLine(false);
+                empty.setMaxLines(4);
+                if(selected!=null)empty.setText(host.getString(term.isEmpty()?R.string.ux_no_group:R.string.ux_no_match,groupTitle));
+                else empty.setText(hint);
+                adapter.notifyDataSetChanged();
+                if(restoredIndex>=0 && !shown.isEmpty()){
+                    list.setSelectionFromTop(Math.min(restoredIndex,shown.size()-1),restoredOffset);
+                    restoredIndex=-1;
+                }
+                if(restoring && grouped){
+                    restoring=false;
+                    list.setSelectionFromTop(Math.min(returnPosition,Math.max(0,shown.size()-1)),returnOffset);
+                }
+            });
         });
-        empty.setText(songs.isEmpty()?R.string.music_empty:R.string.music_clear);
-        adapter.notifyDataSetChanged();
     }
-    private String order(Card c){return (mode==4?c.channel:mode==5?c.album:"")+" "+c.title;}
+    private String collection(Card card,int tab){
+        String key=tab==4?card.channel:card.album;
+        String label=key==null || key.trim().isEmpty()?host.getString(R.string.music_unknown):key.trim();
+        return tab==5?label+"\u0000"+card.channel.trim():label;
+    }
     private void play(Card c,boolean shuffle){
         if(!scope.equals(DownloadLibraries.current(host)) || !shown.contains(c))return;
         ArrayList<String> keys=new ArrayList<>();
@@ -203,6 +345,57 @@ final class MusicPage extends LinearLayout {
                 .putExtra("file",keys.get(index)).putExtra("queueIndex",index)
                 .putExtra("shuffleQueue",shuffle),keys,shuffle?original:null));
     }
+    private void chooseSort(){
+            new AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.ux_sort)
+                    .setSingleChoiceItems(host.getString(R.string.ux_order).split(","),sort,(d,i)->{
+                        sort=i;
+                        host.getSharedPreferences("tablet_ui",0).edit().putInt("musicSort."+scope,i).apply();
+                        filter();listTop();d.dismiss();
+                    }).show();
+    }
+
+    private void layoutGrid(){
+        int width=list.getWidth()>0?list.getWidth():Math.max(0,getWidth()-dp(24));
+        boolean landscape=getWidth()>getHeight();
+        list.setHorizontalSpacing(dp(landscape?14:8));
+        list.setVerticalSpacing(grid?dp(12):0);
+        list.setNumColumns(grid?Math.max(1,width/dp(landscape?142:154)):1);
+    }
+
+    private int restoredIndex=-1,restoredOffset;
+    android.os.Bundle snapshot(){
+        android.os.Bundle b=new android.os.Bundle();
+        b.putString("owner",LocalHistory.owner(host));
+        b.putString("scope",scope);
+        b.putInt("mode",mode);
+        b.putString("group",group);
+        b.putString("title",groupTitle);
+        b.putBoolean("search",search.getVisibility()==VISIBLE);
+        b.putString("query",search.getText().toString());
+        b.putString("previous",previousQuery);
+        b.putBoolean("previousSearch",previousSearch);
+        b.putInt("returnPosition",returnPosition);
+        b.putInt("returnOffset",returnOffset);
+        b.putInt("index",list.getFirstVisiblePosition());
+        b.putInt("offset",list.getChildCount()==0?0:list.getChildAt(0).getTop());
+        return b;
+    }
+    void restore(android.os.Bundle b){
+        if(!scope.equals(b.getString("scope")) || !LocalHistory.owner(host).equals(b.getString("owner")))return;
+        mode=b.getInt("mode");
+        group=b.getString("group");groupTitle=b.getString("title");
+        previousQuery=b.getString("previous","");
+        previousSearch=b.getBoolean("previousSearch");
+        returnPosition=b.getInt("returnPosition");returnOffset=b.getInt("returnOffset");
+        restoredIndex=b.getInt("index");restoredOffset=b.getInt("offset");
+        if(b.getBoolean("search")){
+            title.setVisibility(GONE);search.setVisibility(VISIBLE);searchIcon(true);
+            searchButton.setContentDescription(host.getString(R.string.tablet_close));
+            search.setText(b.getString("query",""));
+            search.setSelection(search.length());
+        }
+    }
+
     private void menu(){
         LinearLayout bar=(LinearLayout)getChildAt(0);
         PopupMenu m=new PopupMenu(host,bar.getChildAt(bar.getChildCount()-1));
@@ -213,15 +406,91 @@ final class MusicPage extends LinearLayout {
                         .setOnMenuItemClickListener(item->{filter.performClick();return true;});
             }
         }
+        if(!overview)m.getMenu().add(R.string.ux_sort).setOnMenuItemClickListener(item->{
+            chooseSort();
+            return true;
+        });
         if(ListeningQueue.available(host))m.getMenu().add(R.string.music_resume).setOnMenuItemClickListener(i->{ListeningQueue.resume(host);return true;});
-        if(!shown.isEmpty())for(boolean shuffle:new boolean[]{false,true})
+        if(!overview && !shown.isEmpty())for(boolean shuffle:new boolean[]{false,true})
             m.getMenu().add(shuffle?R.string.audio_shuffle:R.string.music_play_all).setOnMenuItemClickListener(i->{
                 if(!shown.isEmpty())play(shown.get(0),shuffle);return true;});
         m.getMenu().add(R.string.music_crossfade).setOnMenuItemClickListener(i->{AudioLibrary.fadeSettings(host);return true;});
+        m.getMenu().add(R.string.music_import).setOnMenuItemClickListener(i->{LocalAudioImport.choose(host);return true;});
+        String exported=AudioExportWorker.lastResult(host);
+        if(exported!=null)m.getMenu().add(R.string.ux_export_report).setOnMenuItemClickListener(i->{
+            new AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.ux_export_report)
+                    .setMessage(exported).setPositiveButton(android.R.string.ok,null).show();
+            return true;
+        });
+        String report=LocalAudioImport.report(host);
+        if(report!=null)m.getMenu().add(R.string.ux_report).setOnMenuItemClickListener(i->{
+            AlertDialog dialog=new AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.ux_report).setView(reportView(report))
+                    .setPositiveButton(android.R.string.ok,null).create();
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            dialog.show();
+            return true;
+        });
         m.getMenu().add(R.string.music_storage).setOnMenuItemClickListener(i->{DownloadRemoval.storage(host);return true;});
         m.show();
     }
-    private final BaseAdapter adapter=new BaseAdapter(){
+    View reportView(String report){
+        LinearLayout body=new LinearLayout(host);
+        body.setOrientation(VERTICAL);
+        body.setFocusableInTouchMode(true);
+        body.requestFocus();
+        body.setPadding(dp(16),0,dp(16),0);
+        String[] lines=report.split("\n");
+        TextView summary=label(15);
+        summary.setMaxLines(5);
+        summary.setText(lines[0]);
+        body.addView(summary);
+        if(lines.length<=1)return body;
+        EditText filter=new EditText(host);
+        filter.setSingleLine();
+        filter.setHint(R.string.ux_report_search);
+        body.addView(filter);
+        TextView noMatches=label(15);
+        noMatches.setText(R.string.ux_empty_filter);
+        noMatches.setGravity(Gravity.CENTER);
+        body.addView(noMatches,-1,-2);
+        ListView rows=new ListView(host){
+            @Override protected void onMeasure(int width,int height){
+                int max=getResources().getDisplayMetrics().heightPixels/2;
+                if(MeasureSpec.getMode(height)!=MeasureSpec.UNSPECIFIED)max=Math.min(max,MeasureSpec.getSize(height));
+                super.onMeasure(width,MeasureSpec.makeMeasureSpec(max,MeasureSpec.AT_MOST));
+            }
+        };
+        rows.setEmptyView(noMatches);
+        ArrayAdapter<String> entries=new ArrayAdapter<>(host,android.R.layout.simple_list_item_1,new ArrayList<>());
+        rows.setAdapter(entries);
+        body.addView(rows,new LayoutParams(-1,-2));
+        filter.setOnFocusChangeListener((view,focused)->summary.setVisibility(focused && getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE?GONE:VISIBLE));
+        filter.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){}
+            public void afterTextChanged(android.text.Editable s){
+                String term=s.toString().trim().toLowerCase(Locale.ROOT);
+                entries.setNotifyOnChange(false);
+                entries.clear();
+                for(int i=1;i<lines.length;i++)
+                    if(!lines[i].isEmpty() && lines[i].toLowerCase(Locale.ROOT).contains(term))entries.add(lines[i]);
+                entries.notifyDataSetChanged();
+                rows.setSelection(0);
+            }
+        });
+        filter.setText("");
+        return body;
+    }
+    private final BaseAdapter adapter=new SongsAdapter();
+    private final class SongsAdapter extends BaseAdapter implements SectionIndexer {
+        public Object[] getSections(){return letters.toArray();}
+        public int getPositionForSection(int section){
+            return starts.isEmpty()?0:starts.get(Math.max(0,Math.min(section,starts.size()-1)));
+        }
+        public int getSectionForPosition(int position){
+            int i=Collections.binarySearch(starts,position);
+            return i<0?Math.max(0,-i-2):i;
+        }
         public int getCount(){return shown.size();}
         public Card getItem(int i){return shown.get(i);}
         public long getItemId(int i){return i;}
@@ -235,22 +504,50 @@ final class MusicPage extends LinearLayout {
                 row.addView(new ImageView(host),dp(52),dp(52));
                 LinearLayout lines=new LinearLayout(host);
                 lines.setOrientation(VERTICAL);
+                lines.addView(label(13),-1,-2);
                 lines.addView(label(16),-1,-2);
                 lines.addView(label(13),-1,-2);
                 row.addView(lines,new LayoutParams(0,-2,1));
                 action(row,"⋮",()->{});
             }
             ImageView image=(ImageView)row.getChildAt(0);
+            row.setOrientation(grid?VERTICAL:HORIZONTAL);
+            int side=grid?Math.max(dp(112),list.getColumnWidth()-dp(8)):dp(52);
+            image.setLayoutParams(new LayoutParams(grid?-1:side,side));
             image.setVisibility(split?GONE:VISIBLE);
-            Glide.with(image).load(c.thumbnail).centerCrop().error(MusicArtwork.placeholder(host,c.channel,c.title)).into(image);
+            Glide.with(image).load(c.thumbnail).signature(new com.bumptech.glide.signature.ObjectKey(c.thumbnail.lastModified())).centerCrop().error(MusicArtwork.placeholder(host,c.channel,c.title)).into(image);
             LinearLayout lines=(LinearLayout)row.getChildAt(1);
-            ((TextView)lines.getChildAt(0)).setText(c.title);
-            TextView meta=(TextView)lines.getChildAt(1);
+            lines.setLayoutParams(grid?new LayoutParams(-1,-2):new LayoutParams(0,-2,1));
+            TextView section=(TextView)lines.getChildAt(0);
+            boolean albumStart=!overview && displayMode==4 && sort==0 && (i==0 || !shown.get(i-1).album.equals(c.album));
+            section.setVisibility(albumStart?VISIBLE:GONE);
+            if(albumStart){
+                section.setText(collection(c,5).split("\u0000")[0]);
+                section.setTextColor(colors.accent);
+            }
+            ((TextView)lines.getChildAt(1)).setText(c.title);
+            TextView meta=(TextView)lines.getChildAt(2);
             meta.setVisibility(split?GONE:VISIBLE);
             meta.setTextColor(colors.muted);
-            meta.setText(c.channel+(c.album.isEmpty()?"":" · "+c.album));
-            row.setOnClickListener(v->{hideKeyboard();play(c,false);});
+            meta.setText(c.channel+(displayMode==4 && sort==0 || c.album.isEmpty()?"":" · "+c.album));
             View more=row.getChildAt(2);
+            more.setVisibility(overview?GONE:VISIBLE);
+            if(overview){
+                String key=collection(c,displayMode);
+                String caption=grid?key.substring(0,key.indexOf(0)):key;
+                ((TextView)lines.getChildAt(1)).setText(caption);
+                int count=counts.containsKey(key)?counts.get(key):0;
+                String tracks=count==1?host.getString(R.string.ux_single):host.getString(R.string.ux_tracks,count);
+                meta.setText((grid && !c.channel.isEmpty()?c.channel+" · ":"")+tracks);
+                row.setOnClickListener(v->{
+                    returnPosition=list.getFirstVisiblePosition();
+                    returnOffset=list.getChildCount()==0?0:list.getChildAt(0).getTop();
+                    previousSearch=search.getVisibility()==VISIBLE;
+                    previousQuery=search.getText().toString();
+                    if(previousSearch)searchToggle();
+                    group=key;groupTitle=caption;filter();listTop();
+                });
+            }else row.setOnClickListener(v->{hideKeyboard();play(c,false);});
             more.setContentDescription(host.getString(R.string.music_options)+" "+c.title);
             more.setOnClickListener(v->DownloadCardPresenter.showActions(host,c));
             return row;

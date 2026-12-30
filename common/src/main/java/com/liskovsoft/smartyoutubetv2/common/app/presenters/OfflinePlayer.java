@@ -28,7 +28,48 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     private static java.lang.ref.WeakReference<OfflinePlayer> active=new java.lang.ref.WeakReference<>(null);
     public static Class<? extends Activity> browser;
     private String account;
-    private boolean minimized,counted;
+    private boolean minimized,counted,recent;
+    private long heard,started;
+    private final Runnable countPlay=()->updateListening(false);
+    private void updateListening(boolean playing){
+        timer.removeCallbacks(countPlay);
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(started!=0)heard+=now-started;
+        started=0;
+        if(!audioDownload || counted || restricted() || !LocalHistory.allowed(this))return;
+        long remaining=AudioLibrary.threshold(player.getDuration())-heard;
+        if(remaining<=0){
+            counted=true;
+            AudioLibrary.listened(this,name);
+        }else if(playing){
+            if(!recent){recent=true;AudioLibrary.recent(this,name);}
+            started=now;
+            timer.postDelayed(countPlay,remaining);
+        }
+    }
+    interface CarPlayback { long pauseForPhone(String key); }
+    static java.lang.ref.WeakReference<CarPlayback> car=new java.lang.ref.WeakReference<>(null);
+
+    static long resumeAfterHandoff(android.content.SharedPreferences prefs,String file,long live){
+        if(live>=0 || file==null)return live;
+        if(prefs.getLong(file+".completed",0)>0)return 0;
+        return prefs.getInt(file+".position",prefs.contains(file+".playedAt")?0:-1);
+    }
+
+    static long handOff(String key){
+        OfflinePlayer host=active.get();
+        if(host==null || host.player==null || host.isFinishing())return -1;
+        boolean matching=key!=null && key.equals(host.name) && !host.restricted()
+                && LocalHistory.allowed(host) && !host.handedOff;
+        long position=matching?host.player.getCurrentPosition():-1;
+        host.player.setPlayWhenReady(false);
+        host.resume=false;
+        if(!host.handedOff)host.save();
+        host.handedOff=true;
+        if(host.session!=null)PlaybackNotice.detach(host,host.session);
+        if(host.minimized)host.finish();
+        return position;
+    }
     public static OfflinePlayer mini() {
         OfflinePlayer host=active.get();
         if (host==null || !host.minimized || host.isFinishing() || host.player==null) return null;
@@ -40,24 +81,42 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         return host;
     }
     public String nowPlaying() { return item.title+(channel.isEmpty() ? "" : " · "+channel); }
+    private boolean showQueue;
+    public File artwork(){return currentCover;}
+    public void expandQueue(Activity parent){showQueue=true;expand(parent);}
+    @Override protected void onResume(){
+        super.onResume();
+        if(showQueue && player!=null){showQueue=false;queueMenu();}
+    }
     public void expand(Activity parent) {
         parent.startActivity(new android.content.Intent(parent,OfflinePlayer.class)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT).putExtras(getIntent()));
     }
     void minimize() {
-        if (browser==null || restricted() || session==null || !getSharedPreferences("tablet_ui",0).getBoolean("offlineBackground",true)) {
-            finish();
+        if(browser==null || restricted() || session==null){
+            new AlertDialog.Builder(this,R.style.TabletDialog).setMessage(R.string.music_no_mini)
+                    .setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.tablet_close,(d,i)->finish()).show();
+            return;
+        }
+        android.content.SharedPreferences prefs=getSharedPreferences("tablet_ui",0);
+        if(!prefs.getBoolean("offlineBackground",true)){
+            new AlertDialog.Builder(this,R.style.TabletDialog).setMessage(R.string.music_background_prompt)
+                    .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok,(d,i)->{
+                        prefs.edit().putBoolean("offlineBackground",true).apply();
+                        minimize();
+                    }).show();
             return;
         }
         minimized=true;
         startActivity(new android.content.Intent(this,browser).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
     }
-    private boolean keptInBackground;
+    private boolean keptInBackground,handedOff;
     private boolean listeningForLock;
     private final android.content.BroadcastReceiver screen=new android.content.BroadcastReceiver() {
         @Override public void onReceive(android.content.Context c,android.content.Intent intent) {
-            if (player!=null && android.content.Intent.ACTION_SCREEN_OFF.equals(intent.getAction())
-                    && !getSharedPreferences("tablet_ui",0).getBoolean("offlineLock",true)) {
+            if (player!=null && (android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction()) ||
+                    android.content.Intent.ACTION_SCREEN_OFF.equals(intent.getAction())
+                    && !getSharedPreferences("tablet_ui",0).getBoolean("offlineLock",true))) {
                 player.setPlayWhenReady(false);
                 resume=false;
             }
@@ -69,9 +128,10 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         if (queueDialog==null || !queueDialog.isShowing()) return;
         queueRows.setNotifyOnChange(false);
         queueRows.clear();
-        for (int i=0;i<queue.size();i++) queueRows.add((index==i ? "▶  " : "")+queueLabel(queue.get(i)).replaceFirst("^▶  ",""));
+        for (int i=0;i<queue.size();i++) queueRows.add((index==i ? "▶  " : "")+queueLabel(queue.get(i)));
         queueRows.notifyDataSetChanged();
-        queueDialog.getListView().setSelection(index);
+        android.widget.ListView rows=queueDialog.getListView();
+        rows.post(()->rows.setSelectionFromTop(index,rows.getHeight()/3));
     }
     private TabletTransport toolbar;
     private Video item;
@@ -127,6 +187,10 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
             if(!LocalHistory.owner(this).equals(state.getString("account")) ||
                     !DownloadLibraries.current(this).equals(state.getString("library"))){finish();return;}
             counted=state.getBoolean("counted");
+            recent=state.getBoolean("recent");
+            heard=state.getLong("heard");
+            getIntent().putExtra("shuffleAnchor",state.getInt("shuffleAnchor",0));
+            if(state.containsKey("playlistSpeed"))getIntent().putExtra("playlistSpeed",state.getFloat("playlistSpeed"));
             getIntent().putExtra("originalToken",state.getString("originalToken"))
                     .putExtra("shuffleQueue",state.getBoolean("shuffleQueue")).putExtra("repeatQueue",state.getBoolean("repeatQueue"));
             getIntent().putExtra("queueToken",state.getString("queueToken"));
@@ -159,6 +223,8 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
             old.player.setPlayWhenReady(false);
             old.finish();
         }
+        CarPlayback carPlayer=car.get();
+        long carPosition=carPlayer==null?-1:carPlayer.pauseForPhone(restricted()?null:name);
         active=new java.lang.ref.WeakReference<>(this);
         OfflineVideos.playing(this,name);
         FrameLayout root = new FrameLayout(this);
@@ -170,7 +236,10 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         immersive();
         selector = new com.google.android.exoplayer2.trackselection.DefaultTrackSelector();
         player = ExoPlayerFactory.newSimpleInstance(this,selector);
-        registerReceiver(screen,new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF));
+        android.content.IntentFilter routes=new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF);
+        routes.addAction(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(screen,routes,android.content.Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(screen,routes);
         listeningForLock=true;
         player.setAudioAttributes(com.google.android.exoplayer2.audio.AudioAttributes.DEFAULT, true);
         video.setPlayer(player);
@@ -197,7 +266,12 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         video.setOnTouchListener((v,e) -> {gestures.onTouchEvent(e);return true;});
         events=new Player.EventListener() {
             @Override public void onPositionDiscontinuity(int reason){
-                if(reason==Player.DISCONTINUITY_REASON_SEEK){cancelFade();scheduleFade();}
+                if(reason==Player.DISCONTINUITY_REASON_SEEK){
+                    if(player.getCurrentPosition()==0 && name!=null && !handedOff && !restricted())restarted(watchState,name);
+                    cancelFade();scheduleFade();
+                }
+                if(reason==Player.DISCONTINUITY_REASON_PERIOD_TRANSITION && continuous!=null &&
+                        player.getCurrentWindowIndex()>0)advanceContinuous();
             }
             @Override public void onPlaybackSuppressionReasonChanged(int reason){
                 scheduleFade();
@@ -206,15 +280,21 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
                 cancelFade();
                 ViewingLimits.state(OfflinePlayer.this,player,false);
                 String broken = name;
+                String skippedTitle=item.title;
                 video.post(() -> {
                     if (player == null || isFinishing() || !broken.equals(name) || player.getPlaybackError() != error) return;
                     failedFiles.add(broken);
                     if (move(1) || restartQueue()) {
-                        Toast.makeText(OfflinePlayer.this,getString(R.string.touch_skip_missing,1),Toast.LENGTH_SHORT).show();
+                        Toast.makeText(OfflinePlayer.this,getString(R.string.music_skipped,skippedTitle),Toast.LENGTH_SHORT).show();
                     } else fail();
                 });
             }
             @Override public void onPlayerStateChanged(boolean playing, int value) {
+                if(playing && value==Player.STATE_READY && handedOff){
+                    handedOff=false;
+                    if(session!=null)PlaybackNotice.attach(OfflinePlayer.this,session,connector);
+                }
+                updateListening(playing && value==Player.STATE_READY);
                 timer.removeCallbacks(checkpoint);
                 if(playing && value==Player.STATE_READY)timer.postDelayed(checkpoint,15000);
                 else if(!playing && value==Player.STATE_READY && active.get()==OfflinePlayer.this && !restricted())
@@ -224,10 +304,6 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
                 if (toolbar.isShown() || !playing && value == Player.STATE_READY) reveal();
                 video.setKeepScreenOn(!audioDownload && playing && value != Player.STATE_ENDED);
                 if (playing && value == Player.STATE_READY) {
-                    if (audioDownload && !counted && !restricted() && LocalHistory.allowed(OfflinePlayer.this)) {
-                        counted=true;
-                        AudioLibrary.listened(OfflinePlayer.this,name);
-                    }
                     stats.start(OfflinePlayer.this,restricted());
                     LocalHistory.record(OfflinePlayer.this,DownloadKey.source(name),
                             getSharedPreferences("offline",0).getString(name,name),restricted());
@@ -284,6 +360,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
                     && getSharedPreferences("tablet_ui",0).getBoolean("restartSongs",false) && !AudioLibrary.spoken(this,name);
             if (!restart && latest != null && (latest.durationMs <= 0 || latest.positionMs < latest.durationMs-1500)) position = latest.positionMs;
         }
+        if(carPosition>=0 && state==null && !getIntent().hasExtra("startMs"))position=carPosition;
         if (state != null) {
             resume = state.getBoolean("resume",true);
             position = state.getInt("position",(int)position);
@@ -317,10 +394,12 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         if (isFinishing()) return false;
         int target = adjacent(direction);
         if (target < 0) return false;
-        return playAt(target);
+        int skipped=Math.abs(target-index)-1;
+        if(skipped>0)Toast.makeText(this,getString(R.string.ux_skipped,skipped),Toast.LENGTH_SHORT).show();
+        return playAt(target,completed || player.getPlayWhenReady());
     }
 
-    private boolean playAt(int target) {
+    private boolean playAt(int target,boolean play) {
         if (!accessible() || target < 0 || target >= queue.size() || isFinishing()) return false;
         String next = queue.get(target);
         if (!DownloadKey.validFile(next) || !DownloadLibraries.visible(this,next,library)
@@ -328,6 +407,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         File file = DownloadStorage.file(this,next);
         boolean handoff=completed && preview!=null && next.equals(previewKey) &&
                 preview.getPlayWhenReady() && preview.getPlaybackState()==Player.STATE_READY;
+        updateListening(false);
         if(!handoff)cancelFade();
         save();
         stats.stop(this,restricted(),false);
@@ -358,12 +438,76 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
             events.onPlayerStateChanged(player.getPlayWhenReady(),player.getPlaybackState());
         }else prepareItem(file,null,0);
         updateQueueDialog();
-        player.setPlayWhenReady(true);
+        player.setPlayWhenReady(play);
         return true;
 
     }
 
     private Player.EventListener events;
+    private ConcatenatingMediaSource continuous;
+    private int bufferedIndex=-1;
+
+    private boolean continuousEnabled(){
+        return audioDownload && !restricted() && !stopAfterTrack && queue.size()>1 &&
+                getSharedPreferences("tablet_ui",0).getBoolean("gapless",false) &&
+                watchState.getInt("fadeMs",0)==0 && getSpeed()==1f;
+    }
+
+    // One following window lets ExoPlayer keep its audio sink open across compatible tracks.
+    private int following(){
+        int next=adjacent(1);
+        if(next>=0 || !repeating() || !accessible())return next;
+        for(int i=0;i<queue.size();i++){
+            String key=queue.get(i);
+            if(!failedFiles.contains(key) && ListeningQueue.playable(this,key))return i;
+        }
+        return -1;
+    }
+
+    String upcoming(){
+        int next=stopAfterTrack?-1:following();
+        return next<0?"":getString(R.string.ux_next,queueLabel(queue.get(next)));
+    }
+
+    private void updateContinuous(){
+        if(continuous==null)return;
+        int target=continuousEnabled()?following():-1;
+        if(target>=0 && (!getSharedPreferences("offline",0).getBoolean(queue.get(target)+".audioOnly",false)
+                || AudioLibrary.spoken(this,queue.get(target)) || AudioLibrary.spoken(this,name)))target=-1;
+        if(continuous.getSize()>1)continuous.removeMediaSource(1);
+        bufferedIndex=target;
+        if(target<0)return;
+        File file=DownloadStorage.file(this,queue.get(target));
+        continuous.addMediaSource(new ProgressiveMediaSource.Factory(new DefaultDataSourceFactory(this,"SmartTube"))
+                .createMediaSource(Uri.fromFile(file)));
+    }
+
+    private void advanceContinuous(){
+        int next=bufferedIndex;
+        if(next<0 || next!=following() || stopAfterTrack || restricted() || !ViewingLimits.canStart(this)){
+            player.setPlayWhenReady(false);
+            finish();
+            return;
+        }
+        updateListening(false);
+        stats.stop(this,false,true);
+        watchState.edit().putLong(name+".playedAt",System.currentTimeMillis()).remove(name+".position")
+                .putLong(name+".completed",System.currentTimeMillis()).apply();
+        index=next;
+        name=queue.get(next);
+        getIntent().putExtra("file",name).putExtra("queueIndex",index).removeExtra("startMs");
+        OfflineVideos.playing(this,name);
+        continuous.removeMediaSource(0);
+        prepareItem(DownloadStorage.file(this,name),null,0,true);
+        updateContinuous();
+        updateQueueDialog();
+        if(session!=null){
+            PlaybackNotice.updateReopen(this,session);
+            connector.invalidateMediaSessionMetadata();
+            connector.invalidateMediaSessionPlaybackState();
+        }
+        events.onPlayerStateChanged(player.getPlayWhenReady(),player.getPlaybackState());
+    }
     private SimpleExoPlayer preview;
     private String previewKey;
     private com.google.android.exoplayer2.trackselection.DefaultTrackSelector previewSelector;
@@ -391,7 +535,9 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     }
     private void scheduleFade(){
         timer.removeCallbacks(fadeTick);
-        if(audioDownload && running() && queue.size()>1 && watchState.getInt("fadeMs",0)>0)timer.post(fadeTick);
+        if(audioDownload && running() && queue.size()>1 && watchState.getInt("fadeMs",0)>0 &&
+                !((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).isLowRamDevice() &&
+                !((android.os.PowerManager)getSystemService(POWER_SERVICE)).isPowerSaveMode())timer.post(fadeTick);
         else cancelFade();
     }
     static float gain(long remaining,int duration){
@@ -403,7 +549,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         long left=player.getDuration()-player.getCurrentPosition();
         if(ms<=0 || left<0 || left>ms+1200 || player.getDuration()<2L*ms){
             cancelFade();
-            if(ms>0)timer.postDelayed(fadeTick,1000);
+            if(ms>0 && player.getDuration()>=2L*ms)timer.postDelayed(fadeTick,Math.max(100,left-ms-1100));
             return;
         }
         int target=adjacent(1);
@@ -437,7 +583,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     }
 
     private void prepareItem(File file, Bundle state, long position,boolean prepared) {
-        if(state==null)counted=false;
+        if(state==null){counted=false;recent=false;heard=started=0;}
         item = new Video();
         languages.clear();
         captions = false;
@@ -464,7 +610,8 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         }
         audioDownload = getSharedPreferences("offline",0).getBoolean(name+".audioOnly",false);
         if (state==null) {
-            setSpeed(getIntent().getFloatExtra("speed",watchState.getFloat(speedKey(),1f)));
+            float listSpeed=getIntent().getFloatExtra("playlistSpeed",0);
+            setSpeed(getIntent().getFloatExtra("speed",listSpeed>0?listSpeed:watchState.getFloat(speedKey(),1f)));
             getIntent().removeExtra("speed");
         }
         video.setVisibility(audioDownload ? View.INVISIBLE : View.VISIBLE);
@@ -483,7 +630,9 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         toolbar.queueChanged();
         if (!audioDownload && !pip()) reveal();
         if(!prepared){
-            player.prepare(media,true,true);
+            continuous=continuousEnabled()?new ConcatenatingMediaSource(media):null;
+            updateContinuous();
+            player.prepare(continuous==null?media:continuous,true,true);
             if (position > 0) player.seekTo(position);
         }
         if (!restricted()) ListeningQueue.remember(this,getIntent(),name,index,position);
@@ -493,7 +642,11 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     private void bindArtwork(MusicTags tags){
         currentCover=MusicArtwork.file(this,DownloadStorage.file(this,name));
         android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();
-        options.inSampleSize=2;
+        options.inJustDecodeBounds=true;
+        android.graphics.BitmapFactory.decodeFile(currentCover.getPath(),options);
+        options.inJustDecodeBounds=false;
+        options.inSampleSize=1;
+        while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>1024)options.inSampleSize*=2;
         android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeFile(currentCover.getPath(),options);
         music.bind(name,bitmap==null ? MusicArtwork.placeholder(this,tags.artist,tags.title)
                 : new android.graphics.drawable.BitmapDrawable(getResources(),bitmap),tags);
@@ -525,7 +678,16 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     @Override public void setPositionMs(long position) { player.seekTo(position); }
     @Override public float getSpeed() { return player.getPlaybackParameters().speed; }
     @Override public boolean getPlayWhenReady() { return player.getPlayWhenReady(); }
-    @Override public void setPlayWhenReady(boolean play) { player.setPlayWhenReady(play); }
+    @Override public void setPlayWhenReady(boolean play) {
+        CarPlayback carPlayer=car.get();
+        if(play && carPlayer!=null && !player.getPlayWhenReady()){
+            long position=carPlayer.pauseForPhone(restricted()?null:name);
+            if(handedOff && !restricted() && LocalHistory.allowed(this))
+                position=resumeAfterHandoff(watchState,name,position);
+            if(position>=0 && player.isCurrentWindowSeekable())player.seekTo(position);
+        }
+        player.setPlayWhenReady(play);
+    }
     @Override public boolean isOverlayShown() { return toolbar.isShown(); }
     @Override public void touchActivity() {
         toolbar.removeCallbacks(hide);
@@ -580,7 +742,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         if (player!=null && event.isCtrlPressed() && event.getAction()==KeyEvent.ACTION_DOWN) {
             switch (event.getKeyCode()) {
                 case KeyEvent.KEYCODE_K:
-                    if (event.getRepeatCount()==0) player.setPlayWhenReady(!player.getPlayWhenReady());
+                    if (event.getRepeatCount()==0) setPlayWhenReady(!player.getPlayWhenReady());
                     return true;
                 case KeyEvent.KEYCODE_J:
                 case KeyEvent.KEYCODE_L:
@@ -596,10 +758,26 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         float[] values = {.5f,.75f,1f,1.25f,1.5f,1.75f,2f};
         String[] labels = new String[values.length];
         for (int i=0;i<values.length;i++) labels[i] = values[i]+"×";
-        new AlertDialog.Builder(this).setTitle(R.string.video_speed).setItems(labels,(d,i) -> {
-            setSpeed(values[i]);
-            if (!restricted()) watchState.edit().putFloat(speedKey(),values[i]).apply();
+        new AlertDialog.Builder(this).setTitle(R.string.ux_speed)
+                .setNeutralButton(R.string.ux_reset,(dialog,which)->{
+                    applySpeed(1f);
+                }).setItems(labels,(d,i) -> {
+            applySpeed(values[i]);
         }).show();
+    }
+
+    private void applySpeed(float speed){
+        if(!queue.isEmpty() || getIntent().hasExtra("playlistSpeed"))getIntent().putExtra("playlistSpeed",speed);
+        setSpeed(speed);
+        updateContinuous();
+        if(!restricted()){
+            String playlist=getIntent().getStringExtra("offlinePlaylist");
+            if(playlist!=null)PlaylistSync.setSpeed(this,playlist,speed);
+            else watchState.edit().putFloat(speedKey(),speed).apply();
+            ListeningQueue.remember(this,getIntent(),name,index,player.getCurrentPosition());
+        }
+        if(session!=null)PlaybackNotice.updateReopen(this,session);
+        music.refresh();
     }
 
     private String speedKey() {
@@ -621,7 +799,8 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     private void syncQueue() {
         cancelFade();
         scheduleFade();
-        index = queue.indexOf(name);
+        if(index<0 || index>=queue.size() || !name.equals(queue.get(index)))index=queue.indexOf(name);
+        updateContinuous();
         getIntent().putExtra("queueIndex",index).putExtra("queueToken",ListeningQueue.store(this,queue,restricted()));
         updateQueueDialog();
         if (!restricted()) ListeningQueue.remember(this,getIntent(),name,index,player.getCurrentPosition());
@@ -642,12 +821,17 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         if (queue.size()<2) { queueMenu(); return; }
         if (!shuffled()) {
             getIntent().putExtra("originalToken",ListeningQueue.store(this,queue,restricted()));
+            getIntent().putExtra("shuffleAnchor",ListeningQueue.occurrence(queue,index));
             queue.remove(index);
             java.util.Collections.shuffle(queue);
             queue.add(0,name);
+            index=0;
         } else {
             java.util.ArrayList<String> original = ListeningQueue.read(this,getIntent().getStringExtra("originalToken"));
-            if (!original.isEmpty()) queue = new java.util.ArrayList<>(original);
+            if (!original.isEmpty()){
+                index=ListeningQueue.originalIndex(queue,index,original,getIntent().getIntExtra("shuffleAnchor",0));
+                queue = original;
+            }
         }
         getIntent().putExtra("shuffleQueue",!shuffled());
         syncQueue();
@@ -663,6 +847,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
                 .setItems(labels,(d,i) -> {
                     timer.removeCallbacks(sleep);
                     stopAfterTrack = i==1;
+                    updateContinuous();
                     scheduleFade();
                     sleepAt = i>1 ? android.os.SystemClock.elapsedRealtime()+minutes[i]*60000L : 0;
                     if (sleepAt>0) timer.postDelayed(sleep,minutes[i]*60000L);
@@ -691,8 +876,8 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     }
 
     private String queueLabel(String key) {
-        if (!DownloadKey.validFile(key) || !DownloadLibraries.visible(this,key,library)) return getString(R.string.tablet_unavailable);
-        return (name.equals(key) ? "▶  " : "") + (getSharedPreferences("offline",0).getBoolean(key+".audioOnly",false)
+        if (!ListeningQueue.playable(this,key)) return getString(R.string.tablet_unavailable);
+        return (getSharedPreferences("offline",0).getBoolean(key+".audioOnly",false)
                 ? AudioLibrary.tags(this,key).title : getSharedPreferences("offline",0).getString(key,key));
     }
 
@@ -725,22 +910,28 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         queueRows=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1);
         queueRows.setNotifyOnChange(false);
         queueDialog=new AlertDialog.Builder(this,R.style.TabletDialog).setTitle(R.string.action_playback_queue)
-                .setPositiveButton(R.string.pad_edit_queue,(dialog,which)-> {
+                .setPositiveButton(R.string.ux_drag,(dialog,which)-> {
                     String current=name;
                     if (!accessible()) return;
-                    new OrderEditor<>(this,queue,this::queueLabel,true).show(this,R.string.pad_edit_queue,edited -> {
-                        if (!accessible() || !current.equals(name) || !edited.contains(current)) {
+                    java.util.ArrayList<String> original=new java.util.ArrayList<>(queue);
+                    int currentIndex=index;
+                    java.util.ArrayList<Integer> positions=new java.util.ArrayList<>();
+                    for(int i=0;i<original.size();i++)positions.add(i);
+                    new OrderEditor<>(this,positions,i->(i==currentIndex?"▶  ":"")+queueLabel(original.get(i)),true).show(this,R.string.pad_edit_queue,edited -> {
+                        if (!accessible() || !current.equals(name) || index!=currentIndex || !original.equals(queue) || !edited.contains(currentIndex)) {
                             Toast.makeText(this,R.string.pad_queue_changed,Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        queue = new java.util.ArrayList<>(edited);
+                        queue = new java.util.ArrayList<>();
+                        for(int pos:edited)queue.add(original.get(pos));
+                        index=edited.indexOf(currentIndex);
                         getIntent().putExtra("shuffleQueue",false).removeExtra("originalToken");
                         syncQueue();
                     },null);
                 })
                 .setNeutralButton(R.string.music_add,(dialog,which)->addTrack())
                 .setAdapter(queueRows,(d,i) -> {
-                    if (i!=index && !playAt(i)) Toast.makeText(this,R.string.tablet_unavailable,Toast.LENGTH_SHORT).show();
+                    if (i!=index && !playAt(i,true)) Toast.makeText(this,R.string.tablet_unavailable,Toast.LENGTH_SHORT).show();
                 }).show();
         updateQueueDialog();
     }
@@ -759,19 +950,25 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         else { immersive(); reveal(); }
     }
 
+    static void restarted(android.content.SharedPreferences prefs,String file){
+        prefs.edit().remove(file+".completed").putInt(file+".position",0)
+                .putLong(file+".playedAt",System.currentTimeMillis()).apply();
+    }
+
     private void save() {
-        if (completed || player == null || restricted() || player.getPlaybackState() == Player.STATE_IDLE) return;
+        if (handedOff || completed || player == null || restricted() || player.getPlaybackState() == Player.STATE_IDLE) return;
         long pos = player.getCurrentPosition();
         if (player.getDuration() > 1500 && pos >= player.getDuration() - 1500) {
             watchState.edit().putLong(name+".playedAt",System.currentTimeMillis()).remove(name+".position").apply();
             return;
         }
+        if(pos==0 && player.getPlaybackState()==Player.STATE_READY)restarted(watchState,name);
         if (pos > 0) watchState.edit().putLong(name+".durationMs",player.getDuration()).putLong(name+".playedAt",System.currentTimeMillis()).putInt(name+".position",(int)pos)
                 .remove(name+".completed").apply();
     }
 
     @Override protected void onPause() {
-        if (player!=null && !restricted() && active.get()==this) ListeningQueue.remember(this,getIntent(),name,index,completed ? 0 : player.getCurrentPosition());
+        if (!handedOff && player!=null && !restricted() && active.get()==this) ListeningQueue.remember(this,getIntent(),name,index,completed ? 0 : player.getCurrentPosition());
         save();
         super.onPause();
     }
@@ -821,6 +1018,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
         }
         timer.removeCallbacks(sleep);
         timer.removeCallbacks(checkpoint);
+        timer.removeCallbacks(countPlay);
         if (toolbar != null) { toolbar.removeCallbacks(hide); toolbar.show(false,false); }
         if (player != null) {
             stats.stop(this,restricted(),false);
@@ -837,6 +1035,8 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
             state.putString("account",account);
             state.putString("library",library);
             state.putBoolean("counted",counted);
+            state.putBoolean("recent",recent);
+            state.putLong("heard",heard+(started==0?0:android.os.SystemClock.elapsedRealtime()-started));
             state.putBoolean("shuffleQueue",shuffled());
             state.putBoolean("repeatQueue",repeating());
             state.putString("originalToken",getIntent().getStringExtra("originalToken"));
@@ -846,6 +1046,8 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
             state.putInt("queueIndex",index);
             state.putInt("position",(int)player.getCurrentPosition());
             state.putBoolean("resume",player.getPlayWhenReady());
+            state.putInt("shuffleAnchor",getIntent().getIntExtra("shuffleAnchor",0));
+            state.putFloat("playlistSpeed",getIntent().getFloatExtra("playlistSpeed",0));
             state.putFloat("speed",player.getPlaybackParameters().speed);
             state.putString("requestedCaption",requestedCaption);
         }

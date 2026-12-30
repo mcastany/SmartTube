@@ -32,7 +32,8 @@ final class MusicPlayerView extends LinearLayout {
         LinearLayout top = row();
         addView(top,-1,dp(52));
         button(top,R.drawable.player_down,R.string.music_minimize,48,host::minimize);
-        quality = text(13,0xffeeeeee);
+        quality = text(16,0xffeeeeee);
+        quality.setMaxLines(2);
         top.addView(quality,new LayoutParams(0,-2,1));
         button(top,R.drawable.player_more,R.string.music_options,48,host::audioOptions);
         body = row();
@@ -99,7 +100,7 @@ final class MusicPlayerView extends LinearLayout {
         favorite=button(tools,android.R.drawable.btn_star_big_on,R.string.music_favorite,52,host::toggleFavorite);
         sleep=button(tools,android.R.drawable.ic_lock_idle_alarm,R.string.player_sleep_timer,52,host::sleepMenu);
         speed=text(15,Color.WHITE);
-        speed.setContentDescription(host.getString(R.string.video_speed));
+        speed.setContentDescription(host.getString(R.string.ux_speed));
         speed.setOnClickListener(v -> host.chooseSpeed());
         speed.setFocusable(true);
         tools.addView(speed,dp(64),dp(48));
@@ -167,7 +168,7 @@ final class MusicPlayerView extends LinearLayout {
         }
         setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,0xff111115}));
         String rate=host.getSharedPreferences("offline",0).getString(key+".audioLanguage","");
-        quality.setText(host.getString(R.string.audio_tab)+(rate.isEmpty() ? "" : "  ·  "+rate));
+        quality.setText(audioQuality=host.getString(R.string.audio_tab)+(rate.isEmpty() ? "" : "  ·  "+rate));
         updateTags(tags);
         updateNavigation();
         setVisibility(VISIBLE);
@@ -178,10 +179,13 @@ final class MusicPlayerView extends LinearLayout {
         artist.setText(tags.artist+(tags.album.isEmpty() ? "" : "  ·  "+tags.album));
     }
     void updateNavigation() {
-        previous.setVisibility(host.hasAdjacent(-1) ? VISIBLE : INVISIBLE);
-        next.setVisibility(host.hasAdjacent(1) ? VISIBLE : INVISIBLE);
+        previous.setEnabled(host.hasAdjacent(-1));
+        next.setEnabled(host.hasAdjacent(1));
+        previous.setAlpha(previous.isEnabled()?1f:.3f);
+        next.setAlpha(next.isEnabled()?1f:.3f);
     }
     private String time(long millis) { return DateUtils.formatElapsedTime(Math.max(0,millis)/1000); }
+    private CharSequence audioQuality;
     void refresh() {
         removeCallbacks(tick);
         if (getVisibility()!=VISIBLE || !host.isEngineInitialized() || getWindowVisibility()!=VISIBLE) return;
@@ -191,6 +195,8 @@ final class MusicPlayerView extends LinearLayout {
             seek.setProgress(duration>0 ? (int)(10000L*host.getPositionMs()/duration) : 0);
             elapsed.setText(time(host.getPositionMs()));
         }
+        String upcoming=duration>0 && duration-host.getPositionMs()<=10000?host.upcoming():"";
+        quality.setText(upcoming.isEmpty()?audioQuality:upcoming);
         total.setText(time(duration));
         boolean playing=host.getPlayWhenReady();
         play.setImageResource(playing ? R.drawable.player_pause : R.drawable.player_play);
@@ -204,6 +210,10 @@ final class MusicPlayerView extends LinearLayout {
         postDelayed(tick,500);
     }
     private void tint(ImageButton button,boolean enabled) {
+        if(button.isSelected()!=enabled){
+            button.setBackground(enabled?round(0xff563237,24):null);
+            button.setPadding(dp(11),dp(11),dp(11),dp(11));
+        }
         button.setSelected(enabled);
         button.setColorFilter(enabled ? ACCENT : 0xffc7c7cd);
     }

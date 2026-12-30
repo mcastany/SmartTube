@@ -1,6 +1,11 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
 import android.app.*;
+import android.content.Context;
+import android.content.SharedPreferences;
+import androidx.work.*;
+import org.json.*;
+import java.util.concurrent.TimeUnit;
 import android.text.format.Formatter;
 import android.view.Gravity;
 import android.widget.*;
@@ -58,7 +63,6 @@ public final class DownloadRemoval {
         FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
         params.bottomMargin=(int)(80*host.getResources().getDisplayMetrics().density);
         root.addView(banner,params);
-        undo.setOnClickListener(v->root.removeView(banner));
         int delay=10000;
         if(android.os.Build.VERSION.SDK_INT>=29){
             android.view.accessibility.AccessibilityManager manager=host.getSystemService(android.view.accessibility.AccessibilityManager.class);
@@ -66,19 +70,58 @@ public final class DownloadRemoval {
                     android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS |
                     android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT);
         }
-        banner.postDelayed(()->{
-            if(!banner.isAttachedToWindow())return;
+        Context app=host.getApplicationContext();
+        String id=UUID.randomUUID().toString();
+        JSONArray entries=new JSONArray();
+        for(Card c:snapshot.values())entries.put(new JSONArray().put(c.key()).put(c.category()).put(c.downloadedAt).put(c.bytes).put(c.transferId));
+        SharedPreferences store=app.getSharedPreferences("pending_removals",0);
+        store.edit().putString(id,entries.toString()).apply();
+        Data input=new Data.Builder().putString("batch",id).putString("scope",scope)
+                .putString("account",LocalHistory.owner(host)).build();
+        OneTimeWorkRequest request=new OneTimeWorkRequest.Builder(Remove.class).setInputData(input)
+                .setInitialDelay(delay,TimeUnit.MILLISECONDS).build();
+        WorkManager.getInstance(app).enqueue(request);
+        undo.setOnClickListener(v->{
+            store.edit().remove(id).apply();
+            WorkManager.getInstance(app).cancelWorkById(request.getId());
             root.removeView(banner);
-            if(host.isDestroyed() || host.isFinishing() || !scope.equals(DownloadLibraries.current(host)))return;
-            android.content.Context app=host.getApplicationContext();
-            new Thread(()->{
-                for(Object item:OfflineVideos.library(app))if(item instanceof Card){
-                    Card current=(Card)item, old=snapshot.get(current.key());
-                    if(!scope.equals(DownloadLibraries.current(app)))return;
-                    if(old!=null && old.sameVideo(current) && old.category()==current.category() &&
-                            (old.active || old.downloadedAt==current.downloadedAt && old.bytes==current.bytes))current.remove(app);
+        });
+        banner.postDelayed(()->root.removeView(banner),delay);
+    }
+
+    /** WorkManager keeps the user's confirmation alive after the screen closes. */
+    public static final class Remove extends Worker {
+        public Remove(Context c,WorkerParameters params){super(c,params);}
+        @Override public Result doWork(){
+            Context app=getApplicationContext();
+            String id=getInputData().getString("batch");
+            String scope=getInputData().getString("scope");
+            String account=getInputData().getString("account");
+            SharedPreferences store=app.getSharedPreferences("pending_removals",0);
+            try{
+                JSONArray entries=new JSONArray(store.getString(id,"[]"));
+                Map<String,JSONArray> confirmed=new HashMap<>();
+                for(int i=0;i<entries.length();i++){
+                    JSONArray entry=entries.getJSONArray(i);
+                    confirmed.put(entry.getString(0),entry);
                 }
-            },"Remove downloads").start();
-        },delay);
+                int removed=0;
+                if(!confirmed.isEmpty())for(Object item:OfflineVideos.library(app))if(item instanceof Card){
+                    if(isStopped())return Result.retry();
+                    if(!store.contains(id) || !scope.equals(DownloadLibraries.current(app)) ||
+                            !account.equals(LocalHistory.owner(app)))break;
+                    Card current=(Card)item;
+                    JSONArray entry=confirmed.get(current.key());
+                    if(entry!=null && current.removeConfirmed(app,entry.optString(4,""),entry.getInt(1),
+                            entry.getLong(2),entry.getLong(3)))removed++;
+                }
+                if(store.contains(id) && scope.equals(DownloadLibraries.current(app)) && account.equals(LocalHistory.owner(app))){
+                    String result=app.getString(R.string.ux_removed,removed,confirmed.size());
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(()->Toast.makeText(app,result,Toast.LENGTH_SHORT).show());
+                }
+            }catch(JSONException invalid){store.edit().remove(id).apply();return Result.failure();}
+            store.edit().remove(id).apply();
+            return Result.success();
+        }
     }
 }

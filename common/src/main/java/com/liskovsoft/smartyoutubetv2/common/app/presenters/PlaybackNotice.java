@@ -46,11 +46,13 @@ public final class PlaybackNotice extends Service {
         return !power.isInteractive() || keyguard.isKeyguardLocked();
     }
 
+    static int step(Context c){return c.getSharedPreferences("tablet_ui",0).getInt("seekSeconds",10);}
+    static String jumpTitle(int seconds){return (seconds<0?"−":"+")+Math.abs(seconds)+" s";}
+    static int jumpIcon(int seconds){return seconds<0?android.R.drawable.ic_media_rew:android.R.drawable.ic_media_ff;}
     private static MediaSessionConnector.CustomActionProvider jump(Context context,int seconds) {
         String id = "smarttube.jump."+seconds;
         PlaybackStateCompat.CustomAction action = new PlaybackStateCompat.CustomAction.Builder(id,
-                context.getString(seconds < 0 ? R.string.touch_back15 : R.string.touch_ahead15),
-                seconds < 0 ? R.drawable.car_back15 : R.drawable.car_forward15).build();
+                jumpTitle(seconds),jumpIcon(seconds)).build();
         return new MediaSessionConnector.CustomActionProvider() {
             @Override public PlaybackStateCompat.CustomAction getCustomAction(Player player) {
                 return player.isCurrentWindowSeekable() && player.getDuration() > 0 ? action : null;
@@ -65,9 +67,10 @@ public final class PlaybackNotice extends Service {
     }
 
     public static void attach(Activity host, MediaSessionCompat session, MediaSessionConnector connector) {
-        connector.setRewindIncrementMs(15000);
-        connector.setFastForwardIncrementMs(15000);
-        connector.setCustomActionProviders(jump(host,-15),jump(host,15));
+        int seconds=step(host);
+        connector.setRewindIncrementMs(seconds*1000);
+        connector.setFastForwardIncrementMs(seconds*1000);
+        connector.setCustomActionProviders(jump(host,-seconds),jump(host,seconds));
         MediaSession.Token token = (MediaSession.Token)session.getSessionToken().getToken();
         updateReopen(host,session);
         owner = token;
@@ -165,10 +168,10 @@ public final class PlaybackNotice extends Service {
                 .setOnlyAlertOnce(true).setShowWhen(false).setOngoing(playing)
                 .setVisibility(hidden ? Notification.VISIBILITY_SECRET : Notification.VISIBILITY_PUBLIC)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
-                .addAction(R.drawable.car_back15,getString(R.string.touch_back15),command("back"))
+                .addAction(jumpIcon(-1),jumpTitle(-step(this)),command("back"))
                 .addAction(playing ? R.drawable.player_pause : R.drawable.player_play,
                         getString(playing ? R.string.tablet_pause : R.string.tablet_play),command(playing ? "pause" : "play"))
-                .addAction(R.drawable.car_forward15,getString(R.string.touch_ahead15),command("forward"))
+                .addAction(jumpIcon(1),jumpTitle(step(this)),command("forward"))
                 .setStyle(new Notification.MediaStyle().setMediaSession(controller.getSessionToken()).setShowActionsInCompactView(0,1,2));
         Notification notice = b.build();
         if (playing && !foreground) {

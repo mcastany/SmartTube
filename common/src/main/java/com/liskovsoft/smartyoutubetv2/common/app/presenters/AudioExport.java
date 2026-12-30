@@ -27,7 +27,13 @@ public final class AudioExport extends Activity {
         if (files.size()==1) {
             MusicTags preview=AudioLibrary.tags(host,files.get(0));
             android.widget.TextView text=new android.widget.TextView(host);
-            text.setText(filename(preview.artist,preview.title,DownloadKey.source(files.get(0)))+"\n"+preview.album);
+            String key=files.get(0);
+            String label=filename(preview.artist,preview.title,DownloadKey.source(key));
+            if(imported(key)){
+                String mime=new OfflineMetadata(host,key).data.optString("OriginalMime");
+                label=mime.isEmpty()?label.substring(0,label.length()-4):withExtension(label,mime);
+            }
+            text.setText(label+"\n"+preview.album);
             panel.addView(text);
         }
         panel.addView(layout,-1,Math.round(pad*2.5f));
@@ -109,19 +115,59 @@ public final class AudioExport extends Activity {
         return label+".m4a";
     }
 
-    private static byte[] cover(File file) {
+    static boolean imported(String key){
+        return key.matches("local_[0-9a-f-]{36}~a[.]mp4");
+    }
+
+    static String withExtension(String name,String mime){
+        return name.substring(0,name.lastIndexOf('.')+1)+extension(mime);
+    }
+
+    static String extension(String mime){
+        switch(mime){
+            case "audio/mpeg":return "mp3";
+            case "audio/flac":case "audio/x-flac":return "flac";
+            case "audio/x-wav":case "audio/wav":return "wav";
+            case "audio/ogg":case "application/ogg":return "ogg";
+            case "audio/opus":return "opus";
+            case "audio/mp4":case "video/mp4":return "m4a";
+            case "audio/aac":case "audio/aac-adts":return "aac";
+            default:
+                String ext=android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+                return ext==null?"bin":ext;
+        }
+    }
+
+    private static String importedMime(Context app,String key,File original) throws IOException{
+        String mime=new OfflineMetadata(app,key).data.optString("OriginalMime");
+        if(!mime.isEmpty())return mime;
+        android.media.MediaMetadataRetriever reader=new android.media.MediaMetadataRetriever();
+        try{
+            reader.setDataSource(original.getPath());
+            mime=reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
+            return mime==null?"application/octet-stream":mime;
+        }finally{reader.release();}
+    }
+
+    private static byte[] cover(File file) { return cover(file,false); }
+    private static byte[] cover(File file,boolean compact) {
         android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
         options.inJustDecodeBounds = true;
         android.graphics.BitmapFactory.decodeFile(file.getPath(),options);
         if (options.outWidth <= 0 || options.outHeight <= 0) return null;
         options.inJustDecodeBounds = false;
         options.inSampleSize = 1;
-        while (Math.max(options.outWidth,options.outHeight)/options.inSampleSize > 1024) options.inSampleSize *= 2;
+        while (Math.max(options.outWidth,options.outHeight)/options.inSampleSize > (compact?320:1024)) options.inSampleSize *= 2;
         android.graphics.Bitmap image = android.graphics.BitmapFactory.decodeFile(file.getPath(),options);
         if (image == null) return null;
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            return image.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,bytes) ? bytes.toByteArray() : null;
+            for(int quality=90;quality>=30;quality-=15){
+                bytes.reset();
+                if(!image.compress(android.graphics.Bitmap.CompressFormat.JPEG,quality,bytes))return null;
+                if(!compact || bytes.size()<=32768)return bytes.toByteArray();
+            }
+            return null;
         } finally { image.recycle(); }
     }
 
@@ -160,7 +206,7 @@ public final class AudioExport extends Activity {
         } finally { extractor.release(); }
     }
 
-    enum Outcome { WRITTEN, SKIPPED, FAILED }
+    enum Outcome { WRITTEN, ORIGINAL, SKIPPED, FAILED }
 
     static long scratchEstimate(File source) {
         android.media.MediaExtractor extractor=new android.media.MediaExtractor();
@@ -186,22 +232,53 @@ public final class AudioExport extends Activity {
         try {
             File original = DownloadStorage.file(app,key);
             MusicTags tags = AudioLibrary.tags(app,key);
-            if (tags.album.isEmpty()) tags.album=worker.album();
-            String name = filename(tags.artist,tags.title,key.substring(0,key.length()-4));
+            boolean fillAlbum=tags.album.isEmpty() && !worker.album().isEmpty();
+            if(fillAlbum)tags.album=worker.album();
+            String name = filename(tags.artist,tags.title,DownloadKey.source(key));
+            boolean imported=imported(key);
+            String mime=imported?importedMime(app,key,original):"audio/mp4";
+            if(imported)name=withExtension(name,mime);
             Uri parent = worker.folder(tree,tags);
+            name=worker.name(tree,parent,key,name);
             if (worker.skip(tree,parent,name)) return Outcome.SKIPPED;
-            if (scratchEstimate(original)+2L*1024*1024>app.getCacheDir().getUsableSpace()) {
+            File custom=imported?MusicArtwork.custom(app,original):null;
+            boolean edited=imported && (fillAlbum || custom!=null || AudioLibrary.prefs(app).getBoolean(key+".music.edited",false)
+                    || AudioLibrary.prefs(app).contains(key+".music.track"));
+            if (!imported && scratchEstimate(original)+2L*1024*1024>app.getCacheDir().getUsableSpace()) {
                 worker.lowSpace();
                 return Outcome.FAILED;
             }
-            remux(original,temp,worker);
-            M4aTags.append(temp,tags,cover(MusicArtwork.file(app,original)));
+            boolean originalOnly=false;
+            if(edited)try{
+                tags.source="";
+                byte[] jpeg=custom==null?null:cover(custom,"ogg".equals(extension(mime)) || "opus".equals(extension(mime)));
+                if(custom!=null && jpeg==null)throw new IOException("Cannot read custom cover");
+                if("m4a".equals(extension(mime))){
+                    try(InputStream in=new FileInputStream(original);OutputStream copy=new FileOutputStream(temp)){
+                        byte[] buffer=new byte[65536];
+                        int n;
+                        while((n=in.read(buffer))!=-1){
+                            if(worker.cancelled())throw new InterruptedIOException();
+                            copy.write(buffer,0,n);
+                        }
+                    }
+                    M4aTags.append(temp,tags,jpeg);
+                }else ImportedTags.write(original,temp,extension(mime),tags,jpeg,worker);
+            }catch(IOException | RuntimeException unsupported){
+                if(worker.cancelled())return Outcome.FAILED;
+                // The destination is still untouched. Preserve the source in its native format.
+                originalOnly=true;
+            }
+            if(!imported){
+                remux(original,temp,worker);
+                M4aTags.append(temp,tags,cover(MusicArtwork.file(app,original)));
+            }
             if (!library.equals(DownloadLibraries.current(app)) || !DownloadLibraries.visible(app,key,library)) return Outcome.FAILED;
             if (worker.cancelled()) return Outcome.FAILED;
-            target = DocumentsContract.createDocument(resolver,parent,"audio/mp4",name);
+            target = DocumentsContract.createDocument(resolver,parent,mime,name);
             if (target == null) return Outcome.FAILED;
             worker.created(target);
-            try (InputStream source = new FileInputStream(temp); OutputStream out = resolver.openOutputStream(target)) {
+            try (InputStream source = new FileInputStream(imported && (!edited || originalOnly)?original:temp); OutputStream out = resolver.openOutputStream(target)) {
                 if (out == null) throw new IOException();
                 byte[] buffer = new byte[65536];
                 int n;
@@ -210,7 +287,7 @@ public final class AudioExport extends Activity {
                     out.write(buffer,0,n);
                 }
             }
-            return Outcome.WRITTEN;
+            return originalOnly?Outcome.ORIGINAL:Outcome.WRITTEN;
         } catch (IOException | RuntimeException e) {
             android.util.Log.w("AudioExport","Export failed",e);
 

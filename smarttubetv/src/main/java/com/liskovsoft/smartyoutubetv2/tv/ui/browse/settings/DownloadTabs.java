@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse.settings;
 
 import android.app.Activity;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaylistSync;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AudioLibrary;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity;
 import android.graphics.Typeface;
@@ -32,6 +33,8 @@ import java.util.List;
 
 final class DownloadTabs extends LinearLayout {
     interface Play { void open(Card card); }
+    private boolean loadingCapacity,capacityDirty;
+    private final TextView capacityLabel,waiting;
     private final Activity host;
     private final ObjectAdapter library;
     private final Play play;
@@ -64,6 +67,8 @@ final class DownloadTabs extends LinearLayout {
     private final EditText audioSearch;
     private final TextView noMatches;
     private String artistName, albumName;
+    private final TextView failedFilter;
+    private boolean failedOnly;
     private boolean favorites;
     private int audioSort;
     private boolean readyOnly, audioTab, shuffled, looping;
@@ -88,6 +93,14 @@ final class DownloadTabs extends LinearLayout {
         setPadding(dp(phone ? 16 : 32),dp(phone ? 78 : 110),dp(phone ? 16 : 32),0);
         com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity.insetBelowHeader(host,this,dp(4));
         setOrientation(VERTICAL);
+        waiting=text(13,false);
+        waiting.setText(R.string.ux_wait_account);
+        waiting.setMaxLines(3);
+        waiting.setVisibility(GONE);
+        addView(waiting,-1,-2);
+        waiting.addOnLayoutChangeListener((v,l,top,r,b,ol,ot,or,ob)->{
+            if(b-top!=ob-ot)observer.onChanged();
+        });
         storage = text(14,false);
         storage.setMaxLines(3);
         addView(storage,-1,-2);
@@ -137,6 +150,11 @@ final class DownloadTabs extends LinearLayout {
         shuffle = chip(audioActions,R.string.audio_shuffle,this::toggleShuffle);
         sort=chip(audioActions,R.string.tablet_sort,this::sortAudio);
         chip(audioActions,R.string.library_more,this::moreAudio);
+        failedFilter=chip(filters,R.string.music_failed,()->{
+            switchTab(false,false);
+            failedOnly=true;
+            refresh();
+        });
         playlists = chip(filters,R.string.touch_lists_tab,() -> switchTab(true,false));
         searchLine=new LinearLayout(host);
         searchLine.setGravity(Gravity.CENTER_VERTICAL);
@@ -186,8 +204,13 @@ final class DownloadTabs extends LinearLayout {
                                 else PlayerPanel.offlineLists(host,java.util.Collections.emptyList(),null);
                             }).show();
         });
-        link.setText(phone && (getResources().getConfiguration().screenWidthDp<360 ||
-                getResources().getConfiguration().fontScale>1.3f) ? R.string.phone_lists : R.string.manage_lists);
+        link.setText(R.string.manage_lists);
+        filterStrip.addOnLayoutChangeListener((v,l,top,r,b,ol,ot,or,ob)->{
+            boolean narrow=r-l<dp(420) || getResources().getConfiguration().fontScale>1.3f;
+            link.setText(narrow?R.string.tablet_manage_short:R.string.manage_lists);
+            int pad=dp(narrow?6:16);
+            link.setPaddingRelative(pad,0,pad,0);
+        });
         link.setContentDescription(host.getString(R.string.manage_lists));
         link.setLayoutParams(new LayoutParams(-2,dp(48)));
         link.setBackground(null);
@@ -195,6 +218,9 @@ final class DownloadTabs extends LinearLayout {
         detail = new LinearLayout(host);
         detail.setGravity(Gravity.CENTER_VERTICAL);
         addView(detail,-1,-2);
+        capacityLabel=text(13,false);
+        capacityLabel.setVisibility(GONE);
+        addView(capacityLabel,-1,-2);
         ImageButton back = new ImageButton(host,null,android.R.attr.borderlessButtonStyle);
         back.setImageResource(androidx.appcompat.R.drawable.abc_ic_ab_back_material);
         back.setColorFilter(colors.text);
@@ -214,7 +240,7 @@ final class DownloadTabs extends LinearLayout {
         start.setOnClickListener(v -> {
             if (!currentList()) return;
             if (playable()) playFrom(0);
-            else OfflineVideos.repair(host,missingTracks());
+            else OfflineVideos.repair(host,missingTracks(),selected);
         });
         start.setMaxWidth(dp(145));
         detail.addView(start);
@@ -222,7 +248,7 @@ final class DownloadTabs extends LinearLayout {
         repair.setImageResource(R.drawable.tablet_download);
         repair.setColorFilter(colors.accent);
         repair.setOnClickListener(v -> {
-            if (currentList()) OfflineVideos.repair(host,missingTracks());
+            if (currentList()) OfflineVideos.repair(host,missingTracks(),selected);
         });
         detail.addView(repair,dp(48),dp(48));
         list = new RecyclerView(host);
@@ -281,7 +307,7 @@ final class DownloadTabs extends LinearLayout {
         view.setOnClickListener(v -> action.run());
         style(view,false);
         view.setSingleLine();
-        int gap=phone && getResources().getConfiguration().screenWidthDp<360 ? dp(9) : dp(16);
+        int gap=phone && getResources().getConfiguration().screenWidthDp<420 ? dp(9) : dp(16);
         view.setPaddingRelative(gap,0,gap,0);
         view.setMinWidth(dp(64));
         LayoutParams lp = new LayoutParams(-2,-1);
@@ -318,6 +344,7 @@ final class DownloadTabs extends LinearLayout {
     private void switchTab(boolean showLists,boolean completed,boolean sound) {
         chosen.clear();
         localSearch=false;
+        failedOnly=false;
         resetFormat();
         hideKeyboard();
         audioTab = sound;
@@ -511,10 +538,11 @@ final class DownloadTabs extends LinearLayout {
         });
     }
 
-    boolean canBack() { return isShown() && (!chosen.isEmpty() || localSearch || browsing && selected != null); }
+    boolean canBack() { return isShown() && (!chosen.isEmpty() || failedOnly || localSearch || browsing && selected != null); }
 
     void backToLists() {
         if (!chosen.isEmpty()) { endSelection(); return; }
+        if(failedOnly){switchTab(false,false);return;}
         if (localSearch) { audioSearch.setText(""); switchTab(false,false); return; }
         resetFormat();
         selected = null;
@@ -606,15 +634,39 @@ final class DownloadTabs extends LinearLayout {
         });
     }
 
+    private final Map<String,Card> transfers=new LinkedHashMap<>();
+    private int reason(String name,Video v){
+        Card job=transfers.get(formatKey(v));
+        if(job!=null){
+            if("Limit".equals(job.status))return R.string.ux_limit;
+            if("Unavailable".equals(job.status))return R.string.tablet_unavailable;
+            if(job.failed())return R.string.pad_transfer_error;
+            if(job.paused)return R.string.tablet_paused;
+            if(job.category()==2)return R.string.ux_pending;
+            if(job.active)return R.string.ux_downloading;
+        }
+        return PlaylistSync.limited(host,name,v)?R.string.ux_limit:R.string.touch_not_downloaded;
+    }
+
     private void refresh() {
         if (!isAttachedToWindow()) return;
         rows.clear();
         Map<String,Card> available = new LinkedHashMap<>();
+        transfers.clear();
+        long reserved=0;
+        boolean unknown=false;
         int ready=0, failed=0, sounds=0;
         for (int i=0;i<library.size();i++) {
             if (!(library.get(i) instanceof Card)) continue;
             Card card=(Card)library.get(i);
             if (card.failed()) failed++;
+            if(card.size.isEmpty()){
+                long bytes=card.reservedBytes();
+                if(bytes==1)unknown=true;
+                else if(bytes>1)reserved+=bytes;
+                transfers.put(card.transferKey(),card);
+                transfers.put(com.liskovsoft.smartyoutubetv2.common.app.presenters.DownloadKey.source(card.key()),card);
+            }
             if (!card.size.isEmpty()) {
                 ready++;
                 if (card.audioOnly) sounds++;
@@ -624,6 +676,10 @@ final class DownloadTabs extends LinearLayout {
             }
             if (!readyOnly || (!card.size.isEmpty() && card.audioOnly == audioTab)) rows.add(card);
         }
+        failedFilter.setVisibility(failed>0?VISIBLE:GONE);
+        if(failed==0)failedOnly=false;
+        if(failedOnly)for(java.util.Iterator<Card> it=rows.iterator();it.hasNext();)if(!it.next().failed())it.remove();
+        style(failedFilter,failedOnly);
         String current = DownloadLibraries.current(host);
         long version = DownloadedPlaylist.revision();
         String raw = version != revision || !TextUtils.equals(scope,current) ? DownloadedPlaylist.data(host) : data;
@@ -652,38 +708,70 @@ final class DownloadTabs extends LinearLayout {
         audio.setVisibility(sounds>0 ? VISIBLE : GONE);
         ((View)audioActions.getParent()).setVisibility(audioTab ? VISIBLE : GONE);
         videos.setVisibility(ready>sounds && (phone || sounds>0) ? VISIBLE : GONE);
-        filterStrip.setVisibility(phone || sounds>0 || !groups.isEmpty() ? VISIBLE : GONE);
+        filterStrip.setVisibility(phone || failed>0 || sounds>0 || !groups.isEmpty() ? VISIBLE : GONE);
         actions.setVisibility(phone || sounds>0 || !groups.isEmpty() || showRemoval ? VISIBLE : GONE);
+        waiting.setVisibility(com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaylistBatch.waiting(host) && !tiny?VISIBLE:GONE);
         detail.setVisibility(selected != null ? VISIBLE : GONE);
+        if(selected==null || compact)capacityLabel.setVisibility(GONE);
         if (selected!=null) {
             List<Video> tracks=groups.get(selected);
             Boolean mode=tracks.get(0).offlineAudio;
             for (Video track:tracks) if (!java.util.Objects.equals(mode,track.offlineAudio)) { mode=null; break; }
             String label=mode==null ? selected : selected+" · "+host.getString(mode ? R.string.audio_tab : R.string.touch_download_videos);
-            heading.setText("▾ "+label);
-            heading.setContentDescription(selected+" · "+label);
+            String name=selected;
+            heading.setMaxLines(2);
+            if(!label.equals(heading.getTag())){
+                heading.setTag(label);
+                heading.setText("▾ "+label);
+                heading.setContentDescription(label);
+                capacityLabel.setVisibility(GONE);
+            }
+            if(loadingCapacity)capacityDirty=true;
+            else if(!compact){
+                capacityDirty=false;
+                loadingCapacity=true;
+                String owner=data;
+                android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(()->{
+                    long left=PlaylistSync.remaining(host,name);
+                    host.runOnUiThread(()->{
+                        loadingCapacity=false;
+                        if(!isAttachedToWindow() || selected==null)return;
+                        if(capacityDirty || !name.equals(selected) || !label.equals(heading.getTag()) ||
+                                !TextUtils.equals(owner,data) || !current.equals(DownloadLibraries.current(host))){
+                            observer.onChanged();
+                            return;
+                        }
+                        capacityLabel.setVisibility(left<0 || compact?GONE:VISIBLE);
+                        if(left>=0)capacityLabel.setText(host.getString(R.string.ux_capacity,Formatter.formatFileSize(host,left)));
+                    });
+                });
+            }
         }
         int missing = missingTracks().size();
         boolean playable=selected!=null && playable();
         if (selected!=null) start.setText(playable ? host.getString(R.string.music_play_all) : host.getString(R.string.library_repair,missing));
         repair.setVisibility(missing>0 && playable ? VISIBLE : GONE);
         repair.setContentDescription(host.getString(R.string.touch_repair_list,missing));
-        list.setVisibility(phone || localSearch || readyOnly || browsing ? VISIBLE : GONE);
+        list.setVisibility(phone || failedOnly || localSearch || readyOnly || browsing ? VISIBLE : GONE);
         if (!phone) {
-            gridDock.setVisibility(browsing || localSearch || readyOnly ? INVISIBLE : VISIBLE);
+            gridDock.setVisibility(browsing || failedOnly || localSearch || readyOnly ? INVISIBLE : VISIBLE);
             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams)gridDock.getLayoutParams();
-            int offset = actions.getVisibility() == GONE ? 0 : dp(74);
+            int offset = (actions.getVisibility() == GONE ? 0 : dp(74))+(waiting.getVisibility()==VISIBLE?waiting.getHeight():0);
             if (lp.topMargin != offset) { lp.topMargin = offset; gridDock.setLayoutParams(lp); }
         }
         long free = DownloadStorage.free(host);
-        storage.setVisibility(phone && !compact ? VISIBLE : GONE);
-        if (storage.getVisibility()==VISIBLE) updateStorage(ready,free);
+        storage.setVisibility(!compact && (phone || browsing && (reserved>0 || unknown)) ? VISIBLE : GONE);
+        if (storage.getVisibility()==VISIBLE) {
+            updateStorage(ready,free);
+            if(reserved>0 || unknown)storage.append("\n"+(unknown?host.getString(R.string.ux_unknown_remaining):
+                    host.getString(R.string.ux_after_queue,Formatter.formatFileSize(host,Math.max(0,free-reserved)))));
+        }
         java.io.File volume = DownloadStorage.selected(host);
         long total = volume == null ? 0 : volume.getTotalSpace();
         meter.setVisibility(phone && !compact && total > 0 ? VISIBLE : GONE);
         if (total > 0) meter.setProgress((int)Math.round(100.0 * (total - free) / total));
         meter.setContentDescription(host.getString(R.string.touch_disk,meter.getProgress()));
-        style(all,!browsing && !readyOnly);
+        style(all,!failedOnly && !browsing && !readyOnly);
         style(videos,!browsing && readyOnly && !audioTab);
         style(audio,audioTab);
         style(playlists,browsing);
@@ -775,23 +863,40 @@ final class DownloadTabs extends LinearLayout {
             remove.setVisibility(GONE);
             List<Video> tracks = groups.get(name);
             int count = 0;
+            long bytes=0,seconds=0;
+            boolean limited=false,downloading=false;
+            java.util.Set<String> counted=new java.util.HashSet<>();
             Card cover = null;
             for (Video track : tracks) {
                 Card file = files.get(formatKey(track));
                 if (file != null) {
                     count++;
+                    seconds+=Math.max(0,file.durationSeconds);
+                    if(counted.add(file.key()))bytes+=file.bytes;
                     if (cover == null) cover = file;
+                }else{
+                    int why=reason(name,track);
+                    limited|=why==R.string.ux_limit;
+                    downloading|=why==R.string.ux_downloading;
                 }
             }
-            Glide.with(image).load(cover == null ? null : cover.thumbnail).centerCrop().error(R.drawable.card_placeholder).into(image);
+            java.io.File artwork=com.liskovsoft.smartyoutubetv2.common.app.presenters.MusicArtwork.listCover(host,name);
+            Glide.with(image).load(artwork!=null?artwork:cover==null?null:cover.thumbnail).centerCrop().error(R.drawable.card_placeholder).into(image);
             title.setMaxLines(tiny?1:2);
             size.setVisibility(VISIBLE);
             title.setText(name);
-            channel.setVisibility(GONE);
+            String sync=PlaylistSync.status(host,name,count==tracks.size());
+            channel.setVisibility(VISIBLE);
+            channel.setMaxLines(2);
+            String totals=android.text.format.DateUtils.formatElapsedTime(seconds)+" · "+Formatter.formatFileSize(host,bytes);
+            channel.setText(totals+(sync.isEmpty() || limited || downloading || PlaylistSync.failed(host,name)?"":" · "+sync));
             duration.setVisibility(VISIBLE);
-            duration.setText("☰  "+tracks.size());
-            size.setText(host.getString(R.string.pad_available_offline,count,tracks.size()));
-            size.setTextColor(colors.muted);
+            duration.setText((count*100/Math.max(1,tracks.size()))+"%");
+            boolean complete=count==tracks.size();
+            size.setMaxLines(2);
+            int state=complete?(PlaylistSync.failed(host,name)?R.string.music_sync_failed:R.string.ux_synced):limited?R.string.ux_limit:downloading?R.string.ux_downloading:R.string.ux_partial;
+            size.setText(host.getString(state)+" · "+count+"/"+tracks.size());
+            size.setTextColor(complete?colors.muted:colors.accent);
             menu.setVisibility(GONE);
             itemView.setAlpha(1f);
             itemView.setOnLongClickListener(null);
@@ -818,12 +923,24 @@ final class DownloadTabs extends LinearLayout {
                 channel.setVisibility(GONE);
                 title.setMaxLines(tiny?1:2);
                 size.setVisibility(VISIBLE);
-                size.setText(host.getString(R.string.touch_not_downloaded)+" · "+host.getString(R.string.tablet_download_one));
+                int why=reason(selected,video);
+                size.setMaxLines(2);
+                Card transfer=transfers.get(formatKey(video));
+                String status=transfer==null?host.getString(why):transfer.waitingReason(host);
+                if(transfer!=null && transfer.paused)status=host.getString(R.string.tablet_paused);
+                int action=transfer!=null && transfer.paused?R.string.tablet_resume:
+                        why==R.string.touch_not_downloaded?R.string.tablet_download_one:R.string.ux_retry_action;
+                size.setText(status+(why==R.string.ux_downloading || why==R.string.ux_pending?"":" · "+host.getString(action)));
                 size.setTextColor(colors.accent);
                 menu.setVisibility(GONE);
                 itemView.setAlpha(1f);
                 itemView.setOnClickListener(v -> {
-                    if (currentList()) OfflineVideos.repair(host,java.util.Collections.singletonList(video));
+                    if(!currentList())return;
+                    int current=reason(selected,video);
+                    if(current==R.string.ux_downloading || current==R.string.ux_pending)return;
+                    Card latest=transfers.get(formatKey(video));
+                    if(latest!=null && latest.paused){latest.toggle(host);return;}
+                    OfflineVideos.repair(host,java.util.Collections.singletonList(video),selected);
                 });
                 itemView.setOnLongClickListener(null);
             }
@@ -848,7 +965,7 @@ final class DownloadTabs extends LinearLayout {
             duration.setVisibility(TextUtils.isEmpty(card.duration)?GONE:VISIBLE);
             channel.setText(card.channel);
             channel.setVisibility(TextUtils.isEmpty(card.channel) ? GONE : VISIBLE);
-            size.setText(card.size.isEmpty() ? OfflineVideos.statusLabel(host,card.status) : (card.kept ? "★  " : "✓  ")+card.size);
+            size.setText(card.size.isEmpty() ? card.waitingReason(host) : (card.kept ? "★  " : "✓  ")+card.size);
             size.setTextColor(card.size.isEmpty() ? colors.accent : colors.muted);
             size.setMaxLines(card.audioOnly ? 2 : 1);
             if (card.audioOnly && !card.size.isEmpty()) {

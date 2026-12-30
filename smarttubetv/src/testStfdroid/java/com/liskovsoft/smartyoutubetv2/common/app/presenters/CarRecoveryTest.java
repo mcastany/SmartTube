@@ -15,6 +15,21 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, application = android.app.Application.class)
 public class CarRecoveryTest {
+    @Test public void seekWhileDurationIsUnknown(){
+        assertEquals(42000,CarAudioService.seekTarget(42000,Long.MIN_VALUE+1));
+        assertEquals(0,CarAudioService.seekTarget(-3,100));
+        assertEquals(100,CarAudioService.seekTarget(300,100));
+    }
+    @Test public void resumeAfterPhoneClosesUsesSavedProgressEvenAfterRewind(){
+        Context c=RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences prefs=c.getSharedPreferences("offline",0);
+        prefs.edit().putInt("song.position",10018).apply();
+        assertEquals(10018,OfflinePlayer.resumeAfterHandoff(prefs,"song",-1));
+        assertEquals(2000,OfflinePlayer.resumeAfterHandoff(prefs,"song",2000));
+        prefs.edit().putLong("song.completed",1).apply();
+        assertEquals(0,OfflinePlayer.resumeAfterHandoff(prefs,"song",-1));
+        assertEquals(-1,OfflinePlayer.resumeAfterHandoff(prefs,"other",-1));
+    }
     @Test public void shuffleSpansAllRemainingPagesWithoutLosingHistory() {
         Context c=RuntimeEnvironment.getApplication();
         CarCatalog catalog=new CarCatalog(c);

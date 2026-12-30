@@ -11,7 +11,7 @@ import java.util.UUID;
 import com.liskovsoft.smartyoutubetv2.common.R;
 
 public final class MusicArtwork extends Activity {
-    private static File custom(Context c,File song){
+    static File custom(Context c,File song){
         String id=AudioLibrary.prefs(c).getString(song.getName()+".cover","");
         return id.matches("[a-f0-9-]{36}")?new File(song+"."+id+".cover"):null;
     }
@@ -53,17 +53,39 @@ public final class MusicArtwork extends Activity {
         android.widget.Toast.makeText(this,R.string.tablet_unavailable,android.widget.Toast.LENGTH_SHORT).show();
         finish();
     }
+    private static File listKey(Context c,String name){
+        String id=UUID.nameUUIDFromBytes((ListeningQueue.scope(c)+"|"+name).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        return new File(c.getDir("offline",0),"list-"+id);
+    }
+    public static File listCover(Context c,String name){
+        File file=custom(c,listKey(c,name));
+        return file!=null && file.isFile()?file:null;
+    }
+    static void chooseList(Activity host,String name){
+        if(PrivateSession.active())return;
+        String scope=ListeningQueue.scope(host);
+        new android.app.AlertDialog.Builder(host,R.style.TabletDialog).setTitle(name)
+                .setItems(new String[]{host.getString(R.string.music_cover),host.getString(R.string.music_reset_art)},(d,i)->{
+                    if(!scope.equals(ListeningQueue.scope(host)) || PrivateSession.active())return;
+                    if(i==1){reset(host,listKey(host,name));OfflineVideos.changed();return;}
+                    host.startActivity(new Intent(host,MusicArtwork.class).putExtra("list",name)
+                            .putExtra("library",DownloadLibraries.current(host)).putExtra("account",LocalHistory.owner(host)));
+                }).show();
+    }
     private boolean valid(String key){
-        return DownloadKey.validFile(key) && !PrivateSession.active() &&
-                DownloadLibraries.current(this).equals(getIntent().getStringExtra("library")) &&
-                LocalHistory.owner(this).equals(getIntent().getStringExtra("account")) && DownloadLibraries.visible(this,key);
+        if(PrivateSession.active() || !DownloadLibraries.current(this).equals(getIntent().getStringExtra("library"))
+                || !LocalHistory.owner(this).equals(getIntent().getStringExtra("account")))return false;
+        String name=getIntent().getStringExtra("list");
+        if(name!=null)return !PlaylistSync.read(DownloadedPlaylist.data(this),name).isEmpty();
+        return DownloadKey.validFile(key) && DownloadLibraries.visible(this,key);
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         String key=getIntent().getStringExtra("key");
         if(result!=RESULT_OK || data==null || data.getData()==null || !valid(key)){finish();return;}
         Uri uri=data.getData();
-        File song=DownloadStorage.file(this,key);
+        String list=getIntent().getStringExtra("list");
+        File song=list==null?DownloadStorage.file(this,key):listKey(this,list);
         String id=UUID.randomUUID().toString();
         File art=new File(song+"."+id+".cover");
         new Thread(()->{
@@ -80,9 +102,9 @@ public final class MusicArtwork extends Activity {
                     if(b==null || !b.compress(Bitmap.CompressFormat.JPEG,90,out))throw new IOException();
                 }
                 runOnUiThread(()->{
-                    if(valid(key) && song.isFile()){
+                    if(valid(key) && (list!=null || song.isFile())){
                         reset(this,song);
-                        AudioLibrary.prefs(this).edit().putString(key+".cover",id).apply();
+                        AudioLibrary.prefs(this).edit().putString(song.getName()+".cover",id).apply();
                         OfflineVideos.changed();
                     }else art.delete();
                     finish();

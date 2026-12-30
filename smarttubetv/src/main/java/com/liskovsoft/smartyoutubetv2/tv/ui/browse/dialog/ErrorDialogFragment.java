@@ -212,9 +212,15 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
         strip.addView(row);
         String scope=DownloadLibraries.current(host), owner=LocalHistory.owner(host);
         android.content.Context app=host.getApplicationContext();
-        android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(()->{
+        body.addView(strip);
+        int[] generation={0};
+        OfflineVideos.observe(strip,()->{
+            int ticket=++generation[0];
+            android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(()->{
             java.util.List<OfflineVideos.Card> saved=OfflineVideos.recent(app,scope);
             host.runOnUiThread(()->{
+                if(ticket!=generation[0] || !strip.isAttachedToWindow())return;
+                row.removeAllViews();
                 if (!isAdded() || host.isDestroyed() || getView()!=body.getParent()
                         || !scope.equals(DownloadLibraries.current(host)) || !owner.equals(LocalHistory.owner(host)) || settings.isChildModeEnabled()
                         || settings.getSettingsPassword()!=null || !LocalHistory.allowed(host)) return;
@@ -227,7 +233,8 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
                     button.setMaxLines(2);
                     button.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 }
-                if (!saved.isEmpty()) body.addView(strip);
+                strip.setVisibility(saved.isEmpty()?View.GONE:View.VISIBLE);
+            });
             });
         });
     }

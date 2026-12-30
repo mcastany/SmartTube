@@ -86,6 +86,8 @@ public class DownloadStorageTest {
         progress.record("a",AudioExport.Outcome.WRITTEN);
         progress.record("b",AudioExport.Outcome.SKIPPED);
         progress.record("d",AudioExport.Outcome.FAILED);
+        progress.record("e",AudioExport.Outcome.ORIGINAL);
+        assertEquals(1,progress.originals);
         assertEquals(1,progress.written);
         assertEquals(1,progress.skipped);
         assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("b","c","d")),progress.failed);

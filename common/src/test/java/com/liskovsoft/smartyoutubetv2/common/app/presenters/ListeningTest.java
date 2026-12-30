@@ -36,6 +36,326 @@ public class ListeningTest {
         assertNull(PlaylistSync.source(fresh));
         assertNull(PlaylistSync.source(PlaylistSync.read("invalid","local")));
     }
+    @Test public void resumeSkipsMissingTracksWithoutLosingPosition() throws Exception {
+        File root=c.getDir("offline",0);
+        for(String file:Arrays.asList("first.mp4","last.mp4"))
+            try(FileOutputStream out=new FileOutputStream(new File(root,file))){out.write(1);}
+        List<String> files=new ArrayList<>(Arrays.asList("gone.mp4","first.mp4","missing.mp4","last.mp4"));
+        assertEquals(1,ListeningQueue.prune(c,files,2));
+        assertEquals(Arrays.asList("first.mp4","last.mp4"),files);
+    }
+    @Test public void listeningThresholdAccountsForShortAndUnknownTracks(){
+        assertEquals(12500,AudioLibrary.threshold(25000));
+        assertEquals(30000,AudioLibrary.threshold(-1));
+        assertEquals(30000,AudioLibrary.threshold(240000));
+    }
+    @Test public void playlistCompletionKeepsOtherPendingTransfersAndLimits(){
+        PlaylistSync.prefs(c).edit().putStringSet("pending.mix",new HashSet<>(Arrays.asList("one","two")))
+                .putLong("limit.mix",100).putFloat("speed.mix",1.5f).apply();
+        PlaylistSync.downloaded(c,"mix","one");
+        assertEquals(Collections.singleton("two"),PlaylistSync.prefs(c).getStringSet("pending.mix",null));
+        assertEquals(1.5f,PlaylistSync.speed(c,"mix"),0);
+        assertTrue(PlaylistSync.fits(c,"mix",100));
+        assertFalse(PlaylistSync.fits(c,"mix",101));
+        assertTrue(PlaylistSync.fits(c,"other",101));
+    }
+    @Test public void exportPreservesImportedAudioContainer(){
+        assertTrue(AudioExport.imported("local_"+UUID.randomUUID()+"~a.mp4"));
+        assertFalse(AudioExport.imported("local_abcde.mp4"));
+        assertEquals("Artist - Track.flac",AudioExport.withExtension("Artist - Track.m4a","audio/flac"));
+        assertEquals("mp3",AudioExport.extension("audio/mpeg"));
+        assertEquals("flac",AudioExport.extension("audio/flac"));
+        assertEquals("wav",AudioExport.extension("audio/x-wav"));
+        assertEquals("m4a",AudioExport.extension("audio/mp4"));
+    }
+    @Test public void sameSourceKeepsSeparateAudioAndVideoRetries(){
+        Video audio=track("same"),video=track("same");
+        audio.offlineAudio=true;
+        video.offlineAudio=false;
+        Set<String> transfers=new HashSet<>(Arrays.asList(PlaylistSync.transfer(audio),PlaylistSync.transfer(video)));
+        assertEquals(2,transfers.size());
+        PlaylistSync.prefs(c).edit().putStringSet("pending.mix",transfers).putStringSet("limited.mix",transfers).apply();
+        PlaylistSync.prefs(c).edit().putStringSet("pending.other",transfers).apply();
+        PlaylistSync.completed(c,PlaylistSync.transfer(audio));
+        assertEquals(Collections.singleton("same~v"),PlaylistSync.prefs(c).getStringSet("pending.other",null));
+        assertEquals(Collections.singleton("same~v"),PlaylistSync.prefs(c).getStringSet("pending.mix",null));
+        assertFalse(PlaylistSync.limited(c,"mix",audio));
+        assertTrue(PlaylistSync.limited(c,"mix",video));
+    }
+    @Test public void reimportDetectsSameSizeEditsIncludingLastBlock() throws Exception {
+        File a=new File(c.getCacheDir(),"first"),b=new File(c.getCacheDir(),"second");
+        byte[] bytes=new byte[65539];
+        try(FileOutputStream file=new FileOutputStream(a)){file.write(bytes);}
+        try(FileOutputStream file=new FileOutputStream(b)){file.write(bytes);}
+        assertTrue(LocalAudioImport.Copy.identical(a,b));
+        bytes[65538]=1;
+        try(FileOutputStream file=new FileOutputStream(b)){file.write(bytes);}
+        assertFalse(LocalAudioImport.Copy.identical(a,b));
+    }
+    @Test public void confirmedRemovalRejectsNewCopyButFollowsCompletedTransfer() throws Exception {
+        File song=new File(c.getDir("offline",0),"removal.mp4");
+        try(FileOutputStream file=new FileOutputStream(song)){file.write(1);}
+        c.getSharedPreferences("offline",0).edit().putString("removal.mp4.transferId","current").apply();
+        OfflineVideos.Card card=new OfflineVideos.Card(c,song,"Test",null);
+        assertFalse(card.removeConfirmed(c,"old",1,0,0));
+        assertTrue(song.exists());
+        assertTrue(card.removeConfirmed(c,"current",1,0,0));
+        assertFalse(song.exists());
+    }
+    @Test public void shufflePinsSelectedDuplicateWhenRestoring(){
+        List<String> original=Arrays.asList("x","y","x","x");
+        List<String> shuffled=Arrays.asList("x","x","y","x");
+        int anchor=ListeningQueue.occurrence(original,2);
+        assertEquals(2,ListeningQueue.originalIndex(shuffled,0,original,anchor));
+        assertEquals(0,ListeningQueue.originalIndex(shuffled,1,original,anchor));
+        assertEquals(1,ListeningQueue.originalIndex(shuffled,2,original,anchor));
+        assertEquals(3,ListeningQueue.originalIndex(shuffled,3,original,anchor));
+    }
+    @Test public void resetPersistsOnlySelectedPlaylistSpeed(){
+        PlaylistSync.setSpeed(c,"a",1.5f);
+        PlaylistSync.setSpeed(c,"b",2f);
+        PlaylistSync.setSpeed(c,"a",1f);
+        assertEquals(1f,PlaylistSync.speed(c,"a"),0);
+        assertEquals(2f,PlaylistSync.speed(c,"b"),0);
+    }
+    @Test public void playlistBatchTargetsActualCopyName()throws Exception{
+        org.json.JSONObject lists=new org.json.JSONObject();
+        List<Video> rows=Arrays.asList(track("same"));
+        assertEquals("Road",DownloadedPlaylist.put(lists,"Road",rows,false));
+        assertEquals("Road (2)",DownloadedPlaylist.put(lists,"Road",rows,true));
+        assertEquals("Road",DownloadedPlaylist.put(lists,"Road",rows,false));
+    }
+    @Test public void exportingEditedMp3KeepsPacketBytes()throws Exception{
+        File src=new File(c.getCacheDir(),"source.mp3"),dst=new File(c.getCacheDir(),"result.mp3");
+        byte[] audio={-1,-5,1,2,3};
+        try(FileOutputStream file=new FileOutputStream(src)){file.write(audio);}
+        MusicTags tags=new MusicTags("Edited","Artist","","","","","","","id");
+        ImportedTags.write(src,dst,"mp3",tags,null,null);
+        byte[] bytes=java.nio.file.Files.readAllBytes(dst.toPath());
+        assertEquals("ID3",new String(bytes,0,3,"ASCII"));
+        assertArrayEquals(audio,Arrays.copyOfRange(bytes,bytes.length-audio.length,bytes.length));
+    }
+    @Test public void playlistBudgetReplacesItsOwnReservation(){
+        PlaylistSync.Budget budget=new PlaylistSync.Budget();
+        budget.set("a",60);
+        assertEquals(40,budget.remaining(100,"b"));
+        assertEquals(100,budget.remaining(100,"a"));
+        budget.set("a",30);
+        budget.set("b",70);
+        assertEquals(0,budget.remaining(100,null));
+        budget.set("a",0);
+        assertEquals(30,budget.remaining(100,null));
+    }
+    @Test public void largeReportsKeepErrorsAndBoundDetails(){
+        LocalAudioImport.Report report=new LocalAudioImport.Report();
+        for(int i=0;i<3000;i++)report.add("track"+i,"same",true);
+        report.add("broken\nname","error",false);
+        String[] lines=report.render(c,"3001").split("\n");
+        assertEquals(102,lines.length);
+        assertTrue(lines[0].startsWith("3001"));
+        assertTrue(lines[1].contains("broken name"));
+    }
+    @Test public void editedMp3RetainsComposer()throws Exception{
+        File src=new File(c.getCacheDir(),"composer.mp3"),dst=new File(c.getCacheDir(),"edited.mp3");
+        byte[] original={'I','D','3',3,0,0,0,0,0,14,'T','C','O','M',0,0,0,4,0,0,0,'A','B','C',-1,-5,1};
+        java.nio.file.Files.write(src.toPath(),original);
+        ImportedTags.write(src,dst,"mp3",new MusicTags("Edited","Artist","","","","","","","id"),null,null);
+        String result=new String(java.nio.file.Files.readAllBytes(dst.toPath()),"ISO-8859-1");
+        assertTrue(result.contains("TCOM") && result.contains("ABC"));
+        assertArrayEquals(original,java.nio.file.Files.readAllBytes(src.toPath()));
+    }
+    @Test public void importedGenreIsPreservedUnlessCleared()throws Exception{
+        File src=new File(c.getCacheDir(),"genre.mp3"),dst=new File(c.getCacheDir(),"updated.mp3");
+        byte[] original={'I','D','3',3,0,0,0,0,0,15,'T','C','O','N',0,0,0,5,0,0,0,'J','a','z','z',-1,-5,1};
+        java.nio.file.Files.write(src.toPath(),original);
+        MusicTags tags=new MusicTags("Edited","Artist","","","","","","","id");
+        ImportedTags.write(src,dst,"mp3",tags,null,null);
+        assertTrue(new String(java.nio.file.Files.readAllBytes(dst.toPath()),"ISO-8859-1").contains("Jazz"));
+        tags.cleared=1<<3;
+        ImportedTags.write(src,dst,"mp3",tags,null,null);
+        assertFalse(new String(java.nio.file.Files.readAllBytes(dst.toPath()),"ISO-8859-1").contains("Jazz"));
+    }
+    @Test public void interruptedImportOnlyReportsToOriginalProfile(){
+        LocalAudioImport.Report report=new LocalAudioImport.Report();
+        report.add("old.mp3","duplicate",true);
+        LocalAudioImport.saveInterrupted(c,"original",report,3,1,1);
+        String result=LocalAudioImport.reports(c,"original").getString("report","");
+        assertTrue(result.contains("5") && result.contains("old.mp3"));
+        assertFalse(LocalAudioImport.reports(c,"other").contains("report"));
+    }
+    @Test public void spaceAccountsForTemporaryFilesAndConcurrentChanges()throws Exception{
+        LocalAudioImport.Space space=new LocalAudioImport.Space();
+        long start=space.bytes(c,0);
+        space.added(120);
+        assertEquals(start+120,space.bytes(c,90));
+        space.added(-10);
+        assertEquals(start+110,space.bytes(c,0));
+        OfflineVideos.changed();
+        assertEquals(OfflineVideos.used(c)-2,space.bytes(c,2));
+    }
+    @Test public void batchWaitExpiresAndCleansUpOnlyItsOwnJournal(){
+        assertFalse(PlaylistBatch.expired(100,101));
+        assertTrue(PlaylistBatch.expired(100,86400100));
+        android.content.SharedPreferences journal=c.getSharedPreferences("batch",0);
+        journal.edit().putString("a","[]").putLong("a.waiting",100).putInt("a.next",2).putString("b","[]").apply();
+        PlaylistBatch.clear(journal,"a");
+        assertEquals(Collections.singleton("b"),journal.getAll().keySet());
+    }
+    @Test public void batchMatchesCurrentFormat(){
+        Video row=track("mixed");
+        assertTrue(PlaylistBatch.accepts(row,720));
+        row.offlineAudio=true;
+        assertFalse(PlaylistBatch.accepts(row,720));
+        assertTrue(PlaylistBatch.accepts(row,TabletPolicy.AUDIO_BEST));
+        row.offlineAudio=false;
+        assertFalse(PlaylistBatch.accepts(row,TabletPolicy.AUDIO_SMALL));
+    }
+    @Test public void capacityRestoresReservationsOnColdStart()throws Exception{
+        Video row=track("coldTrack");
+        row.offlineAudio=true;
+        org.json.JSONObject lists=new org.json.JSONObject();
+        DownloadedPlaylist.replace(lists,"cold",Collections.singletonList(row));
+        DownloadedPlaylist.store(c,DownloadedPlaylist.owner(c),lists.toString());
+        String key=DownloadKey.forFormat(c,row.videoId,TabletPolicy.AUDIO_BEST);
+        c.getSharedPreferences("offline_pending",0).edit().putString(key,"Ptitle").apply();
+        c.getSharedPreferences("offline",0).edit().putLong(key+".mp4.estimatedSize",40).apply();
+        PlaylistSync.prefs(c).edit().putLong("limit.cold",100).apply();
+        PlaylistSync.invalidateBudgets();
+        assertEquals(60,PlaylistSync.remaining(c,"cold"));
+    }
+    private androidx.work.WorkerParameters parameters(androidx.work.Data data){
+        return new androidx.work.WorkerParameters(UUID.randomUUID(),data,Collections.emptyList(),
+                new androidx.work.WorkerParameters.RuntimeExtras(),0,0,Runnable::run,null,
+                androidx.work.WorkerFactory.getDefaultWorkerFactory(),null,null);
+    }
+    @Test public void importWorkerFailsAndRecordsInterruptedForInactiveAccount(){
+        androidx.work.Data data=new androidx.work.Data.Builder().putString("owner","inactive")
+                .putString("tree","content://test/tree/folder").build();
+        LocalAudioImport.Copy worker=new LocalAudioImport.Copy(c,parameters(data));
+        assertEquals(androidx.work.ListenableWorker.Result.failure(),worker.doWork());
+        assertTrue(LocalAudioImport.reports(c,"inactive").getString("report","").contains("0"));
+    }
+    @Test public void workerDefersThenExpiresInsteadOfLooping(){
+        android.content.SharedPreferences journal=c.getSharedPreferences("playlistBatches",0);
+        journal.edit().putString("test","[]").apply();
+        androidx.work.Data data=new androidx.work.Data.Builder().putString("id","test").putString("owner","inactive").build();
+        assertEquals(androidx.work.ListenableWorker.Result.retry(),new PlaylistBatch(c,parameters(data)).doWork());
+        assertTrue(journal.contains("test.waiting"));
+        assertTrue(PlaylistBatch.waiting(c));
+        journal.edit().putLong("test.waiting",System.currentTimeMillis()-86400001).apply();
+        assertEquals(androidx.work.ListenableWorker.Result.failure(),new PlaylistBatch(c,parameters(data)).doWork());
+        assertFalse(journal.contains("test"));
+        assertFalse(journal.contains("test.waiting"));
+        assertFalse(PlaylistBatch.waiting(c));
+    }
+    @Test public void manualRestartOverridesStaleProgress(){
+        android.content.SharedPreferences state=c.getSharedPreferences("rewind",0);
+        state.edit().putInt("track.position",7400).putLong("track.completed",9).apply();
+        OfflinePlayer.restarted(state,"track");
+        assertFalse(state.contains("track.completed"));
+        assertEquals(0,OfflinePlayer.resumeAfterHandoff(state,"track",-1));
+    }
+    @Test public void exportNamesDisambiguateSanitizedAndTruncatedTitles(){
+        android.content.SharedPreferences prefs=c.getSharedPreferences("names",0);
+        String prefix=String.join("",Collections.nCopies(64,"a"));
+        for(String[] pair:new String[][]{{"Part/1","Part:1"},{prefix+"1",prefix+"2"},{"Song","song"}}){
+            String a=AudioExport.filename("Artist",pair[0],"a");
+            String b=AudioExport.filename("Artist",pair[1],"b");
+            assertEquals(a,AudioExportWorker.plannedName(prefs,"folder",a,"a"));
+            String second=AudioExportWorker.plannedName(prefs,"folder",b,"b");
+            assertFalse(second.equalsIgnoreCase(a));
+            assertEquals(second,AudioExportWorker.plannedName(prefs,"folder",b,"b"));
+        }
+    }
+    @Test public void exportRetryKeepsCollisionSuffix(){
+        android.content.SharedPreferences prefs=c.getSharedPreferences("suffixes",0);
+        prefs.edit().putString(AudioExportWorker.assignment("second","song.m4a")," (2)").apply();
+        assertEquals("song (2).mp3",AudioExportWorker.plannedName(prefs,"music","song.mp3","second"));
+        assertEquals("song.mp3",AudioExportWorker.plannedName(prefs,"music","song.mp3","first"));
+        assertEquals("song (3).mp3",AudioExportWorker.plannedName(prefs,"music","song.mp3","third"));
+    }
+    @Test public void earlierSortedAdditionCannotStealExistingNames(){
+        android.content.SharedPreferences prefs=c.getSharedPreferences("destination",0);
+        for(String batch:new String[]{"bc","c","abc","b"}){
+            for(String key:batch.split("")){
+                String expected=key.equals("b")?"Same.m4a":key.equals("c")?"Same (2).m4a":"Same (3).m4a";
+                assertEquals(expected,AudioExportWorker.plannedName(prefs,"album", "Same.m4a",key));
+            }
+        }
+        assertEquals("Same.m4a",AudioExportWorker.plannedName(prefs,"other","Same.m4a","a"));
+        assertEquals("Same.flac",AudioExportWorker.plannedName(prefs,"album","Same.flac","a"));
+    }
+    @Test public void sameFolderOpenedThroughDifferentTreesKeepsItsOwners(){
+        Uri root=Uri.parse("content://provider/tree/root");
+        Uri sub=Uri.parse("content://provider/tree/sub");
+        Uri fromRoot=Uri.parse("content://provider/tree/root/document/sub");
+        Uri fromSub=Uri.parse("content://provider/tree/sub/document/sub");
+        assertEquals("Same.mp3",AudioExportWorker.destinationName(c,"one",root,fromRoot,"a","Same.mp3"));
+        assertEquals("Same (2).mp3",AudioExportWorker.destinationName(c,"two",sub,fromSub,"b","Same.mp3"));
+        assertEquals("Same (2).mp3",AudioExportWorker.destinationName(c,"two",root,fromRoot,"b","Same.mp3"));
+    }
+    private PlaylistBatch offlineBatch(){
+        androidx.work.Data data=new androidx.work.Data.Builder().putString("id","local")
+                .putString("scope",DownloadLibraries.current(c)).putString("account",ChannelDownloads.key(c))
+                .putString("owner",DownloadedPlaylist.owner(c)).build();
+        return new PlaylistBatch(c,parameters(data));
+    }
+    @Test public void offlineWaitExpiresWithoutAccountWarning(){
+        android.content.SharedPreferences journal=c.getSharedPreferences("playlistBatches",0);
+        c.getSharedPreferences("offline",0).edit().putBoolean("localBrowsing",true).apply();
+        journal.edit().putString("local","[]").putInt("local.next",2).apply();
+        assertEquals(androidx.work.ListenableWorker.Result.retry(),offlineBatch().doWork());
+        assertFalse(PlaylistBatch.waiting(c));
+        assertEquals(2,journal.getInt("local.next",0));
+        long since=journal.getLong("local.waiting",0);
+        assertTrue(since>0);
+        assertEquals(androidx.work.ListenableWorker.Result.retry(),offlineBatch().doWork());
+        assertEquals(since,journal.getLong("local.waiting",0));
+        journal.edit().putLong("local.waiting",System.currentTimeMillis()-86400001).apply();
+        assertEquals(androidx.work.ListenableWorker.Result.failure(),offlineBatch().doWork());
+        assertTrue(journal.getAll().isEmpty());
+    }
+    @Test public void switchingWaitReasonDoesNotResetDeadline(){
+        android.content.SharedPreferences journal=c.getSharedPreferences("playlistBatches",0);
+        long since=System.currentTimeMillis()-60000;
+        journal.edit().putString("local","[]").putLong("local.waiting",since).apply();
+        c.getSharedPreferences("offline",0).edit().putBoolean("localBrowsing",true).apply();
+        assertTrue(PlaylistBatch.waiting(c));
+        assertEquals(androidx.work.ListenableWorker.Result.retry(),offlineBatch().doWork());
+        assertFalse(PlaylistBatch.waiting(c));
+        assertEquals(since,journal.getLong("local.waiting",0));
+    }
+    @Test public void offlineWaitResumesBeforeDeadline(){
+        android.content.SharedPreferences journal=c.getSharedPreferences("playlistBatches",0);
+        journal.edit().putString("local","[]").apply();
+        c.getSharedPreferences("offline",0).edit().putBoolean("localBrowsing",true).apply();
+        assertEquals(androidx.work.ListenableWorker.Result.retry(),offlineBatch().doWork());
+        c.getSharedPreferences("offline",0).edit().putBoolean("localBrowsing",false).apply();
+        assertEquals(androidx.work.ListenableWorker.Result.success(),offlineBatch().doWork());
+        assertTrue(journal.getAll().isEmpty());
+    }
+    @Test public void coverReplacementKeepsWaveAudioAndOneActiveId3Chunk()throws Exception{
+        File src=new File(c.getCacheDir(),"cover.wav"),dst=new File(c.getCacheDir(),"new.wav");
+        byte[] raw={'R','I','F','F',16,0,0,0,'W','A','V','E','d','a','t','a',4,0,0,0,1,2,3,4};
+        java.nio.file.Files.write(src.toPath(),raw);
+        MusicTags tags=new MusicTags("Title","Artist","","","","","","","id");
+        ImportedTags.write(src,dst,"wav",tags,new byte[]{1,2,3},null);
+        ImportedTags.write(dst,src,"wav",tags,new byte[]{5,6,7},null);
+        byte[] result=java.nio.file.Files.readAllBytes(src.toPath());
+        java.nio.ByteBuffer bytes=java.nio.ByteBuffer.wrap(result).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        assertEquals(result.length-8,bytes.getInt(4));
+        assertArrayEquals(Arrays.copyOfRange(raw,12,24),Arrays.copyOfRange(result,12,24));
+        int covers=0;
+        for(int i=12;i<result.length;){
+            int size=bytes.getInt(i+4);
+            if(bytes.getInt(i)==0x20336469){
+                covers++;
+                assertArrayEquals(new byte[]{5,6,7},Arrays.copyOfRange(result,i+8+size-3,i+8+size));
+            }
+            i+=8+size+(size&1);
+        }
+        assertEquals(1,covers);
+    }
     private Video track(String id){
         Video v=Video.from(id);
         v.playlistId="source";

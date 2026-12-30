@@ -28,9 +28,17 @@ public final class AudioLibrary {
         tags.title = edits.getString(key+".music.title",tags.title);
         tags.artist = edits.getString(key+".music.artist",tags.artist);
         tags.album = edits.getString(key+".music.album",tags.album);
-        tags.genre = edits.getString(key+".music.genre",tags.genre);
-        tags.year = edits.getString(key+".music.year",tags.year);
-        tags.track = edits.getInt(key+".music.track",0);
+        tags.genre = edits.getString(key+".music.genre",data.optString("Genre",tags.genre));
+        tags.year = edits.getString(key+".music.year",data.optString("Year",tags.year));
+        tags.track = edits.getInt(key+".music.track",data.optInt("Track",0));
+        tags.cleared=edits.getInt(key+".music.cleared",0);
+        if(key.startsWith("local_")){
+            for(int i=3;i<=5;i++){
+                String field=i==3?"Genre":i==4?"Year":"Track";
+                String value=i==3?tags.genre:i==4?tags.year:String.valueOf(tags.track);
+                if(data.has(field) && data.optString(field).equals(value))tags.preserve|=1<<i;
+            }
+        }
         return tags;
     }
 
@@ -47,11 +55,19 @@ public final class AudioLibrary {
                 || genre.contains("audiobook") || genre.contains("lecture") || genre.contains("audiolibro"));
     }
 
+    static long threshold(long duration){
+        return duration>0?Math.max(1,Math.min(30000,duration/2)):30000;
+    }
+    static void recent(Context c,String key){
+        if(!LocalHistory.allowed(c) || !DownloadLibraries.visible(c,key))return;
+        stats(c).edit().putLong(key+".recent",System.currentTimeMillis()).apply();
+        OfflineVideos.changed();
+    }
     static void listened(Context c,String key) {
         if (!LocalHistory.allowed(c) || !DownloadLibraries.visible(c,key)) return;
         SharedPreferences p=stats(c);
-        p.edit().putInt(key+".plays",p.getInt(key+".plays",0)+1)
-                .putLong(key+".recent",System.currentTimeMillis()).apply();
+        p.edit().putInt(key+".plays",p.getInt(key+".plays",0)+1).apply();
+        OfflineVideos.changed();
     }
     static SharedPreferences stats(Context c) {
         return c.getSharedPreferences("music."+LocalHistory.owner(c)+"."+DownloadLibraries.current(c),0);
@@ -125,13 +141,18 @@ public final class AudioLibrary {
                 .setPositiveButton(R.string.pad_save,(d,which) -> {
                     if (!owner.equals(DownloadLibraries.current(context)) || !DownloadLibraries.visible(context,key)) return;
                     SharedPreferences.Editor editor = prefs(context).edit();
+                    int cleared=tags.cleared;
                     for (int i=0;i<fields.length;i++) {
                         String value = inputs[i].getText().toString().trim();
                         String field = key+".music."+fields[i];
+                        if(value.equals(values[i]))continue;
+                        if(value.isEmpty() || i==5 && "0".equals(value))cleared|=1<<i;
+                        else cleared&=~(1<<i);
                         if (i==5) editor.putInt(field,value.matches("[0-9]{1,4}") ? Integer.parseInt(value) : 0);
                         else if (i==0 && value.isEmpty()) editor.remove(field);
                         else editor.putString(field,value);
                     }
+                    editor.putInt(key+".music.cleared",cleared).putBoolean(key+".music.edited",true);
                     editor.putBoolean(key+".music.spoken",spoken.isChecked()).apply();
                     if (saved!=null) saved.run();
                     OfflineVideos.changed();

@@ -259,7 +259,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         return grid.inPlaylist() ? grid : null;
     }
 
-    private Bundle settingsSnapshot;
+    private Bundle settingsSnapshot,musicSnapshot;
     Bundle consumeSettingsSnapshot() {
         Bundle saved = settingsSnapshot;
         settingsSnapshot = null;
@@ -291,7 +291,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
                 if (shelfBack) {
                     if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
                         shelfBack = false;
-                        if (!event.isCanceled()) closeShelf();
+                        if (!event.isCanceled() && (!(shelf instanceof MusicPage) || !((MusicPage)shelf).up())) closeShelf();
                     }
                     return true;
                 }
@@ -342,6 +342,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     }
 
     @Override public void onBackPressed() {
+        if (shelf instanceof MusicPage && ((MusicPage)shelf).up()) return;
         if (closeShelf()) return;
         if (TabletUi.enabled(this) && !searching() && closeDrawer()) return;
         if (playlistPage() != null) { playlistPage().backToLists(); return; }
@@ -361,6 +362,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     @Override
     public void onCreate(Bundle savedInstanceState) {
         if (savedInstanceState != null) settingsSnapshot = savedInstanceState.getBundle("tablet.settingsPage");
+        if(savedInstanceState!=null)musicSnapshot=savedInstanceState.getBundle("tablet.music");
         super.onCreate(savedInstanceState);
         if (savedInstanceState != null) pendingDiagnostics = savedInstanceState.getString("pendingDiagnostics");
         try {
@@ -460,6 +462,14 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
 
     private LinearLayout mini;
     private TextView miniTitle;
+    private android.widget.ImageView miniArt;
+    private android.widget.ProgressBar miniProgress;
+    private java.io.File miniCover;
+    private void dismissMini(){
+        OfflinePlayer p=OfflinePlayer.mini();
+        if(p!=null){p.setPlayWhenReady(false);p.finish();}
+        updateMini();
+    }
     private android.widget.ImageButton miniPlay,miniNext;
     private android.widget.ImageButton miniButton(int icon,int label,Runnable action) {
         android.widget.ImageButton button=new android.widget.ImageButton(this,null,android.R.attr.borderlessButtonStyle);
@@ -486,24 +496,54 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
             mini.setGravity(Gravity.CENTER_VERTICAL);
             mini.setBackgroundColor(0xff302a30);
             mini.setElevation(dp(12));
+            miniArt=new android.widget.ImageView(this);
+            miniArt.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            mini.addView(miniArt,dp(42),dp(42));
             miniTitle=new TextView(this);
             miniTitle.setPaddingRelative(dp(14),0,0,0);
             miniTitle.setMaxLines(2);
             miniTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
             miniTitle.setTextColor(0xffffffff);
             miniTitle.setOnClickListener(v->{OfflinePlayer p=OfflinePlayer.mini(); if(p!=null)p.expand(this);});
+            miniArt.setOnClickListener(v->miniTitle.performClick());
             mini.addView(miniTitle,new LinearLayout.LayoutParams(0,-2,1));
+            android.view.View.OnTouchListener swipe=new android.view.View.OnTouchListener(){
+                float down;
+                @Override public boolean onTouch(View v,android.view.MotionEvent e){
+                    switch(e.getActionMasked()){
+                        case android.view.MotionEvent.ACTION_DOWN:down=e.getRawX();break;
+                        case android.view.MotionEvent.ACTION_MOVE:mini.setTranslationX(e.getRawX()-down);break;
+                        case android.view.MotionEvent.ACTION_UP:
+                            float delta=Math.abs(e.getRawX()-down);
+                            mini.setTranslationX(0);
+                            if(delta>Math.min(dp(100),mini.getWidth()/3))dismissMini();
+                            else if(delta<dp(10))v.performClick();
+                            break;
+                        case android.view.MotionEvent.ACTION_CANCEL:mini.setTranslationX(0);break;
+                    }
+                    return true;
+                }
+            };
+            mini.setOnTouchListener(swipe);
+            miniTitle.setOnTouchListener(swipe);
+            miniArt.setOnTouchListener(swipe);
+            miniButton(R.drawable.player_queue,R.string.action_playback_queue,()->{
+                OfflinePlayer p=OfflinePlayer.mini();if(p!=null)p.expandQueue(this);
+            });
             miniPlay=miniButton(android.R.drawable.ic_media_pause,R.string.tablet_pause,()->{
                 OfflinePlayer p=OfflinePlayer.mini(); if(p!=null)p.setPlayWhenReady(!p.getPlayWhenReady());
             });
             miniNext=miniButton(android.R.drawable.ic_media_next,R.string.action_next,()->{
                 OfflinePlayer p=OfflinePlayer.mini(); if(p!=null)p.move(1);
             });
-            miniButton(android.R.drawable.ic_menu_close_clear_cancel,R.string.tablet_close,()->{
-                OfflinePlayer p=OfflinePlayer.mini(); if(p!=null){p.setPlayWhenReady(false);p.finish();}
-            });
+            miniButton(android.R.drawable.ic_menu_close_clear_cancel,R.string.tablet_close,this::dismissMini);
             FrameLayout content=findViewById(android.R.id.content);
             content.addView(mini,new FrameLayout.LayoutParams(-1,dp(56),Gravity.BOTTOM));
+            miniProgress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+            miniProgress.setMax(1000);
+            miniProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(0xffff9691));
+            content.addView(miniProgress,new FrameLayout.LayoutParams(-1,dp(3),Gravity.BOTTOM));
+            miniProgress.setElevation(dp(14));
             content.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
                 if(b-t!=ob-ot)updateMini();
             });
@@ -513,6 +553,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         int room=container.getHeight()-container.getPaddingTop()-container.getPaddingBottom();
         boolean show=player!=null && (room<=0 || room>=dp(154));
         mini.setVisibility(show?View.VISIBLE:View.GONE);
+        miniProgress.setVisibility(show?View.VISIBLE:View.GONE);
         if (pages.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
             android.view.ViewGroup.MarginLayoutParams lp=(android.view.ViewGroup.MarginLayoutParams)pages.getLayoutParams();
             int gap=show ? dp(56) : 0;
@@ -520,6 +561,14 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         }
         if (player==null) return;
         miniTitle.setText(player.nowPlaying());
+        long duration=player.getDurationMs();
+        miniProgress.setProgress(duration>0?(int)(player.getPositionMs()*1000L/duration):0);
+        if(!java.util.Objects.equals(miniCover,player.artwork())){
+            miniCover=player.artwork();
+            com.bumptech.glide.Glide.with(miniArt).load(miniCover).centerCrop()
+                    .error(com.liskovsoft.smartyoutubetv2.common.app.presenters.MusicArtwork.placeholder(
+                            this,player.nowPlaying(),player.nowPlaying())).into(miniArt);
+        }
         miniPlay.setImageResource(player.getPlayWhenReady()?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play);
         miniPlay.setContentDescription(getString(player.getPlayWhenReady()?R.string.tablet_pause:R.string.tablet_play));
         miniNext.setEnabled(player.hasAdjacent(1));
@@ -541,6 +590,12 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
 
         super.onResume();
         miniRefresh.run();
+        if(musicSnapshot!=null && !PrivateSession.active()){
+            Bundle saved=musicSnapshot;
+            musicSnapshot=null;
+            navigate(MUSIC);
+            if(shelf instanceof MusicPage)((MusicPage)shelf).restore(saved);
+        }
         if(shelf instanceof MusicPage)((MusicPage)shelf).resume();
         if (banner != null) {
             OfflineVideos.restore(this);
@@ -560,6 +615,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
             pane.savePage(page);
             state.putBundle("tablet.settingsPage",page);
         }
+        if(shelf instanceof MusicPage && !PrivateSession.active())state.putBundle("tablet.music",((MusicPage)shelf).snapshot());
         if (pendingDiagnostics != null) state.putString("pendingDiagnostics",pendingDiagnostics);
         super.onSaveInstanceState(state);
     }
