@@ -64,7 +64,7 @@ public final class ListeningQueue {
         SharedPreferences.Editor edit=prefs(c).edit().putString("last",intent.getStringExtra("queueToken"))
                 .putString("original",intent.getStringExtra("originalToken")).putString("file",file)
                 .putString("offlinePlaylist",intent.getStringExtra("offlinePlaylist"))
-                .putInt("shuffleAnchor",intent.getIntExtra("shuffleAnchor",0)).putInt("index",index).putLong("position",position).putFloat("playlistSpeed",intent.getFloatExtra("playlistSpeed",0));
+                .putLong("savedAt",System.currentTimeMillis()).putInt("shuffleAnchor",intent.getIntExtra("shuffleAnchor",0)).putInt("index",index).putLong("position",position).putFloat("playlistSpeed",intent.getFloatExtra("playlistSpeed",0));
         for(String flag:new String[]{"repeatQueue","shuffleQueue"}) edit.putBoolean(flag,intent.getBooleanExtra(flag,false));
         edit.apply();
     }
@@ -103,6 +103,14 @@ public final class ListeningQueue {
         }
         return next<files.size()?next:0;
     }
+    static long resumePosition(Context c,SharedPreferences queue,String file){
+        if(!file.equals(queue.getString("file",null)))return 0;
+        SharedPreferences progress=DownloadLibraries.state(c,DownloadLibraries.current(c));
+        long saved=queue.getLong("savedAt",0);
+        if(progress.getLong(file+".playedAt",0)>=saved && progress.contains(file+".playedAt"))
+            return OfflinePlayer.resumeAfterHandoff(progress,file,-1);
+        return queue.getLong("position",0);
+    }
     public static void resume(Context c) {
         if (!available(c)) return;
         SharedPreferences p=prefs(c);
@@ -116,7 +124,7 @@ public final class ListeningQueue {
             prune(c,original,0);
             boolean shuffle=p.getBoolean("shuffleQueue",false) && !original.isEmpty();
             c.startActivity(attach(c,new Intent(c,OfflinePlayer.class).putExtra("file",key).putExtra("queueIndex",target)
-                    .putExtra("startMs",key.equals(p.getString("file",null)) ? p.getLong("position",0):0L)
+                    .putExtra("resumeQueue",true).putExtra("startMs",resumePosition(c,p,key))
                     .putExtra("offlinePlaylist",p.getString("offlinePlaylist",null))
                     .putExtra("shuffleAnchor",p.getInt("shuffleAnchor",0))
                     .putExtra("playlistSpeed",p.getFloat("playlistSpeed",0))

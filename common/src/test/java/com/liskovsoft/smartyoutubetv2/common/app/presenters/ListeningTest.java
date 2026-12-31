@@ -356,6 +356,124 @@ public class ListeningTest {
         }
         assertEquals(1,covers);
     }
+    @Test public void resumeChoosesLatestCheckpointEvenAfterRewind(){
+        android.content.SharedPreferences queue=c.getSharedPreferences("queue",0);
+        android.content.SharedPreferences progress=DownloadLibraries.state(c,DownloadLibraries.current(c));
+        queue.edit().putString("file","a").putLong("savedAt",10).putLong("position",6000).apply();
+        progress.edit().putInt("a.position",24000).putLong("a.playedAt",11).apply();
+        assertEquals(24000,ListeningQueue.resumePosition(c,queue,"a"));
+        progress.edit().putInt("a.position",1000).apply();
+        assertEquals(1000,ListeningQueue.resumePosition(c,queue,"a"));
+        progress.edit().putLong("a.completed",12).apply();
+        assertEquals(0,ListeningQueue.resumePosition(c,queue,"a"));
+        queue.edit().putLong("savedAt",13).apply();
+        assertEquals(6000,ListeningQueue.resumePosition(c,queue,"a"));
+        assertEquals(0,ListeningQueue.resumePosition(c,queue,"b"));
+    }
+    @Test public void exportRetainsPriorPermissionsAndChecksSharedAccount(){
+        assertEquals(Intent.FLAG_GRANT_WRITE_URI_PERMISSION,AudioExportWorker.missingGrants(true,false));
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,AudioExportWorker.missingGrants(false,true));
+        assertEquals(0,AudioExportWorker.missingGrants(true,true));
+        android.content.SharedPreferences job=c.getSharedPreferences("job",0);
+        String library=DownloadLibraries.current(c);
+        job.edit().putString("account",LocalHistory.owner(c)).apply();
+        assertTrue(AudioExportWorker.sameOwner(c,job,library));
+        job.edit().putString("account","different").apply();
+        assertFalse(AudioExportWorker.sameOwner(c,job,library));
+    }
+    @Test public void numberedTrackDoesNotNestSuffixes(){
+        android.content.SharedPreferences p=c.getSharedPreferences("numbered",0);
+        assertEquals("Song.m4a",AudioExportWorker.plannedName(p,"folder","Song.m4a","a"));
+        assertEquals("Song (2).m4a",AudioExportWorker.plannedName(p,"folder","Song.m4a","b"));
+        assertEquals("Song (3).m4a",AudioExportWorker.plannedName(p,"folder","Song (2).m4a","c"));
+        assertEquals("Song (3).m4a",AudioExportWorker.plannedName(p,"folder","Song (2).m4a","c"));
+    }
+    @Test public void searchReadsPastFirstHundredFailures()throws Exception{
+        String owner=TransferReport.scope(c);
+        LocalAudioImport.Report report=new LocalAudioImport.Report(c,owner);
+        for(int i=0;i<350;i++)report.add("track"+i+".mp3","Unreadable",false);
+        assertEquals("350 failed",report.render(c,"350 failed"));
+        assertTrue(TransferReport.available(c,false));
+        assertEquals(101,TransferReport.page(c,owner,false,"",0,101).size());
+        assertEquals(50,TransferReport.page(c,owner,false,"",300,101).size());
+        assertEquals("track349.mp3 · Unreadable",TransferReport.page(c,owner,false,"track349",0,101).get(0));
+        assertTrue(TransferReport.page(c,"another",false,"",0,101).isEmpty());
+    }
+    @Test public void exportDetailsAreSeparateAndReplaced()throws Exception{
+        String owner=TransferReport.scope(c);
+        TransferReport report=new TransferReport(c,owner,true);
+        report.add("Tune","Already exists");
+        assertTrue(report.finish(true));
+        assertTrue(TransferReport.available(c,true));
+        assertFalse(TransferReport.available(c,false));
+        assertEquals(1,TransferReport.page(c,owner,true,"exists",0,101).size());
+        new TransferReport(c,owner,true).finish(true);
+        assertFalse(TransferReport.available(c,true));
+    }
+    @Test public void damagedCheckpointPreservesPreviousExport()throws Exception{
+        String owner=TransferReport.scope(c);
+        TransferReport prior=new TransferReport(c,owner,true);
+        prior.add("Tune","Skipped");
+        assertTrue(prior.finish(true));
+        TransferReport damaged=new TransferReport(c,owner,true);
+        damaged.resume(9999);
+        damaged.add("Other","Failed");
+        TransferReport retry=new TransferReport(c,owner,true);
+        retry.resume(damaged.checkpoint());
+        assertFalse(retry.finish(true));
+        assertTrue(retry.unavailable());
+        assertEquals("Tune · Skipped",TransferReport.page(c,owner,true,"",0,10).get(0));
+    }
+    @Test public void exportReportResumesOnlyCommittedRows()throws Exception{
+        String owner=ListeningQueue.scope(c);
+        TransferReport first=new TransferReport(c,owner,true,"batch");
+        first.add("One","Skipped");
+        long checkpoint=first.checkpoint();
+        first.add("Two","Uncommitted");
+        first.finish(false);
+        TransferReport retry=new TransferReport(c,owner,true,"batch");
+        retry.resume(checkpoint);
+        retry.add("Two","Copied original");
+        long finalBytes=retry.checkpoint();
+        retry.finish(false);
+        TransferReport last=new TransferReport(c,owner,true,"batch");
+        last.resume(-1);
+        assertTrue(last.finish(true));
+        TransferReport afterRename=new TransferReport(c,owner,true,"batch");
+        afterRename.resume(finalBytes);
+        assertTrue(afterRename.finish(true));
+        assertEquals(Arrays.asList("One · Skipped","Two · Copied original"),
+                TransferReport.page(c,owner,true,"",0,10));
+    }
+    @Test public void exportPreservesMeaningfulNumbers(){
+        android.content.SharedPreferences p=c.getSharedPreferences("numberTitles",0);
+        for(String number:Arrays.asList("2024","7","001")){
+            String title="Concert ("+number+")";
+            assertEquals(title+".mp3",AudioExportWorker.plannedName(p,"folder",title+".mp3","a"));
+            assertEquals(title+" (2).mp3",AudioExportWorker.plannedName(p,"folder",title+".mp3","b"));
+            assertEquals(title+" (3).mp3",AudioExportWorker.plannedName(p,"folder",title+".mp3","c"));
+        }
+    }
+    @Test public void migrationMergesOnlyMatchingLibraryOnce(){
+        android.content.SharedPreferences p=c.getSharedPreferences("migration",0);
+        p.edit().putString("owner","other").putString("account","new")
+                .putStringSet("retry.offline",Collections.singleton("old"))
+                .putStringSet("retry.user.offline",Collections.singleton("recent"))
+                .putStringSet("failed",Collections.singleton("foreign")).apply();
+        assertEquals(new HashSet<>(Arrays.asList("recent","old")),
+                AudioExportWorker.migrateRetries(p,"offline","user.offline"));
+        assertTrue(AudioExportWorker.migrateRetries(p,"offline","guest.offline").isEmpty());
+        assertEquals(Collections.singleton("foreign"),AudioExportWorker.retries(p,"other"));
+    }
+    @Test public void offlineAndAccountWaitHaveSeparateMessages(){
+        android.content.SharedPreferences p=c.getSharedPreferences("playlistBatches",0);
+        p.edit().putLong("one.waiting",1).putBoolean("one.waiting.offline",true).apply();
+        assertEquals(com.liskovsoft.smartyoutubetv2.common.R.string.ux_wait_offline,PlaylistBatch.waitingMessage(c));
+        p.edit().putLong("two.waiting",1).apply();
+        assertEquals(com.liskovsoft.smartyoutubetv2.common.R.string.ux_wait_both,PlaylistBatch.waitingMessage(c));
+        PlaylistBatch.clear(p,"one");
+        assertEquals(com.liskovsoft.smartyoutubetv2.common.R.string.ux_wait_account,PlaylistBatch.waitingMessage(c));
+    }
     private Video track(String id){
         Video v=Video.from(id);
         v.playlistId="source";
@@ -430,5 +548,55 @@ public class ListeningTest {
         assertTrue(thumb.exists());
         assertEquals(thumb,MusicArtwork.file(c,song));
         assertNotNull(MusicArtwork.placeholder(c,"",""));
+    }
+    @Test public void overlappingTransfersKeepFolderAccessUntilLastUser(){
+        Uri tree=Uri.parse("content://example/tree/audio");
+        int read=Intent.FLAG_GRANT_READ_URI_PERMISSION,write=Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        TransferGrants.retain(c,tree,"import",read);
+        TransferGrants.retain(c,tree,"export",write);
+        assertEquals(0,TransferGrants.release(c,tree,"import",0));
+        assertEquals(read|write,TransferGrants.release(c,tree,"export",0));
+        // A pre-existing read grant must survive either completion order.
+        TransferGrants.retain(c,tree,"export",write);
+        TransferGrants.retain(c,tree,"import",0);
+        assertEquals(0,TransferGrants.release(c,tree,"export",0));
+        assertEquals(write,TransferGrants.release(c,tree,"import",0));
+    }
+    @Test public void artworkCheckPreservesMetadataAndIgnoresReplacedTracks()throws Exception{
+        String key="legacy~a.mp4",scope=DownloadLibraries.current(c);
+        DownloadLibraries.claim(c,key,scope,false);
+        c.getSharedPreferences("offline",0).edit().putString(key+".transferId","new")
+                .putString(key+".info",new org.json.JSONObject().put("Title","Unchanged").toString()).commit();
+        OfflineVideos.markArtworkChecked(c,key,scope,"old");
+        assertFalse(new OfflineMetadata(c,key).data.optBoolean("artChecked"));
+        OfflineVideos.markArtworkChecked(c,key,scope,"new");
+        OfflineMetadata saved=new OfflineMetadata(c,key);
+        assertTrue(saved.data.optBoolean("artChecked"));
+        assertEquals("Unchanged",saved.data.optString("Title"));
+    }
+    @Test public void staleExportDialogCannotStopNewBatch(){
+        android.content.SharedPreferences prefs=c.getSharedPreferences("cancel-test",0);
+        prefs.edit().putString("active","new").apply();
+        AudioExportWorker.cancel(prefs,"old");
+        assertFalse(prefs.getBoolean("cancel",false));
+        AudioExportWorker.cancel(prefs,"new");
+        assertTrue(prefs.getBoolean("cancel",false));
+    }
+    @Test public void sameSizeOldReportIsNotCurrent()throws Exception{
+        String owner=TransferReport.scope(c);
+        TransferReport old=new TransferReport(c,owner,true,"earlier");
+        old.add("Old","Skipped");
+        assertTrue(old.finish(true));
+        TransferReport current=new TransferReport(c,owner,true,"current");
+        current.add("New","Skipped");
+        long count=current.checkpoint();
+        current.finish(false);
+        File part=new File(c.getFilesDir(),"export-"+UUID.nameUUIDFromBytes(owner.getBytes("UTF-8"))+".txt.part");
+        assertTrue(part.delete());
+        TransferReport retry=new TransferReport(c,owner,true,"current");
+        retry.resume(count);
+        assertFalse(retry.finish(true));
+        assertTrue(retry.unavailable());
+        assertEquals(Collections.singletonList("Old · Skipped"),TransferReport.page(c,owner,true,"",0,10));
     }
 }

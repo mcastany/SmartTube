@@ -732,6 +732,18 @@ public final class OfflineVideos {
         return result;
     }
 
+    static void markArtworkChecked(Context c,String key,String scope,String version){
+        synchronized(jobs){
+            if(!scope.equals(DownloadLibraries.current(c)) || !DownloadLibraries.visible(c,key)
+                    || !version.equals(prefs(c).getString(key+".transferId","")))return;
+            OfflineMetadata existing=new OfflineMetadata(c,key);
+            try{
+                existing.data.put("artChecked",true);
+                prefs(c).edit().putString(key+".info",existing.data.toString()).apply();
+            }catch(org.json.JSONException ignored){}
+        }
+    }
+
     static boolean acceptImport(Context c,File temp,File file,String scope,String title,OfflineMetadata meta,boolean replacing,String version,File cover,boolean same,LocalAudioImport.Space space){
         synchronized(jobs){
             long limit=storageLimit(c);

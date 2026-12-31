@@ -837,4 +837,15 @@
     <string name="ux_empty_filter">No hay archivos que coincidan</string>
     <string name="ux_incomplete">Sin completar %1$d</string>
     <string name="ux_export_report">Informe de la última exportación</string>
+    <string name="ux_no_queue">Cola no disponible. Elegí otra lista o pista para continuar.</string>
+    <string name="ux_no_playable">No quedan pistas disponibles. Revisá tus descargas o la conexión.</string>
+    <string name="ux_file_exists">Ya está en la carpeta de destino</string>
+    <string name="ux_original_reason">No se pudieron aplicar los cambios. Se copió el original.</string>
+    <string name="ux_more_results">Mostrar más resultados</string>
+    <string name="ux_timer_left">Pausa en %1$d min</string>
+    <string name="ux_track_end">Pausar al terminar esta pista</string>
+    <string name="ux_wait_offline">Descargas de listas en pausa. Desactivá el modo sin conexión para continuar.</string>
+    <string name="ux_wait_both">Algunas listas esperan la cuenta original y otras que desactives el modo sin conexión.</string>
+    <string name="export_no_details">Faltan detalles de esta exportación. Revisá la carpeta de destino antes de reintentar.</string>
+    <string name="export_prior_details">Faltan detalles de esta exportación. Revisá la carpeta de destino antes de reintentar. La lista corresponde a una exportación anterior.</string>
 </resources>

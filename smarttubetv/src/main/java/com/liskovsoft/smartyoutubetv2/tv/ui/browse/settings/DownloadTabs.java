@@ -618,7 +618,7 @@ final class DownloadTabs extends LinearLayout {
 
     private long measuredRevision=-1, usedBytes;
     private void updateStorage(int ready,long free) {
-        storage.setText(host.getString(R.string.phone_storage,ready,
+        storage.setText(host.getResources().getQuantityString(R.plurals.phone_storage,ready,ready,
                 measuredRevision<0 ? "…" : Formatter.formatFileSize(host,usedBytes),Formatter.formatFileSize(host,free)));
         long version=OfflineVideos.revision();
         if (measuredRevision==version) return;
@@ -710,9 +710,11 @@ final class DownloadTabs extends LinearLayout {
         videos.setVisibility(ready>sounds && (phone || sounds>0) ? VISIBLE : GONE);
         filterStrip.setVisibility(phone || failed>0 || sounds>0 || !groups.isEmpty() ? VISIBLE : GONE);
         actions.setVisibility(phone || sounds>0 || !groups.isEmpty() || showRemoval ? VISIBLE : GONE);
-        waiting.setVisibility(com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaylistBatch.waiting(host) && !tiny?VISIBLE:GONE);
+        int waitMessage=com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaylistBatch.waitingMessage(host);
+        if(waitMessage!=0)waiting.setText(waitMessage);
+        waiting.setVisibility(waitMessage!=0 && !tiny?VISIBLE:GONE);
         detail.setVisibility(selected != null ? VISIBLE : GONE);
-        if(selected==null || compact)capacityLabel.setVisibility(GONE);
+        if(selected==null)capacityLabel.setVisibility(GONE);
         if (selected!=null) {
             List<Video> tracks=groups.get(selected);
             Boolean mode=tracks.get(0).offlineAudio;
@@ -727,7 +729,7 @@ final class DownloadTabs extends LinearLayout {
                 capacityLabel.setVisibility(GONE);
             }
             if(loadingCapacity)capacityDirty=true;
-            else if(!compact){
+            else {
                 capacityDirty=false;
                 loadingCapacity=true;
                 String owner=data;
@@ -741,7 +743,7 @@ final class DownloadTabs extends LinearLayout {
                             observer.onChanged();
                             return;
                         }
-                        capacityLabel.setVisibility(left<0 || compact?GONE:VISIBLE);
+                        capacityLabel.setVisibility(left<0?GONE:VISIBLE);
                         if(left>=0)capacityLabel.setText(host.getString(R.string.ux_capacity,Formatter.formatFileSize(host,left)));
                     });
                 });

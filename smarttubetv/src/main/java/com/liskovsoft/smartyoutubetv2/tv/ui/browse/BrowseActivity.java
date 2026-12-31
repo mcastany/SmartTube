@@ -30,6 +30,7 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.TabletNavigationActivity;
 
 public class BrowseActivity extends TabletNavigationActivity implements SearchPresenter.EmbeddedHost {
+    private Bundle homeScroll=new Bundle();
     final DownloadLibrary.Position libraryPosition = new DownloadLibrary.Position();
     private SearchPresenter searchPresenter;
     private static final String SEARCH_TAG = "tablet_search";
@@ -38,6 +39,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
                 if (this.shelf instanceof MusicPage) closeShelf();
                 discardSearch();
                 libraryPosition.clear();
+                homeScroll.clear();
                 updateConnection();
             });
 
@@ -63,6 +65,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
             if (!leaving) PrivateSession.begin(this);
             discardSearch();
             libraryPosition.clear();
+            homeScroll.clear();
             if (leaving) PrivateSession.end();
             updateConnection();
             BrowsePresenter.instance(this).refreshContinueWatching();
@@ -362,6 +365,8 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
     @Override
     public void onCreate(Bundle savedInstanceState) {
         if (savedInstanceState != null) settingsSnapshot = savedInstanceState.getBundle("tablet.settingsPage");
+        if(savedInstanceState!=null && savedInstanceState.containsKey("home.scroll") && !PrivateSession.active())
+            homeScroll=savedInstanceState.getBundle("home.scroll");
         if(savedInstanceState!=null)musicSnapshot=savedInstanceState.getBundle("tablet.music");
         super.onCreate(savedInstanceState);
         if (savedInstanceState != null) pendingDiagnostics = savedInstanceState.getString("pendingDiagnostics");
@@ -615,6 +620,7 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
             pane.savePage(page);
             state.putBundle("tablet.settingsPage",page);
         }
+        if(!PrivateSession.active())state.putBundle("home.scroll",new Bundle(homeScroll));
         if(shelf instanceof MusicPage && !PrivateSession.active())state.putBundle("tablet.music",((MusicPage)shelf).snapshot());
         if (pendingDiagnostics != null) state.putString("pendingDiagnostics",pendingDiagnostics);
         super.onSaveInstanceState(state);
@@ -748,6 +754,9 @@ public class BrowseActivity extends TabletNavigationActivity implements SearchPr
         }
         boolean downloads = f.isSection(OfflineVideos.SECTION);
         boolean home = f.isSection(MediaGroup.TYPE_HOME);
+        if(f.getMainFragment() instanceof com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.VideoRowsFragment)
+            ((com.liskovsoft.smartyoutubetv2.tv.ui.browse.video.VideoRowsFragment)f.getMainFragment())
+                    .bindHome(home && !PrivateSession.active()?homeScroll:null);
         if (heading != null && action != null && heading.getParent() instanceof android.widget.LinearLayout) {
             android.widget.LinearLayout row = (android.widget.LinearLayout)heading.getParent();
             View links = row.findViewWithTag("guest_discover");

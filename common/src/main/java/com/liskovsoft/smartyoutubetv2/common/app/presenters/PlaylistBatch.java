@@ -32,10 +32,20 @@ public final class PlaylistBatch extends Worker {
     static boolean expired(long since,long now){
         return now<since || now-since>=java.util.concurrent.TimeUnit.DAYS.toMillis(1);
     }
-    public static boolean waiting(Context c){
-        if(PrivateSession.active())return false;
-        for(String key:journal(c).getAll().keySet())if(key.endsWith(".waiting") && !journal(c).contains(key+".offline"))return true;
-        return false;
+    static boolean waiting(Context c){
+        int reason=waitingMessage(c);
+        return reason==R.string.ux_wait_account || reason==R.string.ux_wait_both;
+    }
+    public static int waitingMessage(Context c){
+        if(PrivateSession.active())return 0;
+        Map<String,?> entries=journal(c).getAll();
+        boolean account=false,offline=false;
+        for(String key:entries.keySet())if(key.endsWith(".waiting")){
+            if(entries.containsKey(key+".offline"))offline=true;
+            else account=true;
+        }
+        if(account && offline)return R.string.ux_wait_both;
+        return account?R.string.ux_wait_account:offline?R.string.ux_wait_offline:0;
     }
     private Result checkWait(Context c,SharedPreferences store,String id){
         long now=System.currentTimeMillis();
@@ -61,7 +71,7 @@ public final class PlaylistBatch extends Worker {
             else edit.putBoolean(key+".offline",true);
             edit.apply();
             OfflineVideos.changed();
-            if(account)notifyUser(c,R.string.ux_wait_account);
+            notifyUser(c,account?R.string.ux_wait_account:R.string.ux_wait_offline);
         }
         return Result.retry();
     }

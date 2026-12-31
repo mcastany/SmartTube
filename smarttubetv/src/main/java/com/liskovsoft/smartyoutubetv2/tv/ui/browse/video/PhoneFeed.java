@@ -28,6 +28,91 @@ final class PhoneFeed extends RecyclerView {
     private final List<ObjectAdapter> observed = new ArrayList<>();
     private final List<Object> rows = new ArrayList<>();
     private final TabletTheme colors;
+    private android.os.Bundle scroll;
+    private boolean restorePending;
+    private final Runnable fallback=()->restoreAnchor(true);
+    private void cancelRestore(){
+        restorePending=false;
+        removeCallbacks(fallback);
+    }
+    void bindHome(android.os.Bundle state){
+        if(scroll==state)return;
+        scroll=state;
+        cancelRestore();
+        if(state==null){
+            resumeAnchor=null;
+            resumeOffset=0;
+            return;
+        }
+        resumeAnchor=state.getString("resume");
+        resumeOffset=state.getInt("resumeOffset");
+        restorePending=state.containsKey("position");
+        observer.onChanged();
+    }
+    private void saveAnchor(LinearLayoutManager layout){
+        if(scroll==null || !isShown())return;
+        int pos=layout.findFirstVisibleItemPosition();
+        View child=layout.findViewByPosition(pos);
+        if(child==null || pos<0 || pos>=rows.size())return;
+        scroll.putInt("position",pos);
+        scroll.putString("shelf",rows.get(pos) instanceof ObjectAdapter?null:shelf(pos));
+        scroll.putInt("top",child.getTop()-getPaddingTop());
+        Object row=rows.get(pos);
+        scroll.putString("id",row instanceof Video?((Video)row).videoId:null);
+        scroll.putString("next",nearby(pos,1));
+        scroll.putString("previous",nearby(pos,-1));
+    }
+    private String nearby(int pos,int delta){
+        for(int i=pos+delta;i>=0 && i<rows.size();i+=delta)
+            if(rows.get(i) instanceof Video)return ((Video)rows.get(i)).videoId;
+        return null;
+    }
+    private String shelf(int pos){
+        for(int i=pos;i>=0;i--)if(rows.get(i) instanceof ListRow){
+            ListRow row=(ListRow)rows.get(i);
+            return row.getHeaderItem()==null?null:row.getHeaderItem().getName();
+        }
+        return null;
+    }
+    private int match(String id){
+        String title=scroll.getString("shelf");
+        int best=-1,score=Integer.MIN_VALUE;
+        String current=null;
+        for(int i=0;i<rows.size();i++){
+            Object row=rows.get(i);
+            if(row instanceof ListRow)current=shelf(i);
+            if(id==null ? !(row instanceof ListRow) : !(row instanceof Video) || !id.equals(((Video)row).videoId))continue;
+            boolean same=title!=null && title.equals(current);
+            if(title!=null && !same)continue;
+            int rank=same?4:0;
+            if(scroll.getString("next")!=null && scroll.getString("next").equals(nearby(i,1)))rank++;
+            if(scroll.getString("previous")!=null && scroll.getString("previous").equals(nearby(i,-1)))rank++;
+            if(rank>score || (rank==score && Math.abs(i-scroll.getInt("position"))<Math.abs(best-scroll.getInt("position")))){
+                best=i;
+                score=rank;
+            }
+        }
+        return best;
+    }
+    private int locate(String id){
+        return id==null ? -1 : match(id);
+    }
+    private void restoreAnchor(boolean settled){
+        if(scroll==null || !restorePending || rows.isEmpty())return;
+        String id=scroll.getString("id");
+        int pos=id==null && scroll.getString("shelf")==null?scroll.getInt("position"):match(id);
+        if(settled && pos<0)pos=locate(scroll.getString("next"));
+        if(settled && pos<0)pos=locate(scroll.getString("previous"));
+        if(pos>=0 && pos<rows.size()){
+            ((LinearLayoutManager)getLayoutManager()).scrollToPositionWithOffset(pos,scroll.getInt("top"));
+            cancelRestore();
+        }else if(!settled){
+            removeCallbacks(fallback);
+            postDelayed(fallback,1200);
+        }
+        // Keep waiting for the actual title if every known neighbour is absent.
+
+    }
     private String resumeAnchor;
     private int resumeOffset;
     private Video failedPage;
@@ -40,29 +125,55 @@ final class PhoneFeed extends RecyclerView {
         }
     };
 
+    interface Loader { void load(Video video,Runnable failed); }
+    private final Loader loader;
+    private Video requested;
+    @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
+        super.onLayout(changed,left,top,right,bottom);
+        if(!canScrollVertically(1) && !canScrollVertically(-1))post(fill);
+    }
+    private final Runnable fill=()->{
+        if(isAttachedToWindow() && isShown() && getHeight()>0 && !canScrollVertically(1) && !canScrollVertically(-1))
+            requestPage((LinearLayoutManager)getLayoutManager());
+    };
+    private void requestPage(LinearLayoutManager layout){
+        int end = rows.size() - 1;
+        if (end < 0 || layout.findLastVisibleItemPosition() < end - 3) return;
+        Object last = rows.get(end);
+        if (last instanceof Video && last != requested) {
+            com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup group=((Video)last).getGroup();
+            if(group==null || TextUtils.isEmpty(group.getNextPageKey()))return;
+            requested = (Video) last;
+            Video target = requested;
+            loader.load(target, () -> {
+                if (isAttachedToWindow() && !rows.isEmpty() && rows.get(rows.size()-1) == target) {
+                    failedPage = target;
+                    observer.onChanged();
+                }
+            });
+        }
+    }
+
     PhoneFeed(Context context, ObjectAdapter shelves) {
+        this(context,shelves,(target,failed)->BrowsePresenter.instance(context).loadShelfPage(target,failed));
+    }
+
+    PhoneFeed(Context context, ObjectAdapter shelves, Loader loader) {
         super(context);
+        this.loader=loader;
         this.shelves = shelves;
         colors = TabletTheme.of(context);
         setBackgroundColor(colors.background);
         LinearLayoutManager layout = new LinearLayoutManager(context);
         setLayoutManager(layout);
         addOnScrollListener(new OnScrollListener() {
-            private Video requested;
+
+            @Override public void onScrollStateChanged(RecyclerView view,int state){
+                if(state==SCROLL_STATE_DRAGGING)cancelRestore();
+            }
             @Override public void onScrolled(RecyclerView view, int dx, int dy) {
-                int end = rows.size() - 1;
-                if (dy <= 0 || end < 0 || layout.findLastVisibleItemPosition() < end - 3) return;
-                Object last = rows.get(end);
-                if (last instanceof Video && last != requested) {
-                    requested = (Video) last;
-                    Video target = requested;
-                    BrowsePresenter.instance(context).loadShelfPage(target, () -> {
-                        if (isAttachedToWindow() && !rows.isEmpty() && rows.get(rows.size()-1) == target) {
-                            failedPage = target;
-                            observer.onChanged();
-                        }
-                    });
-                }
+                if(dy!=0){cancelRestore();saveAnchor(layout);}
+                if(dy>0)requestPage(layout);
             }
         });
         setItemAnimator(null);
@@ -87,7 +198,7 @@ final class PhoneFeed extends RecyclerView {
                         if (target == null) return;
                         failedPage = null;
                         observer.onChanged();
-                        BrowsePresenter.instance(context).loadShelfPage(target, () -> {
+                        loader.load(target, () -> {
                             if (isAttachedToWindow()) { failedPage = target; observer.onChanged(); }
                         });
                     });
@@ -116,6 +227,9 @@ final class PhoneFeed extends RecyclerView {
 
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(rebuild);
+        removeCallbacks(fill);
+        requested=null;
+        removeCallbacks(fallback);
         shelves.unregisterObserver(observer);
         unsubscribe();
         super.onDetachedFromWindow();
@@ -144,6 +258,7 @@ final class PhoneFeed extends RecyclerView {
         if (failedPage != null && !rows.isEmpty() && rows.get(rows.size()-1) == failedPage) rows.add(retry);
         else failedPage = null;
         getAdapter().notifyDataSetChanged();
+        restoreAnchor(false);
     }
 
     private int dp(int n) { return Math.round(n*getResources().getDisplayMetrics().density); }
@@ -207,6 +322,10 @@ final class PhoneFeed extends RecyclerView {
             if (index >= 0 && index < videos.size() && videos.get(index) instanceof Video) {
                 resumeAnchor = ((Video)videos.get(index)).videoId;
                 resumeOffset = x % stride;
+                if(this.scroll!=null){
+                    this.scroll.putString("resume",resumeAnchor);
+                    this.scroll.putInt("resumeOffset",resumeOffset);
+                }
             }
         });
         box.addView(scroll,-1,-2);

@@ -10,7 +10,10 @@
     <string name="phone_download">Descargar</string>
     <string name="phone_sub">Suscribirse</string>
     <string name="phone_subbed">Suscrito</string>
-    <string name="phone_storage">%1$d descargas · %2$s usados · %3$s libres</string>
+    <plurals name="phone_storage">
+        <item quantity="one">%1$d descarga · %2$s usados · %3$s libres</item>
+        <item quantity="other">%1$d descargas · %2$s usados · %3$s libres</item>
+    </plurals>
     <string name="phone_all">Todos</string>
     <string name="phone_saved">Completos</string>
     <string name="phone_lists">Listas ↗</string>

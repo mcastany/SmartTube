@@ -32,17 +32,19 @@ public final class LocalAudioImport extends Activity {
         String owner=getIntent().getStringExtra("owner");
         Uri tree=data==null?null:data.getData();
         if(result==RESULT_OK && tree!=null && owner.equals(ListeningQueue.scope(this)) && !PrivateSession.active()){
+            String token=UUID.randomUUID().toString();
             try{
-                boolean existing=false;
-                for(UriPermission grant:getContentResolver().getPersistedUriPermissions())
-                    if(tree.equals(grant.getUri()) && grant.isReadPermission())existing=true;
-                if(!existing)getContentResolver().takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 Data input=new Data.Builder().putString("owner",owner).putString("tree",tree.toString())
-                        .putBoolean("release",!existing).build();
-                WorkManager.getInstance(this).enqueueUniqueWork("audio.import."+tree,ExistingWorkPolicy.KEEP,
-                        new OneTimeWorkRequest.Builder(Copy.class).setInputData(input).build());
+                        .putString("grant",token).build();
+                TransferGrants.acquire(this,tree,token,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                // Copy serializes imports. Independent work lets each request release its own grant
+                // even if an earlier import fails or its owner changes.
+                WorkManager.getInstance(this).enqueue(new OneTimeWorkRequest.Builder(Copy.class).setInputData(input).build());
                 Toast.makeText(this,R.string.music_import_busy,Toast.LENGTH_SHORT).show();
-            }catch(RuntimeException denied){Toast.makeText(this,R.string.export_permission,Toast.LENGTH_LONG).show();}
+            }catch(RuntimeException denied){
+                TransferGrants.release(this,tree,token,0);
+                Toast.makeText(this,R.string.export_permission,Toast.LENGTH_LONG).show();
+            }
         }
         finish();
     }
@@ -60,13 +62,23 @@ public final class LocalAudioImport extends Activity {
         static final int MAX=100;
         final java.util.List<String> errors=new java.util.ArrayList<>(), unchanged=new java.util.ArrayList<>();
         boolean truncated;
+        TransferReport full;
+        Report(){}
+        Report(Context app,String owner){full=new TransferReport(app,owner,false);}
+        void close(){if(full!=null){full.finish(false);full=null;}}
         void add(String file,String reason,boolean same){
+            if(full!=null)full.add(file,reason);
             java.util.List<String> group=same?unchanged:errors;
             if(group.size()>=MAX){truncated=true;return;}
             String name=file==null?"?":file.substring(0,Math.min(file.length(),160));
             group.add(name.replace('\n',' ').replace('\r',' ')+" · "+reason);
         }
         String render(Context c,String summary){
+            if(full!=null){
+                boolean stored=full.finish(true);
+                full=null;
+                if(stored && truncated)return summary;
+            }
             StringBuilder result=new StringBuilder(summary);
             if(truncated)result.append(" · ").append(c.getString(R.string.ux_report_limit,MAX));
             for(String error:errors)result.append("\n").append(c.getString(R.string.ux_report_failed)).append(" · ").append(error);
@@ -114,7 +126,7 @@ public final class LocalAudioImport extends Activity {
         private Result copyFolder(){
             Uri tree=Uri.parse(getInputData().getString("tree"));
             int imported=0,unchanged=0,failed=0;
-            Report details=new Report();
+            Report details=new Report(app,getInputData().getString("owner"));
             ContentResolver resolver=app.getContentResolver();
             try{
                 if(!valid())return interrupted(details,imported,unchanged,failed);
@@ -152,13 +164,9 @@ public final class LocalAudioImport extends Activity {
                 message(app.getString(R.string.pad_transfer_error));
                 return Result.failure();
             }finally{
-                if(!isStopped() && getInputData().getBoolean("release",false))try{
-                    for(UriPermission grant:resolver.getPersistedUriPermissions()){
-                        if(tree.equals(grant.getUri()) && !grant.isWritePermission())
-                            resolver.releasePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    }
-                }
-                catch(SecurityException ignored){}
+                details.close();
+                if(!isStopped())TransferGrants.release(app,tree,getInputData().getString("grant"),
+                        getInputData().getBoolean("release",false)?Intent.FLAG_GRANT_READ_URI_PERMISSION:0);
             }
         }
         private Result interrupted(Report details,int imported,int unchanged,int failed){
@@ -243,7 +251,11 @@ public final class LocalAudioImport extends Activity {
                     if(picture!=null && picture.length>0 && picture.length<=4*1024*1024){
                         try(FileOutputStream art=new FileOutputStream(cover)){art.write(picture);}
                     }
-                    if(same && !cover.isFile())return skip(R.string.ux_unchanged);
+                    if(same && !cover.isFile()){
+                        if(valid() && (picture==null || picture.length==0 || picture.length>4*1024*1024))
+                            OfflineVideos.markArtworkChecked(app,key,scope,version);
+                        return skip(R.string.ux_unchanged);
+                    }
                     if(!valid())throw new InterruptedIOException();
                     if(!OfflineVideos.acceptImport(app,temp,file,scope,title,meta,replacing,version,cover,same,space))
                         return skip(R.string.ux_busy);

@@ -119,6 +119,19 @@ final class CarCatalog {
         boolean ranked, ordered, resumeOrder, shuffled;
         Map<String,Integer> originalOrder;
 
+        int playable(int start,int step,Set<String> broken){
+            for(int i=start;i>=0 && i<tracks.size();i+=step)
+                if(!broken.contains(tracks.get(i).videoId))return i;
+            return -1;
+        }
+
+        Page playableOrder(int current,boolean shuffle,Set<String> broken){
+            Page copy=reorderAfter(current,shuffle);
+            java.util.Iterator<Video> upcoming=copy.tracks.listIterator(current+1);
+            while(upcoming.hasNext())if(broken.contains(upcoming.next().videoId))upcoming.remove();
+            return copy;
+        }
+
         Page continuation() {
             for (Page child:folders) if (child!=null && child.key.equals(more)) return child;
             return null;

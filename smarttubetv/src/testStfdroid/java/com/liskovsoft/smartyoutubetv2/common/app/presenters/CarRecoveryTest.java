@@ -15,6 +15,24 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, application = android.app.Application.class)
 public class CarRecoveryTest {
+    @Test public void brokenTracksAreSkippedAcrossRepeatShuffleAndPageBoundaries(){
+        CarCatalog.Page page=new CarCatalog.Page(),tail=new CarCatalog.Page();
+        page.tracks.add(Video.from("missing"));
+        page.tracks.add(Video.from("ok"));
+        page.more=tail.key;
+        page.folders.add(tail);
+        tail.tracks.add(Video.from("later"));
+        java.util.Set<String> broken=new java.util.HashSet<>();
+        broken.add("missing");
+        assertEquals(-1,page.playable(0,-1,broken));
+        assertEquals(1,page.playable(0,1,broken));
+        assertEquals("ok",page.playableOrder(-1,false,broken).tracks.get(0).videoId);
+        assertEquals("later",page.playableOrder(1,true,broken).tracks.get(2).videoId);
+        broken.add("ok");
+        assertEquals("later",page.playableOrder(-1,true,broken).tracks.get(0).videoId);
+        broken.add("later");
+        assertTrue(page.playableOrder(-1,false,broken).tracks.isEmpty());
+    }
     @Test public void seekWhileDurationIsUnknown(){
         assertEquals(42000,CarAudioService.seekTarget(42000,Long.MIN_VALUE+1));
         assertEquals(0,CarAudioService.seekTarget(-3,100));

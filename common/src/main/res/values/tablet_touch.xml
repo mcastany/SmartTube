@@ -838,4 +838,15 @@
     <string name="ux_empty_filter">No matching files</string>
     <string name="ux_incomplete">Incomplete %1$d</string>
     <string name="ux_export_report">Last export report</string>
+    <string name="ux_no_queue">Queue unavailable. Choose a playlist or track to start again.</string>
+    <string name="ux_no_playable">No playable tracks remain. Check your downloads or connection.</string>
+    <string name="ux_file_exists">Already in the destination folder</string>
+    <string name="ux_original_reason">Could not apply edits. Original file copied.</string>
+    <string name="ux_more_results">Show more results</string>
+    <string name="ux_timer_left">Sleep in %1$d min</string>
+    <string name="ux_track_end">Sleep after this track</string>
+    <string name="ux_wait_offline">Playlist downloads paused. Turn off offline-only mode to continue.</string>
+    <string name="ux_wait_both">Some playlists are waiting for the original account, others for offline-only mode to end.</string>
+    <string name="export_no_details">Some details for this export are unavailable. Check the destination folder before retrying.</string>
+    <string name="export_prior_details">Some details for this export are unavailable. Check the destination folder before retrying. The list below belongs to a previous export.</string>
 </resources>

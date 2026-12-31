@@ -360,7 +360,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
                     && getSharedPreferences("tablet_ui",0).getBoolean("restartSongs",false) && !AudioLibrary.spoken(this,name);
             if (!restart && latest != null && (latest.durationMs <= 0 || latest.positionMs < latest.durationMs-1500)) position = latest.positionMs;
         }
-        if(carPosition>=0 && state==null && !getIntent().hasExtra("startMs"))position=carPosition;
+        if(carPosition>=0 && state==null && (!getIntent().hasExtra("startMs") || getIntent().getBooleanExtra("resumeQueue",false)))position=carPosition;
         if (state != null) {
             resume = state.getBoolean("resume",true);
             position = state.getInt("position",(int)position);
@@ -680,8 +680,8 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     @Override public boolean getPlayWhenReady() { return player.getPlayWhenReady(); }
     @Override public void setPlayWhenReady(boolean play) {
         CarPlayback carPlayer=car.get();
-        if(play && carPlayer!=null && !player.getPlayWhenReady()){
-            long position=carPlayer.pauseForPhone(restricted()?null:name);
+        if(play && !player.getPlayWhenReady()){
+            long position=carPlayer==null?-1:carPlayer.pauseForPhone(restricted()?null:name);
             if(handedOff && !restricted() && LocalHistory.allowed(this))
                 position=resumeAfterHandoff(watchState,name,position);
             if(position>=0 && player.isCurrentWindowSeekable())player.seekTo(position);
@@ -794,6 +794,12 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
     void toggleFavorite() { if (accessible()) AudioLibrary.toggle(this,name); }
     boolean repeating() { return getIntent().getBooleanExtra("repeatQueue",false); }
     boolean shuffled() { return getIntent().getBooleanExtra("shuffleQueue",false); }
+    String sleepLabel(){
+        if(stopAfterTrack)return getString(R.string.ux_track_end);
+        if(sleepAt<=0)return "";
+        long remaining=Math.max(1,sleepAt-android.os.SystemClock.elapsedRealtime());
+        return getString(R.string.ux_timer_left,(remaining+59999)/60000);
+    }
     boolean sleeping() { return stopAfterTrack || sleepAt > 0; }
 
     private void syncQueue() {
@@ -997,7 +1003,7 @@ public final class OfflinePlayer extends Activity implements TabletTransport.Con
                 bindArtwork(AudioLibrary.tags(this,name));
                 if(connector!=null)connector.invalidateMediaSessionMetadata();
             }
-            if (!keptInBackground) player.setPlayWhenReady(resume);
+            if (!keptInBackground) setPlayWhenReady(resume);
             keptInBackground = false;
             reveal();
         }

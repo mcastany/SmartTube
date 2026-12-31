@@ -180,7 +180,8 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         root.addView(navigation);
         root.addView(details,new LinearLayout.LayoutParams(0,-1,1));
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
-            boolean next = r-l >= dp(720) && r-l > b-t && b-t >= dp(480);
+            float scale=Math.max(1f,getResources().getConfiguration().fontScale);
+            boolean next = r-l >= dp(Math.round(720*scale)) && r-l > b-t && b-t >= dp(480);
             if (next != wide) {
                 if (selected && !stack.isEmpty()) stack.peek().offset = scroll.getScrollY();
                 wide = next;
@@ -259,7 +260,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
     }
 
     private void adapt() {
-        navigation.setLayoutParams(new LinearLayout.LayoutParams(wide ? dp(264) : -1,-1));
+        navigation.setLayoutParams(new LinearLayout.LayoutParams(wide ? dp(Math.round(264*Math.max(1f,getResources().getConfiguration().fontScale))) : -1,-1));
         navigation.setVisibility(wide || !selected ? View.VISIBLE : View.GONE);
         details.setVisibility(wide || selected ? View.VISIBLE : View.GONE);
         details.setPadding(wide ? dp(24) : 0,0,0,0);
@@ -925,7 +926,8 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
                              boolean active,Runnable click) {
         LinearLayout row = new LinearLayout(host);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16),dp(12),dp(14),dp(12));
+        boolean large=getResources().getConfiguration().fontScale>1.2f;
+        row.setPadding(dp(large?8:16),dp(12),dp(large?8:14),dp(12));
         row.setMinimumHeight(dp(parent == categories ? 54 : 62));
         row.setSelected(active);
         row.setBackground(surface(active ? TabletTheme.of(host).selected : parent == categories ? TabletTheme.of(host).rail : SURFACE));
@@ -948,7 +950,7 @@ public final class TabletSettingsFragment extends Fragment implements SettingsSe
         subtitle.setVisibility(TextUtils.isEmpty(detail) ? View.GONE : View.VISIBLE);
         labels.addView(subtitle);
         row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-        if (parent == content || !wide) {
+        if (!large && (parent == content || !wide)) {
             TextView arrow = text("›",24,MUTED);
             arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             row.addView(arrow);

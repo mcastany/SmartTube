@@ -15,6 +15,26 @@ public class VideoRowsFragment extends MultipleRowsFragment {
         }
     }
 
+    private android.os.Bundle homeState;
+    private androidx.recyclerview.widget.RecyclerView boundGrid;
+    private final androidx.recyclerview.widget.RecyclerView.OnScrollListener homeListener=
+            new androidx.recyclerview.widget.RecyclerView.OnScrollListener(){
+        @Override public void onScrolled(androidx.recyclerview.widget.RecyclerView view,int dx,int dy){
+            if(homeState==null || dy==0 || !view.isShown() || view.getChildCount()==0)return;
+            int pos=view.getChildAdapterPosition(view.getChildAt(0));
+            if(pos>=0)homeState.putInt("row",pos);
+        }
+    };
+    public void bindHome(android.os.Bundle state){
+        if(getVerticalGridView()==null)return;
+        if(boundGrid!=getVerticalGridView()){
+            boundGrid=getVerticalGridView();
+            boundGrid.addOnScrollListener(homeListener);
+        }
+        if(homeState!=state && state!=null && state.containsKey("row"))setPosition(state.getInt("row"));
+        homeState=state;
+        if(phoneFeed!=null)phoneFeed.bindHome(state);
+    }
     private PhoneFeed phoneFeed;
     private android.widget.Button recovery;
     private boolean waiting;
@@ -83,6 +103,9 @@ public class VideoRowsFragment extends MultipleRowsFragment {
         if (recovery != null) recovery.removeCallbacks(offerRetry);
         waiting = false;
         recovery = null;
+        if(boundGrid!=null)boundGrid.removeOnScrollListener(homeListener);
+        boundGrid=null;
+        homeState=null;
         phoneFeed = null;
         super.onDestroyView();
     }

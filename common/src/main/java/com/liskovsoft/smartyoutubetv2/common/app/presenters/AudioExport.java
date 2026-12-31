@@ -17,6 +17,7 @@ public final class AudioExport extends Activity {
     public static void choose(Activity host, ArrayList<String> files) {
         if (files.isEmpty()) return;
         String owner=DownloadLibraries.current(host);
+        String account=LocalHistory.owner(host);
         android.widget.LinearLayout panel=new android.widget.LinearLayout(host);
         panel.setOrientation(android.widget.LinearLayout.VERTICAL);
         int pad=Math.round(host.getResources().getDisplayMetrics().density*20);
@@ -76,8 +77,8 @@ public final class AudioExport extends Activity {
         new android.app.AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.audio_export)
                 .setView(scroll).setNegativeButton(android.R.string.cancel,null)
                 .setPositiveButton(R.string.audio_folder,(d,i)-> {
-                    if (owner.equals(DownloadLibraries.current(host))) host.startActivity(new Intent(host,AudioExport.class)
-                            .putStringArrayListExtra("files",files).putExtra("library",owner)
+                    if (account.equals(LocalHistory.owner(host)) && owner.equals(DownloadLibraries.current(host))) host.startActivity(new Intent(host,AudioExport.class)
+                            .putStringArrayListExtra("files",files).putExtra("library",owner).putExtra("account",account)
                             .putExtra("album",album.getSelectedItemPosition()>0 ? albums.get(album.getSelectedItemPosition()) : "")
                             .putExtra("layout",layout.getSelectedItemPosition()).putExtra("skip",skip.isChecked()));
                 }).show();
@@ -101,6 +102,11 @@ public final class AudioExport extends Activity {
         if (request == 1 && result == RESULT_OK && tree != null && ContentResolver.SCHEME_CONTENT.equals(tree.getScheme())) {
             ArrayList<String> files = getIntent().getStringArrayListExtra("files");
             String library = getIntent().getStringExtra("library");
+            if(!LocalHistory.owner(this).equals(getIntent().getStringExtra("account"))){
+                Toast.makeText(this,R.string.touch_library_changed,Toast.LENGTH_LONG).show();
+                finish();
+                return;
+            }
             AudioExportWorker.start(getApplicationContext(),tree,files,library,getIntent().getStringExtra("album"),getIntent().getIntExtra("layout",0),
                     getIntent().getBooleanExtra("skip",false));
         }
@@ -287,6 +293,7 @@ public final class AudioExport extends Activity {
                     out.write(buffer,0,n);
                 }
             }
+            if(worker.cancelled())return Outcome.FAILED;
             return originalOnly?Outcome.ORIGINAL:Outcome.WRITTEN;
         } catch (IOException | RuntimeException e) {
             android.util.Log.w("AudioExport","Export failed",e);

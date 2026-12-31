@@ -419,7 +419,7 @@ final class MusicPage extends LinearLayout {
         String exported=AudioExportWorker.lastResult(host);
         if(exported!=null)m.getMenu().add(R.string.ux_export_report).setOnMenuItemClickListener(i->{
             new AlertDialog.Builder(host,R.style.TabletDialog).setTitle(R.string.ux_export_report)
-                    .setMessage(exported).setPositiveButton(android.R.string.ok,null).show();
+                    .setView(reportView(exported,true)).setPositiveButton(android.R.string.ok,null).show();
             return true;
         });
         String report=LocalAudioImport.report(host);
@@ -433,7 +433,10 @@ final class MusicPage extends LinearLayout {
         m.getMenu().add(R.string.music_storage).setOnMenuItemClickListener(i->{DownloadRemoval.storage(host);return true;});
         m.show();
     }
-    View reportView(String report){
+    View reportView(String report){return reportView(report,false);}
+    private View reportView(String report,boolean export){
+        String owner=TransferReport.scope(host);
+        boolean detailed=TransferReport.available(host,export);
         LinearLayout body=new LinearLayout(host);
         body.setOrientation(VERTICAL);
         body.setFocusableInTouchMode(true);
@@ -444,7 +447,12 @@ final class MusicPage extends LinearLayout {
         summary.setMaxLines(5);
         summary.setText(lines[0]);
         body.addView(summary);
-        if(lines.length<=1)return body;
+        if(export && AudioExportWorker.reportUnavailable(host)){
+            TextView warning=label(15);
+            warning.setText(detailed?R.string.export_prior_details:R.string.export_no_details);
+            body.addView(warning);
+        }
+        if(lines.length<=1 && !detailed)return body;
         EditText filter=new EditText(host);
         filter.setSingleLine();
         filter.setHint(R.string.ux_report_search);
@@ -460,16 +468,70 @@ final class MusicPage extends LinearLayout {
                 super.onMeasure(width,MeasureSpec.makeMeasureSpec(max,MeasureSpec.AT_MOST));
             }
         };
+        Button more=new Button(host);
+        more.setText(R.string.ux_more_results);
+        if(detailed)rows.addFooterView(more,null,true);
         rows.setEmptyView(noMatches);
         ArrayAdapter<String> entries=new ArrayAdapter<>(host,android.R.layout.simple_list_item_1,new ArrayList<>());
         rows.setAdapter(entries);
         body.addView(rows,new LayoutParams(-1,-2));
         filter.setOnFocusChangeListener((view,focused)->summary.setVisibility(focused && getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE?GONE:VISIBLE));
+        class Results {
+            volatile int generation;
+            String term;
+            final Runnable search=()->load(0);
+            void filter(String text){
+                if(text.equals(term))return;
+                term=text;
+                generation++;
+                more.setEnabled(false);
+                body.removeCallbacks(search);
+                if(text.isEmpty())load(0);
+                else body.postDelayed(search,220);
+            }
+            void load(int offset){
+                int request=++generation;
+                String query=term;
+                more.setEnabled(false);
+                if(worker.isShutdown())return;
+                worker.execute(()->{
+                    if(request!=generation)return;
+                    List<String> page;
+                    try{page=TransferReport.page(host,owner,export,query,offset,101);}
+                    catch(java.io.IOException e){page=Collections.singletonList(host.getString(R.string.pad_transfer_error));}
+                    List<String> values=page;
+                    host.runOnUiThread(()->{
+                        if(generation!=request || !owner.equals(TransferReport.scope(host)) || PrivateSession.active())return;
+                        if(offset==0)entries.clear();
+                        entries.addAll(values.subList(0,Math.min(100,values.size())));
+                        more.setEnabled(true);
+                        more.setVisibility(values.size()>100?VISIBLE:GONE);
+                        boolean empty=entries.getCount()==0;
+                        rows.setVisibility(empty?GONE:VISIBLE);
+                        noMatches.setVisibility(empty?VISIBLE:GONE);
+                        if(offset==0)rows.setSelection(0);
+                    });
+                });
+            }
+        }
+        Results results=new Results();
+        more.setOnClickListener(v->results.load(entries.getCount()));
+        body.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            public void onViewAttachedToWindow(View v){}
+            public void onViewDetachedFromWindow(View v){
+                results.generation++;
+                body.removeCallbacks(results.search);
+            }
+        });
         filter.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int count){}
             public void afterTextChanged(android.text.Editable s){
                 String term=s.toString().trim().toLowerCase(Locale.ROOT);
+                if(detailed){
+                    results.filter(term);
+                    return;
+                }
                 entries.setNotifyOnChange(false);
                 entries.clear();
                 for(int i=1;i<lines.length;i++)

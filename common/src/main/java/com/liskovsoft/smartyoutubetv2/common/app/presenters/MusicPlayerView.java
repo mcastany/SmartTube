@@ -15,7 +15,7 @@ import com.liskovsoft.smartyoutubetv2.common.R;
 final class MusicPlayerView extends LinearLayout {
     private final OfflinePlayer host;
     private final ImageView sleeve;
-    private final LinearLayout body, panel;
+    private final LinearLayout body, panel, controls, modes;
     private final TextView title, artist, elapsed, total, quality, speed;
     private final ImageButton play, previous, next, shuffle, repeat, favorite, sleep;
     private final SeekBar seek;
@@ -30,7 +30,8 @@ final class MusicPlayerView extends LinearLayout {
         setClickable(true);
         setPadding(dp(12),dp(8),dp(12),dp(10));
         LinearLayout top = row();
-        addView(top,-1,dp(52));
+        top.setMinimumHeight(dp(52));
+        addView(top,-1,-2);
         button(top,R.drawable.player_down,R.string.music_minimize,48,host::minimize);
         quality = text(16,0xffeeeeee);
         quality.setMaxLines(2);
@@ -86,8 +87,11 @@ final class MusicPlayerView extends LinearLayout {
         times.addView(new View(host),new LayoutParams(0,1,1));
         times.addView(total);
         panel.addView(times,-1,-2);
-        LinearLayout controls=row();
-        panel.addView(controls,-1,dp(90));
+        controls=row();
+        addControls(controls,90);
+        modes=row();
+        modes.setVisibility(GONE);
+        panel.addView(modes,-1,dp(48));
         shuffle=button(controls,R.drawable.music_shuffle,R.string.audio_shuffle,48,host::toggleShuffle);
         previous=button(controls,android.R.drawable.ic_media_previous,R.string.action_previous,54,()->host.move(-1));
         play=button(controls,R.drawable.player_pause,R.string.tablet_pause,68,()->host.setPlayWhenReady(!host.getPlayWhenReady()));
@@ -96,7 +100,7 @@ final class MusicPlayerView extends LinearLayout {
         next=button(controls,android.R.drawable.ic_media_next,R.string.action_next,54,()->host.move(1));
         repeat=button(controls,R.drawable.music_repeat,R.string.audio_repeat,48,host::toggleRepeat);
         LinearLayout tools=row();
-        panel.addView(tools,-1,dp(56));
+        addControls(tools,56);
         favorite=button(tools,android.R.drawable.btn_star_big_on,R.string.music_favorite,52,host::toggleFavorite);
         sleep=button(tools,android.R.drawable.ic_lock_idle_alarm,R.string.player_sleep_timer,52,host::sleepMenu);
         speed=text(15,Color.WHITE);
@@ -106,6 +110,25 @@ final class MusicPlayerView extends LinearLayout {
         tools.addView(speed,dp(64),dp(48));
         button(tools,R.drawable.player_queue,R.string.action_playback_queue,52,host::queueMenu);
         setVisibility(GONE);
+    }
+
+    private void addControls(LinearLayout row,int height){
+        HorizontalScrollView viewport=new HorizontalScrollView(host);
+        viewport.setFillViewport(true);
+        viewport.addView(row,-2,-1);
+        panel.addView(viewport,-1,dp(height));
+    }
+
+    private void fitControls(int available){
+        boolean narrow=available<dp(272);
+        if(narrow==(shuffle.getParent()==modes))return;
+        LinearLayout source=narrow?controls:modes;
+        LinearLayout target=narrow?modes:controls;
+        source.removeView(shuffle);
+        source.removeView(repeat);
+        target.addView(shuffle,0);
+        target.addView(repeat);
+        modes.setVisibility(narrow?VISIBLE:GONE);
     }
 
     private int dp(int value) { return Math.round(value*getResources().getDisplayMetrics().density); }
@@ -141,18 +164,31 @@ final class MusicPlayerView extends LinearLayout {
         row.addView(b,dp(size),dp(size));
         return b;
     }
-    @Override protected void onSizeChanged(int w,int h,int oldW,int oldH) {
-        super.onSizeChanged(w,h,oldW,oldH);
+    private int layoutWidth=-1,layoutHeight=-1;
+    @Override protected void onMeasure(int widthSpec,int heightSpec){
+        int w=MeasureSpec.getSize(widthSpec),h=MeasureSpec.getSize(heightSpec);
+        // Move mode buttons before LinearLayout measures the transport row.
+        if(w!=layoutWidth || h!=layoutHeight){
+            layoutWidth=w;
+            layoutHeight=h;
+            arrange(w,h);
+        }
+        super.onMeasure(widthSpec,heightSpec);
+    }
+
+    private void arrange(int w,int h){
         boolean wide = w > h && w >= dp(550);
         body.setOrientation(wide ? HORIZONTAL : VERTICAL);
         int outer = wide ? Math.max(0,(w-dp(1040))/2) : 0;
         body.setPadding(outer,0,outer,0);
-        int size = Math.max(dp(72),Math.min(dp(460),wide ? Math.min(w*42/100,h-dp(104)) : Math.min(w-dp(68),h-dp(402))));
+        int size = Math.max(dp(72),Math.min(dp(460),wide ? Math.min(w*42/100,h-dp(104)) : Math.min(w-dp(68),h-dp(w<dp(296)?474:402))));
         LayoutParams art=new LayoutParams(size,size);
         if (wide) art.rightMargin=dp(18); else art.bottomMargin=dp(8);
         sleeve.setLayoutParams(art);
         body.getChildAt(1).setLayoutParams(wide ? new LayoutParams(0,-1,1) : new LayoutParams(-1,0,1));
-        int pad=Math.max(0,((wide ? w-size-dp(42)-2*outer : w-dp(24))-dp(484))/2);
+        int available=wide ? w-size-dp(42)-2*outer : w-dp(24);
+        fitControls(available);
+        int pad=Math.max(0,(available-dp(484))/2);
         panel.setPadding(pad,dp(8),pad,dp(8));
     }
     void bind(String key,Drawable cover,MusicTags tags) {
@@ -196,7 +232,11 @@ final class MusicPlayerView extends LinearLayout {
             elapsed.setText(time(host.getPositionMs()));
         }
         String upcoming=duration>0 && duration-host.getPositionMs()<=10000?host.upcoming():"";
-        quality.setText(upcoming.isEmpty()?audioQuality:upcoming);
+        String timer=host.sleepLabel();
+        CharSequence status=timer.isEmpty()?(upcoming.isEmpty()?audioQuality:upcoming):
+                upcoming.isEmpty()?timer:timer+"\n"+upcoming;
+        quality.setText(status);
+        sleep.setContentDescription(timer.isEmpty()?host.getString(R.string.player_sleep_timer):timer);
         total.setText(time(duration));
         boolean playing=host.getPlayWhenReady();
         play.setImageResource(playing ? R.drawable.player_pause : R.drawable.player_play);
@@ -211,10 +251,19 @@ final class MusicPlayerView extends LinearLayout {
     }
     private void tint(ImageButton button,boolean enabled) {
         if(button.isSelected()!=enabled){
-            button.setBackground(enabled?round(0xff563237,24):null);
+            if(enabled){
+                GradientDrawable highlight=round(0xff563237,24);
+                highlight.setStroke(dp(2),ACCENT);
+                button.setBackground(highlight);
+            }else button.setBackground(null);
             button.setPadding(dp(11),dp(11),dp(11),dp(11));
         }
         button.setSelected(enabled);
+        if(button==repeat || button==shuffle || button==sleep){
+            button.setAlpha(enabled?1f:.82f);
+            if(android.os.Build.VERSION.SDK_INT>=30)
+                button.setStateDescription(host.getString(enabled?R.string.pad_normalize_on:R.string.tablet_off));
+        }
         button.setColorFilter(enabled ? ACCENT : 0xffc7c7cd);
     }
     @Override protected void onWindowVisibilityChanged(int visibility) {

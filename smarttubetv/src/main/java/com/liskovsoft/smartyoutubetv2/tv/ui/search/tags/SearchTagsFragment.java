@@ -277,6 +277,14 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         else com.liskovsoft.smartyoutubetv2.tv.ui.browse.DownloadLibrary.show(requireActivity(),false,query);
     }
 
+    private void selectScope(int id){
+        chipFocus=ChipFocus.SCOPE;
+        scope=id;
+        if(scope==SearchPresenter.SUBSCRIPTIONS){order=dateIndex=durationIndex=0;uhd=hdr=false;}
+        if(scope==SearchPresenter.SHORTS)noShorts=false;
+        runFilter();
+    }
+
     private void drawFilters() {
         if (filters == null) return;
         filters.removeAllViews();
@@ -291,22 +299,37 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         int[] labels = {R.string.pad_search_all,R.string.pad_videos,R.string.header_channels,R.string.header_playlists,
                 R.string.badge_live,R.string.header_shorts,R.string.header_subscriptions,R.string.content_type_movie};
         int[] orders = {R.string.sort_by_relevance,R.string.sort_by_date,R.string.sort_by_views,R.string.pad_duration_order,R.string.sort_by_rating};
+        android.content.res.Configuration config=getResources().getConfiguration();
+        boolean condensed=config.screenWidthDp<360 || (config.fontScale>=1.3f && config.screenWidthDp<600);
+        java.util.List<Integer> choices=new java.util.ArrayList<>();
+        if(condensed){
+            Button category=chip(getString(labels[scope])+" ▾",true,()->{});
+            category.setTag(ChipFocus.SCOPE);
+            category.setMaxWidth(Math.max(dp(112),dp(config.screenWidthDp)/2));
+            category.setEllipsize(TextUtils.TruncateAt.END);
+            category.setOnClickListener(anchor->{
+                PopupMenu menu=new PopupMenu(requireContext(),anchor);
+                for(int id:choices){
+                    menu.getMenu().add(labels[id]).setCheckable(true).setChecked(id==scope)
+                            .setOnMenuItemClickListener(item->{selectScope(id);return true;});
+                }
+                menu.show();
+            });
+            filters.addView(category,-2,dp(48));
+        }
         for (int i=0;i<labels.length;i++) {
             int id = i;
             if (id == SearchPresenter.SUBSCRIPTIONS && (!signedIn() || com.liskovsoft.smartyoutubetv2.common.app.presenters.PrivateSession.active())) continue;
             if (id == SearchPresenter.SHORTS && com.liskovsoft.smartyoutubetv2.common.app.presenters.ShortsPolicy.hidden(requireContext())) continue;
-            Button b = chip(getString(labels[i]),scope == i,() -> {
-                chipFocus = ChipFocus.SCOPE;
-                scope = id;
-                if (scope == SearchPresenter.SUBSCRIPTIONS) { order = dateIndex = durationIndex = 0; uhd = hdr = false; }
-                if (scope == SearchPresenter.SHORTS) noShorts = false;
-                runFilter();
-            });
-            if (scope == id) b.setTag(ChipFocus.SCOPE);
-            if (id == SearchPresenter.SUBSCRIPTIONS) b.setContentDescription(getString(R.string.pad_sub_scope));
-            LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(-2,dp(48));
-            slot.setMarginEnd(dp(2));
-            filters.addView(b,slot);
+            choices.add(id);
+            if(!condensed){
+                Button b = chip(getString(labels[i]),scope == i,() -> selectScope(id));
+                if (scope == id) b.setTag(ChipFocus.SCOPE);
+                if (id == SearchPresenter.SUBSCRIPTIONS) b.setContentDescription(getString(R.string.pad_sub_scope));
+                LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(-2,dp(48));
+                slot.setMarginEnd(dp(2));
+                filters.addView(b,slot);
+            }
             if (id == SearchPresenter.SUBSCRIPTIONS && scope == id && mSearchPresenter.moreHistory()) {
                 Button older = chip(getString(R.string.pad_older_subs),false,mSearchPresenter::searchOlder);
                 older.setContentDescription(getString(R.string.pad_older_pages,mSearchPresenter.historyPages()));
@@ -363,6 +386,14 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         else openTouchKeyboard();
     }
 
+    private void recentFeedback(Button button){
+        android.graphics.drawable.GradientDrawable mask=new android.graphics.drawable.GradientDrawable();
+        mask.setColor(android.graphics.Color.WHITE);
+        mask.setCornerRadius(dp(24));
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(TabletTheme.of(requireContext()).ripple),null,mask));
+    }
+
     private void recent() {
         java.util.List<String> values = RecentQueries.list(requireContext());
         if (values.isEmpty()) return;
@@ -391,15 +422,32 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         feedback.addView(scroll,-1,-2);
         for (String value : values) {
             Button entry = chip(value,false,() -> startSearch(value,false));
-            entry.setMaxWidth(dp(270));
-            row.addView(entry,-2,dp(50));
+            LinearLayout pair=new LinearLayout(requireContext());
+            android.graphics.drawable.GradientDrawable pill=new android.graphics.drawable.GradientDrawable();
+            pill.setColor(TabletTheme.of(requireContext()).light?TabletTheme.of(requireContext()).rail:0xff25252b);
+            pill.setCornerRadius(dp(24));
+            pair.setBackground(pill);
+            pair.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            entry.setMinHeight(dp(50));
+            LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(-2,-2);
+            space.setMarginEnd(dp(8));
+            row.addView(pair,space);
+            recentFeedback(entry);
+            entry.setMaxWidth(Math.min(dp(270),Math.max(dp(120),getResources().getDisplayMetrics().widthPixels-dp(130))));
+            entry.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            pair.addView(entry,-2,-2);
             Button remove = chip("×",false,() -> {
                 RecentQueries.update(requireContext(),value,true);
                 searchStatus("",false,false);
             });
-            remove.setMinWidth(0);
             remove.setContentDescription(getString(R.string.remove_from_search_history)+" "+value);
-            row.addView(remove,dp(50),dp(50));
+            remove.setPadding(0,0,0,0);
+            remove.setTextSize(22);
+            remove.setTextColor(TabletTheme.of(requireContext()).accent);
+            recentFeedback(remove);
+            remove.setMinHeight(dp(50));
+            remove.setMinWidth(dp(50));
+            pair.addView(remove,-2,-2);
         }
     }
 
@@ -847,7 +895,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
                 return adapter;
             }
         }
-        
+
         return null;
     }
 
@@ -910,7 +958,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
             VideoGroupObjectAdapter mediaGroupAdapter = new VideoGroupObjectAdapter(group, group.isShorts() ? mShortsPresenter : compactResults ? compactCards : mCardPresenter);
 
             mSearchGroupAdapters.put(mediaGroupId, mediaGroupAdapter);
-            
+
             attachAdapter(getResultsAdapter().size(), rowHeader, mediaGroupAdapter);
         } else {
             Log.d(TAG, "Continue row %s %s", group.getTitle(), System.currentTimeMillis());
